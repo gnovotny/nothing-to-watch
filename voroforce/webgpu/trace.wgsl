@@ -34,7 +34,8 @@ fn trace(pixel: vec2f) -> Hit {
   // coordinates directly can round differently from the compute picker.
   let u = (point * (2.0 / size) - 1.0) * view.size / view.size.y;
   let focus = (view.center * 2.0 - view.size) * 0.85 / view.size.y;
-  let strength = 1.0 - (min(1.0, length(u - focus)) + 0.3) * (0.45 / 1.3);
+  let radius = length(u - focus);
+  let strength = 1.0 - (min(1.0, radius) + 0.3) * (0.45 / 1.3);
   let relief = strength * strength * strength;
   let origin = vec3f(mix(u, focus, strength), -strength);
   let ray = normalize(vec3f(u - focus, 2.0));
@@ -52,14 +53,20 @@ fn trace(pixel: vec2f) -> Hit {
   let peripheral = 1.0 - smoothstep(0.75, 0.785, strength);
   let gap = (1.0 - maxHeight) * relief - p.z;
   p += direction * (peripheral * gap / ray.z);
-  let stride = mix(0.28, 0.16, peripheral) * strength;
-  let steps = mix(40.0 * strength, 28.0, peripheral);
+  // Beyond the focus neighborhood, compress relief below the crest.
+  // Shorter lateral travel lets oblique rays converge in fewer steps
+  // without jumping across narrow rims. Match the lighting to that depth.
+  let outer = smoothstep(0.78, 1.0, radius);
+  let compression = mix(1.0, 0.32, outer);
+  let march = vec3f(direction.xy * compression, direction.z);
+  let stride = mix(0.28, mix(0.16, 0.25, outer), peripheral) * strength;
+  let steps = mix(40.0 * strength, mix(28.0, 12.0, outer), peripheral);
   for (var i = 1.0; i < steps; i += 1.0) {
     let distance = (1.0 - height(p.xy, limit)) * relief - p.z;
     if (abs(distance) < 0.01) { break; }
-    p += direction * (distance * stride * min(1.0, steps - i));
+    p += march * (distance * stride * min(1.0, steps - i));
   }
-  return Hit(p.xy, limit, scale, relief, ray);
+  return Hit(p.xy, limit, scale, relief * compression, ray);
 }
 
 fn hitUV(hit: Hit) -> vec2f {
