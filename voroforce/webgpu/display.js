@@ -244,10 +244,6 @@ class GpuDisplay {
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
-    this.pickView = this.device.createBuffer({
-      size: this.uniforms.byteLength,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    })
     this.sampler = this.device.createSampler({
       minFilter: 'linear',
       magFilter: 'linear',
@@ -341,7 +337,7 @@ class GpuDisplay {
       // Let full-resolution history settle after creation or resize.
       this.warmup = 12
     }
-    this.pickBindings = [{ binding: 0, resource: { buffer: this.pickView } }]
+    this.pickBindings = [{ binding: 0, resource: { buffer: this.view } }]
     if (this.pipelines.post) {
       this.colors?.destroy()
       this.edges?.destroy()
@@ -561,9 +557,9 @@ class GpuDisplay {
     if (!encoder || this.gpu.failure) return
     this.posters.update(encoder)
     const frame = this.nextFrame()
-    // Picks use the projection of the frame still on screen.
-    if (this.picker.requests.length && this.previousMotion)
-      this.device.queue.writeBuffer(this.pickView, 0, this.uniforms)
+    // Controls can request focus synchronously during this tick. Submit it
+    // before replacing the displayed frame's projection and site data.
+    this.flushPicks()
     this.updateView(frame)
     const { prepare, render, coarse, refine } = this.pipelines
     if (!this.prepareGroups.has(motion))
@@ -576,19 +572,6 @@ class GpuDisplay {
           [3, { buffer: this.cache }],
         ]),
       )
-    // Resolve clicks against the image the user saw, before replacing its site data.
-    if (this.previousMotion) {
-      this.picker.encode(
-        encoder,
-        this.targets[this.index],
-        this.previousMotion,
-        this.dimensions,
-        this.canvas,
-        this.cache,
-        this.store.get('controls')?.pinnedPosition?.index,
-        this.pickBindings,
-      )
-    }
     this.previousMotion = motion
     const compute = encoder.beginComputePass()
     compute.setPipeline(prepare)
@@ -631,14 +614,37 @@ class GpuDisplay {
     this.posters.encode(encoder)
     this.device.queue.submit([encoder.finish()])
     this.gpu.encoder = null
-    this.picker.submit()
     this.posters.submit()
     this.frame = frame
     this.index = next
     if (this.warmup > 0 && --this.warmup === 0) this.startSharedSearch()
+    // Requests made before the first draw have no earlier frame to sample.
+    if (this.picker.requests.length) this.flushPicks()
+  }
+
+  flushPicks = () => {
+    if (!this.picker.requests.length || !this.previousMotion) return
+    if (this.gpu.failure) return this.picker.reset()
+    const encoder = this.device.createCommandEncoder()
+    this.picker.encode(
+      encoder,
+      this.targets[this.index],
+      this.previousMotion,
+      this.dimensions,
+      this.canvas,
+      this.cache,
+      this.store.get('controls')?.pinnedPosition?.index,
+      this.pickBindings,
+    )
+    this.device.queue.submit([encoder.finish()])
+    this.picker.submit()
   }
 
   getPositionCellIndices(position) {
+    // Batch adjacent requests without waiting for another animation frame.
+    if (this.gpu.failure) return Promise.resolve(null)
+    if (this.previousMotion && !this.picker.requests.length)
+      queueMicrotask(this.flushPicks)
     return this.picker.request(position)
   }
 

@@ -292,6 +292,42 @@ test('a delayed pick selects the original poster, including cell zero', async ({
   expect(result).toEqual([0, 1])
 })
 
+test('WebGPU picks the displayed frame without waiting for another draw', async ({
+  page,
+}) => {
+  await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
+  await requirePosterSupport(page)
+  await initPreview(page)
+  await page.waitForFunction(() => window.instance.cells.focused)
+  const result = await page.evaluate(async () => {
+    const { display, ticker } = window.instance
+    ticker.stop()
+    // Let the last scheduled tick finish before checking for additional draws.
+    await new Promise(requestAnimationFrame)
+    const frame = display.posters.frame
+    const pick = (x) => display.getPositionCellIndices({ x, y: 300 })
+    const first = pick(300)
+    const duplicate = pick(300)
+    const [a, b, again] = await Promise.all([first, pick(800), pick(300)])
+    const stale = pick(300)
+    display.resize()
+    return {
+      sameFrame: frame === display.posters.frame,
+      coalesced: first === duplicate,
+      valid: a[0] >= 0 && b[0] >= 0 && a[0] !== b[0],
+      repeated: a.every((id, i) => id === again[i]),
+      cancelled: (await stale) === null,
+    }
+  })
+  expect(result).toEqual({
+    sameFrame: true,
+    coalesced: true,
+    valid: true,
+    repeated: true,
+    cancelled: true,
+  })
+})
+
 test('GPU picks preserve click order when readbacks finish out of order', async ({
   page,
 }) => {
