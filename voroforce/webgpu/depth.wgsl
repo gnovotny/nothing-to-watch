@@ -27,6 +27,11 @@
   let shadow = min(1.6 * pow(profile(edge) + 0.02, 0.8), 1.0);
   let shine = pow(facing, 8.0) * (1.0 + normal.z);
   let ambient = length(sin(normal * 2.0) * 0.5 + 0.5) * 0.866 * smoothstep(-1.0, 1.0, -normal.z);
-  let lit = (color * (1.0 + rim) + 0.4 * shine) * mix(shadow, 1.0, blend) * ambient;
-  return vec4f(pow(lit, vec3f(0.77)), 1);
+  let lighting = mix(shadow, 1.0, blend) * ambient;
+  let lit = (color * (1.0 + rim) + 0.4 * shine) * lighting;
+  // Ease bright reflections toward white without dimming the poster underneath.
+  let knee = max(color * lighting, vec3f(0.75));
+  let excess = max(lit - knee, vec3f(0.0));
+  let mapped = lit - excess * excess / (max(1.0 - knee, vec3f(0.001)) + excess);
+  return vec4f(pow(mapped, vec3f(0.77)), 1);
 }
