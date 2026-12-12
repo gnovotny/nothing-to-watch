@@ -117,7 +117,27 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
     // the estimated neighborhood on the first frame without history.
     if (view.focus >= 0.0) { consider(&pool, u32(view.focus), p); }
   }
-  return checkNeighbors(pool, p);
+  // A mode change can move the grid several rows between draws. Follow
+  // improving winners until the lattice settles, bounding work on a jump.
+  for (var step = 0; step < 6; step++) {
+    let previous = pool.indices.x;
+    pool = checkNeighbors(pool, p);
+    if (chaos || previous == pool.indices.x) { break; }
+  }
+  // Compressed rows near the lens can put the true winner on the far
+  // side of a local minimum. Search the outer ring around a fixed seed.
+  if (!chaos && distance(p, view.center) < 1.5 * view.radius) {
+    let seed = pool.indices.x;
+    for (var k = -2; k <= 2; k++) {
+      consider(&pool, neighbor(seed, k, -2), p);
+      consider(&pool, neighbor(seed, k, 2), p);
+      if (abs(k) < 2) {
+        consider(&pool, neighbor(seed, -2, k), p);
+        consider(&pool, neighbor(seed, 2, k), p);
+      }
+    }
+  }
+  return pool;
 }
 
 // Shade the web in the same pass as the posters. Derivatives provide the

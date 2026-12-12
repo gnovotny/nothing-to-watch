@@ -942,6 +942,95 @@ for (const geometry of ['voronoi', 'mesh']) {
   }
 }
 
+test('Voronoi recovers stale winners and crosses a compressed row at the lens edge', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=minimal&geometry=voronoi&search=blocks&cells=10000',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  const winners = await page.evaluate(async () => {
+    const { display } = window.instance
+    const { device, pipelines, wakeBindings } = display
+    const pipeline = pipelines.coarse
+    // A single texel makes every history probe return the same old four IDs.
+    const texture = device.createTexture({
+      size: [1, 1],
+      format: pipelines.blockFormat,
+      usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+    })
+    device.queue.writeTexture(
+      { texture },
+      new Uint16Array([10, 11, 19, 20]),
+      {},
+      [1, 1],
+    )
+    const target = device.createTexture({
+      size: [1, 1],
+      format: pipelines.blockFormat,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    })
+    const staging = device.createBuffer({
+      size: 16,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    })
+    const view = new Float32Array(display.uniforms.length)
+    view.set([1, 1, 9, 27])
+    view.set([0.5, 8, 10, 0], 8)
+    view[15] = 1
+    view.set([1, 1, 1, 1], 52)
+    view[62] = 1
+    const buffer = (data, usage) => {
+      const result = device.createBuffer({
+        size: data.byteLength,
+        usage: usage | GPUBufferUsage.COPY_DST,
+      })
+      device.queue.writeBuffer(result, 0, data)
+      return { buffer: result }
+    }
+    const encoder = device.createCommandEncoder()
+    // The first grid moved five columns. In the second, a sideways bend
+    // puts the closest site beyond a local minimum at column one.
+    const grids = [
+      [-5, -4, -3, -2, -1, 0, 1, 2, 3],
+      [-2, -1, 1.2, 0.1, 2, 3, 4, 5, 6],
+    ]
+    grids.forEach((xs, index) => {
+      const sites = new Float32Array(27 * 8)
+      for (let i = 0; i < 27; i++)
+        sites.set([0.5 + xs[i % 9], 0.5 + 5 * (Math.floor(i / 9) - 1)], 8 * i)
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [
+          { view: target.createView(), loadOp: 'clear', storeOp: 'store' },
+        ],
+      })
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(
+        0,
+        display.group(pipeline, [
+          [0, buffer(view, GPUBufferUsage.UNIFORM)],
+          [4, buffer(sites, GPUBufferUsage.STORAGE)],
+          [5, texture.createView()],
+          ...wakeBindings,
+        ]),
+      )
+      pass.draw(3)
+      pass.end()
+      encoder.copyTextureToBuffer(
+        { texture: target },
+        { buffer: staging, offset: index * 8 },
+        [1, 1],
+      )
+    })
+    device.queue.submit([encoder.finish()])
+    await staging.mapAsync(GPUMapMode.READ)
+    const ids = new Uint16Array(staging.getMappedRange())
+    return [ids[0] - 1, ids[4] - 1]
+  })
+  expect(winners).toEqual([14, 12])
+})
+
 test('Voronoi selection sends one outward pulse and a softer return after idle', async ({
   page,
 }) => {
