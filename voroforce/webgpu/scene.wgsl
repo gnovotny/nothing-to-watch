@@ -87,7 +87,7 @@ fn artworkVisible(edge: f32) -> bool {
   return edge > 0.02 * view.scale - margin;
 }
 
-fn poster(id: u32, uv: vec2f, width: f32, report: bool, edge: f32) -> vec3f {
+fn poster(id: u32, uv: vec2f, width: f32, report: bool) -> vec3f {
   if (view.detailId == f32(id) && width > 80.0) {
     return textureSampleLevel(detail, filtering, uv, 0, 0).rgb;
   }
@@ -102,8 +102,7 @@ fn poster(id: u32, uv: vec2f, width: f32, report: bool, edge: f32) -> vec3f {
   let m = atlasLayer(id, view.mid);
   let l = atlasLayer(id, view.low);
   if (width > select(highStart, 16.0, depth)) {
-    let visible = !depth || artworkVisible(edge);
-    let slot = lookup(view.high, h, report && visible, true);
+    let slot = lookup(view.high, h, report, true);
     if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
   }
   if (width > select(midStart, 5.0, depth) && lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }

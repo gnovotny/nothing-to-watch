@@ -117,7 +117,9 @@ struct MeshPixel {
   let distance = edge * v.edgeScale;
   // Artwork starts at 0.02 * scale. The maximum edge distance is half
   // the tile thickness. Leave half the rim as a margin for filtering.
-  if (depth && v.edgeScale < 0.02 * view.scale) {
+  // On larger tiles, skip covered pixels with the same filtering and
+  // feedback margin as Voronoi. Relief and picking still need every pixel.
+  if (depth && (v.edgeScale < 0.02 * view.scale || !artworkVisible(distance))) {
     return MeshPixel(vec4f(0, 0, 0, 1), v.index + 1u, encodeSurface(distance / view.scale));
   }
   let st = clamp(uv, vec2f(0.005), vec2f(0.995));
@@ -132,7 +134,7 @@ struct MeshPixel {
   } else {
     // Request the missing layer through the same path as larger posters.
     let requestWidth = select(size, width, depth || size > highStart);
-    image = poster(site.id, st, requestWidth, report, distance);
+    image = poster(site.id, st, requestWidth, report);
   }
   if (!depth) { image = blendPoster(site.id, st, size, report, image); }
   let light = 0.26 + 0.74 * smoothstep(3, 55, width);
