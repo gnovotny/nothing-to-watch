@@ -75,20 +75,28 @@ fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
   (*pool).indices = select(select(indices, vec4u(i), before), indices.xxyz, shift);
 }
 
-fn probe(pool: ptr<function, Pool>, pixel: vec2i, p: vec2f) {
+// The optional fast path keeps all four local IDs for edge smoothing,
+// but propagates only the nearest two from each surrounding sample.
+override fastSearch: bool = false;
+fn probe(pool: ptr<function, Pool>, pixel: vec2i, p: vec2f, local: bool) {
   let samplePixel = clamp(pixel, vec2i(0), vec2i(textureDimensions(history)) - 1);
   let candidates = textureLoad(history, samplePixel, 0) - 1u;
-  for (var k = 0; k < 4; k++) { consider(pool, candidates[k], p); }
+  consider(pool, candidates.x, p);
+  consider(pool, candidates.y, p);
+  if (local || !fastSearch) {
+    consider(pool, candidates.z, p);
+    consider(pool, candidates.w, p);
+  }
 }
 
 fn search(pixel: vec2i, p: vec2f) -> Pool {
   var pool = Pool(vec4f(1e30), vec4u(0xffffffffu));
   let radius = i32(view.probe);
-  probe(&pool, pixel, p);
-  probe(&pool, pixel + vec2i(radius, 0), p);
-  probe(&pool, pixel - vec2i(radius, 0), p);
-  probe(&pool, pixel + vec2i(0, radius), p);
-  probe(&pool, pixel - vec2i(0, radius), p);
+  probe(&pool, pixel, p, true);
+  probe(&pool, pixel + vec2i(radius, 0), p, false);
+  probe(&pool, pixel - vec2i(radius, 0), p, false);
+  probe(&pool, pixel + vec2i(0, radius), p, false);
+  probe(&pool, pixel - vec2i(0, radius), p, false);
   if (pool.indices.x == 0xffffffffu || view.radius == 0.0) {
     // During the intro the whole grid contracts. Seed from its current extent.
     let last = sites[u32(view.count) - 1u].center;
@@ -101,11 +109,22 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
     consider(&pool, u32(min(i, view.count - 1.0)), p);
   }
   let center = pool.indices.x;
-  for (var y = -1; y <= 1; y++) {
-    for (var x = -1; x <= 1; x++) {
-      consider(&pool, neighbor(center, x, y), p);
-    }
-  }
+  // Walk the eight neighbors in row order. Unsigned row underflow and
+  // indices past the last cell are rejected by consider's count check.
+  let cols = u32(view.cols);
+  let col = center % cols;
+  let left = col > 0u;
+  let right = col + 1u < cols;
+  let above = center - cols;
+  let below = center + cols;
+  if (left) { consider(&pool, above - 1u, p); }
+  consider(&pool, above, p);
+  if (right) { consider(&pool, above + 1u, p); }
+  if (left) { consider(&pool, center - 1u, p); }
+  if (right) { consider(&pool, center + 1u, p); }
+  if (left) { consider(&pool, below - 1u, p); }
+  consider(&pool, below, p);
+  if (right) { consider(&pool, below + 1u, p); }
   return pool;
 }
 

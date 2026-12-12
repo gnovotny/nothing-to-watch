@@ -100,7 +100,11 @@ export const getVoroforceConfig = (state: StoreState) => {
     preset === VOROFORCE_PRESET.minimal &&
     urlParams.get('renderer') === 'webgpu'
   ) {
-    config.display.renderer = { ...config.display.renderer, webgpu: true }
+    config.display.renderer = {
+      ...config.display.renderer,
+      webgpu: true,
+      fastSearch: urlParams.get('search') === 'fast',
+    }
   }
   return config
 }

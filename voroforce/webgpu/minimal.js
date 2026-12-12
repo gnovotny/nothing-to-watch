@@ -42,7 +42,9 @@ class DirectLattice extends GpuLattice {
   }
 }
 
-export async function prepareMinimal() {
+export async function prepareMinimal(count, fastSearch = false) {
+  // History stores one-based cell indices, reserving zero for empty pixels.
+  const historyFormat = Math.abs(count) <= 0xffff ? 'rgba16uint' : 'rgba32uint'
   const gpu = await DirectLattice.create(['texture-compression-bc'])
   const { device } = gpu
   try {
@@ -59,7 +61,8 @@ export async function prepareMinimal() {
         fragment: {
           module,
           entryPoint: 'fragment',
-          targets: [{ format }, { format: 'rgba32uint' }],
+          constants: { fastSearch: Number(fastSearch) },
+          targets: [{ format }, { format: historyFormat }],
         },
       }),
       createComputePipeline(device, 'Pick cells', cell + site + pick),
@@ -67,7 +70,13 @@ export async function prepareMinimal() {
     return {
       gpu,
       createDisplay: (store) =>
-        new MinimalDisplay(store, gpu, { prepare, render, picking, format }),
+        new MinimalDisplay(store, gpu, {
+          prepare,
+          render,
+          picking,
+          format,
+          historyFormat,
+        }),
     }
   } catch (error) {
     gpu.dispose()
@@ -141,7 +150,7 @@ class MinimalDisplay {
     this.targets = [0, 1].map(() =>
       this.device.createTexture({
         size: [this.canvas.width, this.canvas.height],
-        format: 'rgba32uint',
+        format: this.pipelines.historyFormat,
         usage:
           GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
       }),
