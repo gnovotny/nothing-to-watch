@@ -35,3 +35,7 @@ public/tmp.webm
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+
+# Local design documents
+/doc/
+/docs/
