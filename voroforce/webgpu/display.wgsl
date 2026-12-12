@@ -159,10 +159,10 @@ fn highPoster(id: u32, uv: vec2f, slot: u32) -> vec3f {
   }
 }
 
-fn lookup(grid: vec4f, layer: u32, report: bool) -> u32 {
+fn lookup(grid: vec4f, layer: u32, report: bool, trackUsage: bool) -> u32 {
   let bit = u32(grid.w) + layer;
   let slot = resident[bit];
-  if (slot == 0u && report) { atomicOr(&wanted[bit >> 5u], 1u << (bit & 31u)); }
+  if (report && (slot == 0u || trackUsage)) { atomicOr(&wanted[bit >> 5u], 1u << (bit & 31u)); }
   return slot;
 }
 
@@ -177,11 +177,11 @@ fn poster(id: u32, uv: vec2f, width: f32, pixel: vec2u) -> vec3f {
   let m = id / u32(view.mid.x * view.mid.y) % u32(view.mid.z);
   let l = id / u32(view.low.x * view.low.y) % u32(view.low.z);
   if (width > 16.0) {
-    let slot = lookup(view.high, h, report);
+    let slot = lookup(view.high, h, report, true);
     if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
   }
-  if (width > 5.0 && lookup(view.mid, m, report) != 0u) { return atlas(mid, view.mid, id, uv, m); }
-  if (lookup(view.low, l, report) != 0u) { return atlas(low, view.low, id, uv, l); }
+  if (width > 5.0 && lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }
+  if (lookup(view.low, l, report, false) != 0u) { return atlas(low, view.low, id, uv, l); }
   return view.background;
 }
 

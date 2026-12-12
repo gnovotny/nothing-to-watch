@@ -210,6 +210,11 @@ export class Loader extends CustomEventTarget {
     }
   }
 
+  releaseMediaLayer(versionIndex, layerIndex) {
+    const { data } = this.sharedLoadedMediaVersionLayersData[versionIndex]
+    if (data[layerIndex] === 2) data[layerIndex] = 0
+  }
+
   requestMediaLayerLoad(versionIndex, layers) {
     layers.forEach((layerIndex) => {
       if (

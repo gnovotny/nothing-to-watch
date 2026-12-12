@@ -362,7 +362,7 @@ test.describe('WebGPU motion resolution', () => {
   }
 })
 
-test('high-resolution posters fill pages in download order and reuse existing slots', async ({
+test('high-resolution posters survive page compaction and reload in the correct slots', async ({
   page,
 }) => {
   await page.goto('/')
@@ -375,7 +375,11 @@ test('high-resolution posters fill pages in download order and reuse existing sl
       cols: 1,
       rows: 1,
     }))
+    const released = []
     const loader = {
+      releaseMediaLayer(version, layer) {
+        if (version === 2) released.push(layer)
+      },
       addEventListener() {},
       preloadFirstMediaLayerAllGridVersions() {},
     }
@@ -385,14 +389,28 @@ test('high-resolution posters fill pages in download order and reuse existing sl
     const resident = []
     const device = {
       features: new Set(),
-      createTexture: ({ size }) => ({ layers: Array(size[2]).fill(null) }),
+      createTexture: ({ size }) => ({
+        layers: Array(size[2]).fill(null),
+        destroy() {
+          this.layers = null
+        },
+      }),
       createBuffer: () => ({}),
+      createCommandEncoder: () => ({
+        copyTextureToTexture(src, dst) {
+          dst.texture.layers[dst.origin[2]] = src.texture.layers[src.origin[2]]
+        },
+        finish() {},
+      }),
       queue: {
+        submit() {},
         writeTexture({ texture, origin }, bytes) {
           texture.layers[origin[2]] = bytes[0]
         },
         writeBuffer(_, offset, data) {
-          resident[offset / 4] = data[0]
+          data.forEach((slot, i) => {
+            resident[offset / 4 + i] = slot
+          })
         },
       },
     }
@@ -404,14 +422,26 @@ test('high-resolution posters fill pages in download order and reuse existing sl
     upload(30)
     const first = posters.pages.map((p) => p.layers.length)
     for (let i = 0; i < 31; i++) upload((i * 7) % 31)
+    const active = [0, 7, 24]
+    for (let i = 0; i < 60; i++) posters.trackHigh(active)
+    const compact = posters.pages.flatMap((p) => p.layers)
+    const retained = active.map((id) => compact[resident[2 + id] - 1])
+    const missing = released.every((id) => resident[2 + id] === 0)
+    for (const id of released.reverse()) upload(id)
     const layers = posters.pages.flatMap((p) => p.layers)
     return {
       first,
+      retained,
+      missing,
+      compactSize: compact.length,
       total: layers.length,
       ids: resident.slice(2).map((slot) => layers[slot - 1]),
     }
   })
   expect(result.first).toEqual([4])
+  expect(result.compactSize).toBe(8)
+  expect(result.retained).toEqual([0, 7, 24])
+  expect(result.missing).toBe(true)
   expect(result.total).toBe(31)
   expect(result.ids).toEqual(Array.from({ length: 31 }, (_, i) => i))
 })

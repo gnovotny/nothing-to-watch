@@ -1,4 +1,7 @@
 const PAGE_COUNT = 8
+// Keep two pages warm and allow bursts above that while layers are in use.
+const WARM_PAGES = 2
+const IDLE_SAMPLES = 50
 
 export class Posters {
   constructor(device, store) {
@@ -13,13 +16,15 @@ export class Posters {
       this.layout.push(cols, rows, layers, offset)
       offset += layers
     }
-    this.textures = this.versions.slice(0, 2).map((v) => this.atlas(v))
-    // Pack high-resolution layers in arrival order. Eight bindings cover
-    // the entire library without reallocating or copying previous uploads.
+    // The shader maps logical layer IDs to one-based physical slots.
     this.high = this.versions[2]
+    this.highOffset = offset - this.high.layers
+    this.textures = this.versions.slice(0, 2).map((v) => this.atlas(v))
     this.pageSize = Math.ceil(this.high.layers / PAGE_COUNT)
     this.pages = []
-    this.slots = new Map()
+    this.layers = []
+    this.sample = 0
+    this.lastUsed = new Uint32Array(this.high.layers)
     this.resident = device.createBuffer({
       size: offset * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
@@ -54,13 +59,17 @@ export class Posters {
     else this.loader.preloadFirstMediaLayerAllGridVersions()
   }
 
-  atlas({ width, height, layers }, count = layers) {
+  atlas(version, count = version.layers) {
+    const { width, height } = version
     return this.device.createTexture({
       size: [width, height, count],
       format: this.device.features.has('texture-compression-etc2')
         ? 'etc2-rgb8unorm'
         : 'bc1-rgba-unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        (version === this.high ? GPUTextureUsage.COPY_SRC : 0),
     })
   }
 
@@ -83,8 +92,11 @@ export class Posters {
     let slot = layerIndex
     let slice = layerIndex
     if (versionIndex === 2) {
-      slot = this.slots.get(layerIndex) ?? this.slots.size
-      this.slots.set(layerIndex, slot)
+      this.lastUsed[layerIndex] = this.sample
+      slot = this.layers.indexOf(layerIndex)
+      if (slot < 0) slot = this.layers.indexOf(-1)
+      if (slot < 0) slot = this.layers.length
+      this.layers[slot] = layerIndex
       const page = Math.floor(slot / this.pageSize)
       slice = slot % this.pageSize
       if (!this.pages[page]) {
@@ -110,6 +122,56 @@ export class Posters {
       offset * 4,
       new Uint32Array([slot + 1]),
     )
+  }
+
+  trackHigh(requested) {
+    this.sample++
+    for (const layer of requested) this.lastUsed[layer] = this.sample
+    if (this.pages.length <= WARM_PAGES) return
+
+    // Only evict when an entire page can be released. Spread large drops
+    // in demand across feedback frames and leave space for new arrivals.
+    const end = (this.pages.length - 1) * this.pageSize
+    const keep = end - Math.ceil(this.pageSize / 2)
+    const ranked = this.layers.filter((layer) => layer >= 0)
+    ranked.sort((a, b) => this.lastUsed[b] - this.lastUsed[a])
+    if (
+      ranked.length > keep &&
+      this.sample - this.lastUsed[ranked[keep]] < IDLE_SAMPLES
+    )
+      return
+
+    for (const layer of ranked.slice(keep)) {
+      this.loader.releaseMediaLayer(2, layer)
+      this.layers[this.layers.indexOf(layer)] = -1
+    }
+
+    const page = this.pages.pop()
+    const encoder = this.device.createCommandEncoder()
+    for (let i = end; i < this.layers.length; i++) {
+      const layer = this.layers[i]
+      if (layer < 0) continue
+      const slot = this.layers.indexOf(-1)
+      encoder.copyTextureToTexture(
+        { texture: page, origin: [0, 0, i - end] },
+        {
+          texture: this.pages[Math.floor(slot / this.pageSize)],
+          origin: [0, 0, slot % this.pageSize],
+        },
+        [this.high.width, this.high.height, 1],
+      )
+      this.layers[slot] = layer
+    }
+    this.layers.length = end
+    this.device.queue.submit([encoder.finish()])
+    // Publish the new slot table after the copies and before the next draw.
+    const slots = new Uint32Array(this.high.layers)
+    this.layers.forEach((layer, slot) => {
+      if (layer >= 0) slots[layer] = slot + 1
+    })
+    this.device.queue.writeBuffer(this.resident, this.highOffset * 4, slots)
+    this.group = null
+    page.destroy()
   }
 
   refresh() {
@@ -194,6 +256,7 @@ export class Posters {
             const bit = start + i
             if (bits[bit >>> 5] & (1 << (bit & 31))) requested.push(i)
           }
+          if (version === 2) this.trackHigh(requested)
           this.loader.requestMediaLayerLoad(version, requested)
         })
         buffer.unmap()
