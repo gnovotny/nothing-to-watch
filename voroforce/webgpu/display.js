@@ -189,6 +189,7 @@ export async function prepareDisplay(config) {
               code: view + presentShader,
             }),
             entryPoint: 'present',
+            constants: { sharpenFocus: Number(depth && !foveated) },
             targets: [{ format }],
           },
         }),
