@@ -16,11 +16,15 @@ import { Posters } from './posters'
 import presentShader from './present.wgsl?raw'
 import profileShader from './profile.wgsl?raw'
 import refinement from './refinement.wgsl?raw'
+import rippleShader from './ripple.wgsl?raw'
 import { Ripples } from './ripples'
 import sceneShader from './scene.wgsl?raw'
 import site from './site.wgsl?raw'
 import traceShader from './trace.wgsl?raw'
 import viewShader from './view.wgsl?raw'
+import { Wake } from './wake'
+import wakeSampling from './wake-sampling.wgsl?raw'
+import wakeShader from './wake.wgsl?raw'
 
 // Keep the repeated ray samples independent of the poster color lookup.
 const DEPTH_COLOR = 'rgb10a2unorm'
@@ -126,7 +130,12 @@ export async function prepareDisplay(config) {
         !fixedFocus &&
         (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
   const shareCorners = blockHistory && depth
-  const view = `const foveated = ${foveated};\n${viewShader}`
+  const ripple =
+    !mesh && (depth || preset === 'minimal')
+      ? config.display.renderer.ripple
+      : null
+  const simulated = ripple === 'wake'
+  const view = `const foveated = ${foveated};\n${viewShader}${simulated ? wakeSampling : rippleShader}`
   const analyticDepth = depth && config.display.renderer.analyticDepth === true
   const formats = mesh
     ? ['r32uint']
@@ -200,6 +209,7 @@ export async function prepareDisplay(config) {
       blockPicking,
       junction,
       drawCorners,
+      wake,
     ] = await Promise.all([
       device.createComputePipelineAsync({
         layout: 'auto',
@@ -285,6 +295,8 @@ export async function prepareDisplay(config) {
         ),
       shareCorners && scenePipeline('junction', [{ format: 'rgba32uint' }]),
       shareCorners && scenePipeline('drawCorners', sceneTargets(false)),
+      simulated &&
+        createComputePipeline(device, 'Directional wake', wakeShader),
     ])
     if (gpu.failure) throw gpu.failure
     media.compressionFormat = device.features.has('texture-compression-bc')
@@ -295,6 +307,8 @@ export async function prepareDisplay(config) {
       createDisplay: (store) =>
         new GpuDisplay(store, gpu, {
           mesh,
+          wake,
+          ripple,
           analyticDepth,
           foveated,
           adaptiveFocus,
@@ -356,13 +370,7 @@ class GpuDisplay {
     })
     this.previousCenter = new Float64Array(9)
     this.renderCenter = new Float64Array(9)
-    const { liquidRipple, geometry, preset } = this.config.display.renderer
-    if (
-      liquidRipple &&
-      geometry === 'voronoi' &&
-      (preset === 'depth' || preset === 'minimal')
-    )
-      this.ripples = new Ripples()
+    if (pipelines.ripple === 'liquid') this.ripples = new Ripples()
     this.uniforms = new Float32Array(76 + 6 * 4)
     this.uniforms.fill(-1, 68, 72)
     this.view = this.device.createBuffer({
@@ -389,6 +397,15 @@ class GpuDisplay {
     this.center = null
     this.strip = [0, 0]
     const { width, height, pixelRatio } = this.dimensions
+    this.wake?.destroy()
+    this.wakeBindings = []
+    if (this.pipelines.wake) {
+      this.wake = new Wake(this.device, this.pipelines.wake, width, height)
+      this.wakeBindings = [
+        [14, this.wake.view],
+        [15, this.sampler],
+      ]
+    }
     this.canvas.width = Math.max(1, Math.round(width * pixelRatio))
     this.canvas.height = Math.max(1, Math.round(height * pixelRatio))
     const pixels = this.canvas.width * this.canvas.height
@@ -536,6 +553,7 @@ class GpuDisplay {
         [1, edges],
         [2, this.sampler],
         [3, this.colors.createView()],
+        ...this.wakeBindings,
       ])
       this.pickBindings.push(
         { binding: 1, resource: edges },
@@ -551,6 +569,7 @@ class GpuDisplay {
       ...(texture ? [[5, texture.createView()]] : []),
       ...(highBits ? [[9, highBits.createView()]] : []),
     ]
+    inputs.push(...this.wakeBindings)
     if (pipeline === this.pipelines.coarse) return this.group(pipeline, inputs)
     if (pipeline === this.pipelines.drawCorners)
       inputs.push([13, this.extras.createView()])
@@ -625,6 +644,8 @@ class GpuDisplay {
       corners: this.extras && this.sceneGroup(drawCorners, [texture]),
     }))
     this.picker.pipeline = blockPicking
+    for (const [binding, resource] of this.wakeBindings)
+      this.pickBindings.push({ binding, resource })
     this.coarseGroup = this.refineGroup = null
   }
 
@@ -719,7 +740,7 @@ class GpuDisplay {
     }
   }
 
-  updateView(frame) {
+  updateView(frame, encoder) {
     const { width, height } = this.dimensions
     const { lattice, display } = this.config
     const u = display.scene.main.uniforms
@@ -834,6 +855,18 @@ class GpuDisplay {
     ])
     this.uniforms.set(this.posters.extraDetailIds, 68)
     this.uniforms[72] = 1 / previousBlockSize
+    if (this.wake) {
+      this.uniforms[73] = 1
+      this.wake.encode(
+        encoder,
+        x,
+        y,
+        width,
+        height,
+        time,
+        u.fRippleMod.value > 0.01,
+      )
+    }
     if (this.ripples) {
       this.ripples.update(
         x,
@@ -864,7 +897,7 @@ class GpuDisplay {
     // Controls can request focus synchronously during this tick. Submit it
     // before replacing the displayed frame's projection and site data.
     this.flushPicks()
-    this.updateView(frame)
+    this.updateView(frame, encoder)
     const { prepare, render, coarse, refine, junction, drawCorners } =
       this.pipelines
     if (!this.prepareGroups.has(motion))
@@ -1008,6 +1041,7 @@ class GpuDisplay {
 
   dispose() {
     this.picker.reset()
+    this.wake?.destroy()
     this.posters.dispose()
     this.context.unconfigure()
     this.gpu.dispose()

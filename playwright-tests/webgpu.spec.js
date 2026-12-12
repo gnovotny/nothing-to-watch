@@ -1126,8 +1126,14 @@ async function checkDepthSurface(page, geometry, mode) {
   expect(sampleErrors).toBe(0)
 }
 
-for (const preset of ['minimal', 'chaos', 'depth']) {
-  test(`Block history reconstructs all four ${preset} IDs at the drawn pixel`, async ({
+for (const [preset, wake] of [
+  ['minimal'],
+  ['chaos'],
+  ['depth'],
+  ['minimal', true],
+  ['depth', true],
+]) {
+  test(`Block history reconstructs all four ${preset} IDs at the drawn pixel${wake ? ' with wake' : ''}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
@@ -1135,7 +1141,7 @@ for (const preset of ['minimal', 'chaos', 'depth']) {
     // indices above 16 bits there as well.
     const count = preset === 'chaos' ? 200000 : 100000
     await page.goto(
-      `/?noLoaderUI=1&renderer=webgpu&cells=${count}&resolution=full&preset=${preset}&search=blocks`,
+      `/?noLoaderUI=1&renderer=webgpu&cells=${count}&resolution=full&preset=${preset}&geometry=voronoi&search=blocks${wake ? '&ripple=wake' : ''}`,
     )
     await requirePosterSupport(page)
     await waitForPreview(page)
@@ -1143,6 +1149,13 @@ for (const preset of ['minimal', 'chaos', 'depth']) {
       const { display, cells } = window.instance
       return display.blockFrames && cells.focused && display.posters.frame > 60
     })
+    if (wake) {
+      await page.mouse.move(340, 280)
+      await page.mouse.move(770, 385, { steps: 20 })
+      await page.waitForFunction(
+        () => Math.abs(window.instance.display.wake.vx) > 0.1,
+      )
+    }
     const samples = await page.evaluate(async (preset) => {
       const { display, ticker } = window.instance
       ticker.kill()
@@ -1153,6 +1166,9 @@ for (const preset of ['minimal', 'chaos', 'depth']) {
       // the Depth displacement. Store uncompressed IDs in this test only.
       const { default: view } = await import('/voroforce/webgpu/view.wgsl?raw')
       const { default: site } = await import('/voroforce/webgpu/site.wgsl?raw')
+      const { default: ripple } = display.wake
+        ? await import('/voroforce/webgpu/wake-sampling.wgsl?raw')
+        : await import('/voroforce/webgpu/ripple.wgsl?raw')
       const { default: refinement } = await import(
         '/voroforce/webgpu/refinement.wgsl?raw'
       )
@@ -1166,7 +1182,7 @@ for (const preset of ['minimal', 'chaos', 'depth']) {
         code: `
         const mesh=false; const foveated=false; const analyticDepth=false;
         const chaos=${preset === 'chaos'}; const depth=${depth};
-        ${view} ${site} ${refinement} ${depth ? profile + trace : ''}
+        ${view} ${ripple} ${site} ${refinement} ${depth ? profile + trace : ''}
         @group(0) @binding(3) var blocks:texture_2d<u32>;
         @group(0) @binding(4) var<storage,read> sites:array<Site>;
         @vertex fn vertex(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {

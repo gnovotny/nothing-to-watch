@@ -1,0 +1,109 @@
+const HZ = 120
+const MAX_STEPS = 6
+const STRIDE = 256
+
+export class Wake {
+  constructor(device, pipeline, width, height) {
+    this.device = device
+    this.pipeline = pipeline
+    const scale =
+      Math.max(Math.min(width, height), Math.max(width, height) / 2) / 2
+    this.size = [width, height].map((n) =>
+      Math.max(8, Math.ceil((n * 96) / scale)),
+    )
+    this.slopes = device.createTexture({
+      size: this.size,
+      format: 'rgba16float',
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING,
+    })
+    this.view = this.slopes.createView()
+    this.states = [0, 1].map(() =>
+      device.createBuffer({
+        size: this.size[0] * this.size[1] * 8,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      }),
+    )
+    this.params = new Float32Array((MAX_STEPS * STRIDE) / 4)
+    this.buffer = device.createBuffer({
+      size: this.params.byteLength,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    })
+    this.groups = this.states.map((state, index) =>
+      Array.from({ length: MAX_STEPS }, (_, step) =>
+        device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [
+            {
+              binding: 0,
+              resource: {
+                buffer: this.buffer,
+                offset: step * STRIDE,
+                size: 24,
+              },
+            },
+            { binding: 1, resource: { buffer: state } },
+            { binding: 2, resource: { buffer: this.states[1 - index] } },
+            { binding: 3, resource: this.view },
+          ],
+        }),
+      ),
+    )
+    this.index = 0
+  }
+
+  encode(encoder, cx, cy, width, height, time, enabled) {
+    const x = (cx * this.size[0]) / width
+    const y = (cy * this.size[1]) / height
+    if (!enabled && this.time == null) return
+    const reset = this.time == null || time - this.time > 0.2 || !enabled
+    if (reset) {
+      for (const state of this.states) encoder.clearBuffer(state)
+      this.x = x
+      this.y = y
+      this.vx = this.vy = 0
+    }
+    const ticks = reset ? 1 : Math.floor((time - this.time) * HZ)
+    if (ticks < 1) return
+    const steps = Math.min(ticks, MAX_STEPS)
+    const dx = (x - this.x) / steps
+    const dy = (y - this.y) / steps
+    for (let i = 0; i < steps; i++) {
+      this.vx += (dx - this.vx) * 0.24
+      this.vy += (dy - this.vy) * 0.24
+      const speed = Math.hypot(this.vx, this.vy)
+      const a = (i * STRIDE) / 4
+      this.params[a] = this.x + dx * (i + 1)
+      this.params[a + 1] = this.y + dy * (i + 1)
+      this.params[a + 2] = this.vx / Math.max(speed, 0.01)
+      this.params[a + 3] = this.vy / Math.max(speed, 0.01)
+      this.params[a + 4] = Math.min(1.8, Math.max(0, speed - 0.05)) * 0.65
+    }
+    this.x = x
+    this.y = y
+    this.time = enabled ? (reset ? time : this.time + ticks / HZ) : undefined
+    this.device.queue.writeBuffer(
+      this.buffer,
+      0,
+      this.params,
+      0,
+      (steps * STRIDE) / 4,
+    )
+    const pass = encoder.beginComputePass()
+    pass.setPipeline(this.pipeline)
+    for (let i = 0; i < steps; i++) {
+      pass.setBindGroup(0, this.groups[this.index][i])
+      pass.dispatchWorkgroups(
+        Math.ceil(this.size[0] / 8),
+        Math.ceil(this.size[1] / 8),
+      )
+      this.index = 1 - this.index
+    }
+    pass.end()
+  }
+
+  destroy() {
+    this.buffer.destroy()
+    this.slopes.destroy()
+    for (const state of this.states) state.destroy()
+  }
+}
