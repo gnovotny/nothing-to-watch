@@ -10,7 +10,7 @@ struct View {
   probe: f32, previousBlockScale: f32, ripple: f32, debug: f32,
   detailId: f32, grayscale: f32, scale: f32, feedback: f32,
   posterScale: f32, mediaWeight: f32, softness: f32, force: f32,
-  smoothBulge: vec2f, slowBulge: vec2f,
+  lead: vec2f, lensRadius: f32, lensZoom: f32,
   frameSize: vec2f, historySize: vec2f,
   strip: vec2f, previousStrip: vec2f,
   blockCount: vec2f, blockSize: f32, inverseBlockSize: f32,

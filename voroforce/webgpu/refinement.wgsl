@@ -129,20 +129,17 @@ fn lensFalloff(delta: vec2f) -> f32 {
   // it. Keep the response bounded even through repeated sharp turns.
   let axis = vec2f(axes.x - axes.y, 2.0 * direction.x * direction.y);
   let elastic = clamp(dot(view.stretch, axis), -0.14, 0.14);
-  let stretch = 1.0 - 0.12 * forward + 0.17 * behind * behind + elastic;
-  let radius = 0.7 * view.radius + 0.2 * view.smoothBulge.x + 0.1 * view.slowBulge.x;
-  let r = sqrt(lengthSquared) / max(0.001, radius * shape * stretch);
+  // Open only toward the approaching poster. During a reversal the
+  // slower trails can overlap the new lead, so cap the combined reach.
+  let lead = max(0.0, dot(direction, view.lead));
+  let trail = 0.17 * behind * behind - 0.12 * forward;
+  let stretch = 1.0 + elastic + min(0.32, trail + 0.26 * lead * lead);
+  let r = sqrt(lengthSquared) / max(0.001, view.lensRadius * shape * stretch);
   // Blend a broad outer shoulder into the existing profile. Both have
   // the same flat core and reach the untouched grid with zero slope.
   let t = clamp((r - 0.20) / vec2f(0.94, 1.36), vec2f(0), vec2f(1));
   let falloff = t*t*t*(t*(6.0*t - 15.0) + 10.0);
   return 1.0 - mix(falloff.x, falloff.y, 0.42);
-}
-
-fn blendZoom(a: f32, b: f32) -> f32 {
-  let k = min(min(a, b), 0.1);
-  let h = max(k - abs(a - b), 0.0);
-  return max(a, b) + 0.25 * h * h / max(k, 0.00001);
 }
 
 struct Projection {
@@ -159,8 +156,7 @@ fn project(pixel: vec2f) -> Projection {
   }
   let delta = screen - view.center;
   if (view.radius > 0.0 && view.strength > 0.0) {
-    let strength = blendZoom(blendZoom(view.strength, view.smoothBulge.y), view.slowBulge.y);
-    let zoom = min(0.9, strength) * lensFalloff(delta);
+    let zoom = view.lensZoom * lensFalloff(delta);
     let wake = rippleSlope(screen) * (0.019 * view.scale * (1.0 - zoom));
     return Projection(screen, priorPixel, screen - delta * zoom + wake, zoom);
   }

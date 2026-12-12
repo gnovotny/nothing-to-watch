@@ -23,3 +23,22 @@ test('reversals preserve the stretch axis and a quarter turn flips it', () => {
   expect(stretch(-20, -20, 600)).toEqual(diagonal)
   expect(stretch(-10, 10, 300)).toEqual([0, -diagonal[1]])
 })
+
+test('the leading side follows pointer motion and releases after a stop', () => {
+  const lens = new LensSpring()
+  for (let i = 0; i < 12; i++) lens.approach({ x: 5 * i, y: 10 }, 300)
+  expect(lens.leadX).toBeGreaterThan(0.8)
+  expect(lens.leadY).toBe(0)
+  for (let i = 1; i <= 5; i++) lens.approach({ x: 55 - 5 * i, y: 10 }, 300)
+  expect(lens.leadX).toBeLessThan(-0.5)
+  for (let i = 0; i < 25; i++) lens.approach({ x: 30, y: 10 }, 300)
+  expect(lens.leadX).toBeCloseTo(0, 3)
+})
+
+test('reattaching across the screen does not stretch the lens', () => {
+  const lens = new LensSpring()
+  lens.approach({ x: 20, y: 400 }, 300)
+  lens.approach(null, 300)
+  lens.approach({ x: 800, y: 10 }, 300)
+  expect([lens.leadX, lens.leadY]).toEqual([0, 0])
+})

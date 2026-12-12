@@ -326,6 +326,13 @@ export async function prepareDisplay(config) {
   }
 }
 
+// The three strengths are uniform across the frame.
+function blendZoom(a, b) {
+  const k = Math.min(a, b, 0.1)
+  const h = Math.max(k - Math.abs(a - b), 0)
+  return Math.max(a, b) + (0.25 * h * h) / Math.max(k, 0.00001)
+}
+
 class GpuDisplay {
   constructor(store, gpu, pipelines) {
     this.gpu = gpu
@@ -716,7 +723,13 @@ class GpuDisplay {
     const y = this.shared.centerForceY || height / 2
     const strength = this.shared.centerForceStrengthMod || 0
     this.center ??= [x, y, x, y, strength, strength, x, y, strength]
-    this.lens?.step(x - this.center[6], y - this.center[7], this.lensScale)
+    if (this.lens) {
+      const controls = this.store.get('controls')
+      const preview =
+        this.cells.selectedIndex == null && !controls?.isDetached()
+      this.lens.approach(preview ? controls?.rawPosition : null, this.lensScale)
+      this.lens.step(x - this.center[6], y - this.center[7], this.lensScale)
+    }
     this.previousCenter.set(this.center)
     this.center[0] += (x - this.center[0]) * 0.125
     this.center[1] += (y - this.center[1]) * 0.125
@@ -789,6 +802,7 @@ class GpuDisplay {
     this.grid = this.grids.get(frame)
     const blockSize = this.grid?.size ?? 1
     const time = performance.now() / 1000
+    const lens = this.lens
     this.uniforms.set([
       width,
       height,
@@ -839,10 +853,16 @@ class GpuDisplay {
       9.25 * weightScale * u.fWeightOffsetScaleMediaMod.value,
       (0.95 * u.fBorderSmoothnessMod.value) / (0.875 + 0.125 * cellScale),
       strength,
-      radius * center[4],
-      zoom * center[4],
-      radius * center[5],
-      zoom * center[5],
+      lens ? lens.leadX + ahead * (lens.previousLeadX - lens.leadX) : 0,
+      lens ? lens.leadY + ahead * (lens.previousLeadY - lens.leadY) : 0,
+      radius * (0.7 * strength + 0.2 * center[4] + 0.1 * center[5]),
+      Math.min(
+        0.9,
+        blendZoom(
+          blendZoom(zoom * strength, zoom * center[4]),
+          zoom * center[5],
+        ),
+      ),
       frame.width,
       frame.height,
       this.frame.width,
@@ -855,8 +875,8 @@ class GpuDisplay {
       1 / blockSize,
       ahead,
       0.9 ** steps,
-      this.lens ? this.lens.x - ahead * this.lens.vx : 0,
-      this.lens ? this.lens.y - ahead * this.lens.vy : 0,
+      lens ? lens.x - ahead * lens.vx : 0,
+      lens ? lens.y - ahead * lens.vy : 0,
     ])
     this.uniforms.set(this.posters.extraDetailIds, 68)
     this.wake?.encode(
