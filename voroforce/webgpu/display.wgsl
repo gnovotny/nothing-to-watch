@@ -169,10 +169,23 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
   return pool;
 }
 
+// Atlas IDs are small exact integers in f32. Dividing from the center of
+// each index keeps rounding away from row and layer boundaries.
+fn atlasLayer(id: u32, grid: vec4f) -> u32 {
+  let layer = (f32(id) + 0.5) / (grid.x * grid.y);
+  return u32(floor(layer) - floor(layer / grid.z) * grid.z);
+}
+
+fn atlasTile(id: u32, grid: vec4f) -> vec2f {
+  let row = floor((f32(id) + 0.5) / grid.x);
+  let layer = floor((row + 0.5) / grid.y);
+  return vec2f(f32(id) - row * grid.x, row - layer * grid.y);
+}
+
 fn atlas(tex: texture_2d_array<f32>, grid: vec4f, id: u32, uv: vec2f, layer: u32) -> vec3f {
-  let tile = vec2u(id % u32(grid.x), (id / u32(grid.x)) % u32(grid.y));
+  let tile = atlasTile(id, grid);
   let pad = 0.5 * grid.xy / vec2f(textureDimensions(tex));
-  let coord = (vec2f(tile) + clamp(uv, pad, 1.0 - pad)) / grid.xy;
+  let coord = (tile + clamp(uv, pad, 1.0 - pad)) / grid.xy;
   return textureSampleLevel(tex, filtering, coord, i32(layer), 0).rgb;
 }
 fn highPoster(id: u32, uv: vec2f, slot: u32) -> vec3f {
@@ -204,9 +217,9 @@ fn poster(id: u32, uv: vec2f, width: f32, pixel: vec2u) -> vec3f {
   // Sample demand once per 4x4 block. Keep drawing the best resident level
   // until the queue has received the higher resolution texture.
   let report = view.feedback > 0.0 && all((pixel & vec2u(3)) == vec2u(0));
-  let h = id / u32(view.high.x * view.high.y) % u32(view.high.z);
-  let m = id / u32(view.mid.x * view.mid.y) % u32(view.mid.z);
-  let l = id / u32(view.low.x * view.low.y) % u32(view.low.z);
+  let h = atlasLayer(id, view.high);
+  let m = atlasLayer(id, view.mid);
+  let l = atlasLayer(id, view.low);
   if (width > 16.0) {
     let slot = lookup(view.high, h, report, true);
     if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
