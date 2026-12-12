@@ -42,3 +42,51 @@ test('reattaching across the screen does not stretch the lens', () => {
   lens.approach({ x: 800, y: 10 }, 300)
   expect([lens.leadX, lens.leadY]).toEqual([0, 0])
 })
+
+test('crossing a border shares the lens smoothly even as the winner swaps', () => {
+  const lens = new LensSpring()
+  const a = { x: 10, y: 10 }
+  const b = { x: 50, y: 40 }
+  lens.approach({ x: 0, y: 0 }, 300)
+  lens.approach({ x: 1.5, y: 0 }, 300)
+  lens.transfer(a.x, a.y, a, b, 1.5)
+  expect(lens.handoff).toBe(0)
+  for (let i = 0; i < 30; i++) {
+    lens.transfer(30, 25, i % 2 ? a : b, i % 2 ? b : a, 1.5)
+    expect(lens.handoff).toBeGreaterThan(lens.previousHandoff)
+  }
+  expect(lens.handoff).toBeGreaterThan(0.9)
+  for (let i = 0; i < 40; i++) lens.transfer(b.x, b.y, b, a, 1.5)
+  expect(lens.handoff).toBeCloseTo(0, 3)
+})
+
+test('missing, coincident and distant sites release the handoff', () => {
+  const lens = new LensSpring()
+  const a = { x: 0, y: 0 }
+  const b = { x: 0, y: 60 }
+  lens.approach({ x: 0, y: 0 }, 300)
+  lens.approach({ x: 0, y: 2 }, 300)
+  lens.transfer(0, 30, a, b, 1.5)
+  for (const second of [null, a, b]) {
+    lens.transfer(21, 30, a, second, 1.5)
+    expect(lens.handoff).toBeLessThan(lens.previousHandoff)
+    expect(lens.handoff).toBeGreaterThan(0)
+  }
+})
+
+test('stopping between sites releases the extra zoom and jumps barely engage it', () => {
+  const lens = new LensSpring()
+  const a = { x: 0, y: 0 }
+  const b = { x: 60, y: 0 }
+  const move = (x) => {
+    lens.approach({ x, y: 0 }, 300)
+    lens.transfer(30, 0, a, b, 1.5)
+  }
+  move(300)
+  move(28)
+  expect(lens.handoff).toBeLessThan(0.001)
+  move(30)
+  expect(lens.handoff).toBeGreaterThan(0.15)
+  for (let i = 0; i < 30; i++) move(30)
+  expect(lens.handoff).toBeCloseTo(0, 3)
+})

@@ -740,6 +740,14 @@ class GpuDisplay {
       const preview =
         this.cells.selectedIndex == null && !controls?.isDetached()
       this.lens.approach(preview ? controls?.rawPosition : null, this.lensScale)
+      const pair = preview ? controls?.pointer?.indices : null
+      this.lens.transfer(
+        x,
+        y,
+        pair && this.cells[pair[0]],
+        pair && this.cells[pair[1]],
+        this.config.display.scene.main.uniforms.fBaseXDistScale.value || 1.5,
+      )
       this.lens.step(x - this.center[6], y - this.center[7], this.lensScale)
     }
     this.previousCenter.set(this.center)
@@ -815,6 +823,13 @@ class GpuDisplay {
     const blockSize = this.grid?.size ?? 1
     const time = performance.now() / 1000
     const lens = this.lens
+    const handoff = lens
+      ? lens.handoff + ahead * (lens.previousHandoff - lens.handoff)
+      : 0
+    const magnification = blendZoom(
+      blendZoom(zoom * strength, zoom * center[4]),
+      zoom * center[5],
+    )
     this.uniforms.set([
       width,
       height,
@@ -867,14 +882,12 @@ class GpuDisplay {
       strength,
       lens ? lens.leadX + ahead * (lens.previousLeadX - lens.leadX) : 0,
       lens ? lens.leadY + ahead * (lens.previousLeadY - lens.leadY) : 0,
-      radius * (0.7 * strength + 0.2 * center[4] + 0.1 * center[5]),
-      Math.min(
-        0.9,
-        blendZoom(
-          blendZoom(zoom * strength, zoom * center[4]),
-          zoom * center[5],
-        ),
-      ),
+      // Share a little extra magnification across the gap without changing
+      // either site's weight or delaying the actual focus change.
+      radius *
+        (0.7 * strength + 0.2 * center[4] + 0.1 * center[5]) *
+        (1 + 0.06 * handoff),
+      Math.min(0.9, magnification * (1 + 0.08 * handoff)),
       frame.width,
       frame.height,
       this.frame.width,
