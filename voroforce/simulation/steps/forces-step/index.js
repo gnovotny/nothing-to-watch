@@ -10,7 +10,6 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
 
     this.initMediaProperties()
 
-    this.handleLattice()
     this.initializeCells()
     this.handleForcesConfig()
     this.start()
@@ -57,7 +56,6 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
       if ('enabled' in forcesConfig && !forcesConfig.enabled) return
       const props = {
         cells: this.cells,
-        links: this.links,
         dimensions: this.dimensions,
         pointer: this.pointer,
         sharedData: this.sharedData,
@@ -84,7 +82,6 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
         if ('enabled' in forceConfig && !forceConfig.enabled) return
         const props = {
           cells: this.cells,
-          links: this.links,
           dimensions: this.dimensions,
           pointer: this.pointer,
           sharedData: this.sharedData,
@@ -107,7 +104,6 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
   }
 
   refresh() {
-    this.handleLattice()
     this.handleForcesConfig()
   }
 
@@ -231,35 +227,5 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
 
   update() {
     this.running && this.tick()
-  }
-
-  handleLattice() {
-    this.links = []
-    const { rows, cols, enabled } = this.globalConfig.lattice
-    if (!enabled) return
-
-    let index = 0
-    let cell
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        cell = this.cells[index]
-        if (!cell) break
-
-        if (row > 0)
-          this.links.push({
-            source: cell,
-            target: this.cells[index - cols],
-            type: 'y',
-          })
-        if (col > 0)
-          this.links.push({
-            source: cell,
-            target: this.cells[index - 1],
-            type: 'x',
-          })
-
-        index++
-      }
-    }
   }
 }
