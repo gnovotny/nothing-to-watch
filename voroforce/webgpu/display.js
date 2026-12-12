@@ -104,16 +104,18 @@ export async function prepareDisplay(config) {
   const { cells: count, media } = config
   const { automatic, search, preset, resolution } = config.display.renderer
   const mesh = config.display.renderer.geometry === 'mesh'
-  const foveated = !mesh && resolution === 'foveated'
-  // Foveated mode already samples the periphery sparsely.
+  const depth = preset === 'depth'
+  const adaptiveFocus = resolution === 'adaptive-foveated' && (!mesh || depth)
+  const fixedFocus = !mesh && resolution === 'foveated'
+  const foveated = adaptiveFocus || fixedFocus
+  // Adaptive mode can use shared search if its compact viewport is large enough.
   const sharedSearch =
     !mesh &&
     (search === 'shared' ||
       (search === 'auto' &&
-        !foveated &&
+        !fixedFocus &&
         (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
   const view = `const foveated = ${foveated};\n${viewShader}`
-  const depth = preset === 'depth'
   const analyticDepth = depth && config.display.renderer.analyticDepth === true
   const formats = mesh
     ? ['r32uint']
@@ -149,7 +151,7 @@ export async function prepareDisplay(config) {
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const coordinates = depth
-      ? `${view}${profileShader}const analyticDepth = ${analyticDepth};\n${traceShader}`
+      ? `${view}${profileShader}const mesh = ${mesh}; const analyticDepth = ${analyticDepth};\n${traceShader}`
       : `${view}fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }`
     const blockFormat = formats.length === 2 ? 'rgba32uint' : formats[0]
     const scenePipeline = (entryPoint) =>
@@ -252,6 +254,7 @@ export async function prepareDisplay(config) {
           mesh,
           analyticDepth,
           foveated,
+          adaptiveFocus,
           prepare,
           render,
           coarse,
@@ -335,16 +338,19 @@ class GpuDisplay {
     const pixels = this.canvas.width * this.canvas.height
     const { resolution, search } = this.config.display.renderer
     // Native detail over the middle third of each axis, half density outside.
-    this.foveatedFrame = this.pipelines.foveated
-      ? {
-          width: Math.ceil((this.canvas.width * 2) / 3),
-          height: Math.ceil((this.canvas.height * 2) / 3),
-        }
-      : null
+    const { adaptiveFocus } = this.pipelines
+    this.foveatedFrame =
+      this.pipelines.foveated && !adaptiveFocus
+        ? {
+            width: Math.ceil((this.canvas.width * 2) / 3),
+            height: Math.ceil((this.canvas.height * 2) / 3),
+          }
+        : null
     this.sceneSize = this.foveatedFrame ?? this.canvas
     const adaptive =
       !this.foveatedFrame &&
-      (resolution === 'adaptive' ||
+      (adaptiveFocus ||
+        resolution === 'adaptive' ||
         (!this.pipelines.mesh &&
           resolution !== 'full' &&
           pixels >= 2560 * 1440))
@@ -354,7 +360,20 @@ class GpuDisplay {
       width: Math.max(1, Math.round(this.canvas.width * factor)),
       height: Math.max(1, Math.round(this.canvas.height * factor)),
     })
-    this.motionFrame = adaptive ? scaled(scale) : null
+    // The center stays at native density. Each pair of pixels outside
+    // the strip shares one sample. Keep the focus square on wide displays.
+    const compact = (fraction) => {
+      const span = Math.min(this.canvas.width, this.canvas.height) * fraction
+      return {
+        width: Math.ceil((this.canvas.width + span) / 2),
+        height: Math.ceil((this.canvas.height + span) / 2),
+      }
+    }
+    this.motionFrame = adaptiveFocus
+      ? compact(0.34)
+      : adaptive
+        ? scaled(scale)
+        : null
     this.moving = false
     this.quality = null
     this.frame = this.sceneSize
@@ -406,7 +425,7 @@ class GpuDisplay {
     const frames = [this.sceneSize]
     if (adaptive) {
       frames.push(this.motionFrame)
-      const lower = scaled(scale * 0.75)
+      const lower = adaptiveFocus ? compact(0.24) : scaled(scale * 0.75)
       if (!shared || search === 'shared' || enoughPixels(lower))
         frames.push(lower)
       this.quality = new MotionQuality(frames)
@@ -415,7 +434,11 @@ class GpuDisplay {
       for (const frame of frames) {
         this.grids.set(
           frame,
-          blockGrid(frame, this.cells.length, !!this.foveatedFrame),
+          blockGrid(
+            frame,
+            this.cells.length,
+            this.pipelines.foveated && frame !== this.canvas,
+          ),
         )
       }
       // Let full-resolution history settle after creation or resize.
@@ -590,10 +613,23 @@ class GpuDisplay {
     const radius = u.fCenterForceBulgeRadius.value * scale
     const zoom = 0.5 * u.fCenterForceBulgeStrength.value
     const previousStrip = this.strip
-    if (this.foveatedFrame) {
+    if (this.pipelines.foveated) {
+      // The Depth lens follows 85% of the distance from center to pointer.
+      const follow =
+        this.pipelines.post && this.pipelines.adaptiveFocus ? 0.85 : 1
       this.strip = [
-        stripStart(x, width, this.canvas.width, frame.width),
-        stripStart(y, height, this.canvas.height, frame.height),
+        stripStart(
+          width / 2 + (x - width / 2) * follow,
+          width,
+          this.canvas.width,
+          frame.width,
+        ),
+        stripStart(
+          height / 2 + (y - height / 2) * follow,
+          height,
+          this.canvas.height,
+          frame.height,
+        ),
       ]
     }
     this.grid = this.grids.get(frame)
@@ -632,7 +668,7 @@ class GpuDisplay {
           resolution *
           cellScale *
           u.fPixelSearchRadiusMod.value *
-          (this.foveatedFrame ? this.canvas.width : this.frame.width)) /
+          (this.pipelines.foveated ? this.canvas.width : this.frame.width)) /
           (1.208 * this.canvas.width),
       ),
       performance.now() / 1000,
@@ -709,7 +745,13 @@ class GpuDisplay {
       })
       if (pipeline === coarse)
         pass.setViewport(0, 0, this.grid.width, this.grid.height, 0, 1)
-      else if (frame !== this.canvas && targets[0] !== canvas)
+      // Mesh triangles cannot bend across a strip boundary. Keep their
+      // rasterization native and compress only the Depth post pass.
+      else if (
+        frame !== this.canvas &&
+        targets[0] !== canvas &&
+        !(this.pipelines.mesh && this.pipelines.foveated && pipeline === render)
+      )
         pass.setViewport(0, 0, frame.width, frame.height, 0, 1)
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)

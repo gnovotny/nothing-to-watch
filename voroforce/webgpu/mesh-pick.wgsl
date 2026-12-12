@@ -3,7 +3,9 @@
 fn readHistory(imageIds: texture_2d<u32>, pixel: vec2i) -> vec4u {
   let id = textureLoad(imageIds, pixel, 0).x - 1u;
   if (id >= u32(view.count)) { return vec4u(0xffffffffu); }
-  let p = (vec2f(pixel) + 0.5) * view.size / view.frameSize;
+  // With foveated Depth only the post pass is compact. IDs stay native.
+  let extent = select(view.frameSize, canvasSize(), foveated);
+  let p = (vec2f(pixel) + 0.5) * view.size / extent;
   let cols = i32(view.cols);
   var indices = vec4u(id, 0xffffffffu, 0xffffffffu, 0xffffffffu);
   var distances = vec4f(1e30);

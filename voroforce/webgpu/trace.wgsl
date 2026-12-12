@@ -7,9 +7,11 @@ fn surfaceHeight(value: f32) -> f32 {
 
 // Advance rays in uncompressed coordinates. Only texture lookups warp.
 fn edgeUV(uv: vec2f) -> vec2f {
-  if (foveated) {
-    let start = view.strip / view.frameSize;
-    let span = stripWidth() / view.frameSize;
+  if (foveated && !mesh) {
+    // Adaptive frames occupy a viewport in a native-sized texture.
+    let size = vec2f(textureDimensions(edges));
+    let start = view.strip / size;
+    let span = stripWidth() / size;
     return 0.5 * (uv + clamp(uv - start, vec2f(0), span));
   }
   return uv;
@@ -42,7 +44,8 @@ fn trace(pixel: vec2f) -> Hit {
   // March in texture coordinates so each height lookup stays inside the
   // active viewport and the final color and ID use the same location.
   let textureSize = vec2f(textureDimensions(edges));
-  let limit = (view.frameSize - 0.5) / textureSize;
+  let extent = select(view.frameSize, textureSize, mesh && foveated);
+  let limit = (extent - 0.5) / textureSize;
   let halfFrame = size * 0.5 / textureSize;
   let scale = halfFrame * view.size.y / view.size;
   let outer = smoothstep(0.78, 1.0, radius);

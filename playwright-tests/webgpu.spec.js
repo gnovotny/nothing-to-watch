@@ -842,7 +842,7 @@ test('Depth delays neighbor downloads and reuses cached detail across focus chan
 })
 
 for (const geometry of ['voronoi', 'mesh']) {
-  for (const mode of ['default', 'analytic']) {
+  for (const mode of ['default', 'analytic', 'adaptive-foveated']) {
     test(`Depth ${geometry} ${mode} picks the drawn texels and validates the surface`, async ({
       page,
     }) => {
@@ -852,8 +852,9 @@ for (const geometry of ['voronoi', 'mesh']) {
 }
 
 async function checkDepthSurface(page, geometry, mode) {
+  const resolution = mode === 'adaptive-foveated' ? mode : 'full'
   await page.goto(
-    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=full&geometry=${geometry}${mode === 'analytic' ? '&depthMode=analytic' : ''}`,
+    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=${resolution}&geometry=${geometry}${mode === 'analytic' ? '&depthMode=analytic' : ''}`,
   )
   await requirePosterSupport(page)
   await waitForPreview(page)
@@ -862,6 +863,17 @@ async function checkDepthSurface(page, geometry, mode) {
       window.instance.cells.focused &&
       window.instance.display.posters.frame > 60,
   )
+  if (mode === 'adaptive-foveated') {
+    // Hold the compact viewport while compiling the reference pipelines.
+    await page.evaluate(() => {
+      const { display } = window.instance
+      display.nextFrame = () => display.outputFrame(display.motionFrame)
+    })
+    await page.waitForFunction(() => {
+      const { display, canvas } = window.instance
+      return display.frame.width < canvas.width
+    })
+  }
   const [mismatches, cracks, analytic] = await page.evaluate(async () => {
     const { default: view } = await import('/voroforce/webgpu/view.wgsl?raw')
     const { default: profile } = await import(
@@ -874,7 +886,7 @@ async function checkDepthSurface(page, geometry, mode) {
     // Exercise both shader stages. A CPU reference misses stage-specific rounding.
     const module = device.createShaderModule({
       code: `
-      const foveated=false;
+      const foveated=${display.pipelines.foveated};
       ${view}
       const mesh=${display.pipelines.mesh};
       const analyticDepth=${display.pipelines.analyticDepth};
@@ -1127,83 +1139,131 @@ test.describe('WebGPU resolution', () => {
     })
   }
 
-  test('foveated picks match the rendered IDs as the focus moves', async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      if (!window.GPUDevice) return
-      const create = GPUDevice.prototype.createTexture
-      GPUDevice.prototype.createTexture = function (desc) {
-        if (desc.format === 'rgba16uint') desc.usage |= GPUTextureUsage.COPY_SRC
-        return create.call(this, desc)
-      }
-    })
-    await page.goto(
-      '/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=10000&resolution=foveated',
-    )
-    await requirePosterSupport(page)
-    await waitForPreview(page)
-    await page.waitForFunction(() => window.instance.cells.focused)
-    const start = await page.evaluate(() => {
-      const { controls, display } = window.instance
-      controls.attach()
-      controls.options.freezeOnJolt = controls.options.freezeOnShake = false
-      controls.rawPosition = { x: 1220, y: 540 }
-      return display.strip[0]
-    })
-    await page.waitForFunction(
-      (x) => Math.abs(window.instance.display.strip[0] - x) > 20,
-      start,
-    )
-    const results = await page.evaluate(async () => {
-      const { display, canvas } = window.instance
-      const { device, frame } = display
-      // Independently locate the texel on either side of each native strip.
-      function texel(pixel, native, compact, start) {
-        if (pixel < start) return Math.floor(pixel / 2)
-        if (pixel < start + 2 * compact - native) return pixel - start / 2
-        return compact - Math.ceil((native - pixel) / 2)
-      }
-      const samples = []
-      for (const [x, y] of [
-        [0, 0],
-        [1291, 727],
-        [2581, 1453],
-      ]) {
-        const [left, top] = display.strip
-        const origin = [
-          texel(x, canvas.width, frame.width, left),
-          texel(y, canvas.height, frame.height, top),
-        ]
-        const texture = display.targets[display.index][0]
-        const buffer = device.createBuffer({
-          size: 8,
-          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+  for (const resolution of ['foveated', 'adaptive-foveated']) {
+    test(`${resolution} picks match the rendered IDs as the focus moves`, async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        if (!window.GPUDevice) return
+        const create = GPUDevice.prototype.createTexture
+        GPUDevice.prototype.createTexture = function (desc) {
+          if (desc.format === 'rgba16uint')
+            desc.usage |= GPUTextureUsage.COPY_SRC
+          return create.call(this, desc)
+        }
+      })
+      await page.goto(
+        `/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=10000&resolution=${resolution}`,
+      )
+      await requirePosterSupport(page)
+      await waitForPreview(page)
+      await page.waitForFunction(() => window.instance.cells.focused)
+      const start = await page.evaluate(() => {
+        const { controls, display } = window.instance
+        if (display.quality) {
+          // Hold motion across GPU readbacks, independent of machine speed.
+          display.quality.sample = () => {}
+          const nextFrame = display.nextFrame.bind(display)
+          display.nextFrame = () => {
+            if (!controls.isDetached()) controls.pointer.speedScale = 1
+            return nextFrame()
+          }
+        }
+        controls.attach()
+        controls.options.freezeOnJolt = controls.options.freezeOnShake = false
+        controls.rawPosition = { x: 1220, y: 540 }
+        return display.strip[0]
+      })
+      await page.waitForFunction(
+        (x) => Math.abs(window.instance.display.strip[0] - x) > 20,
+        start,
+      )
+      const check = async (expected) => {
+        const results = await page.evaluate(async () => {
+          const { display, canvas } = window.instance
+          const { device, frame } = display
+          // Independently locate the texel on either side of each native strip.
+          function texel(pixel, native, compact, start) {
+            if (pixel < start) return Math.floor(pixel / 2)
+            if (pixel < start + 2 * compact - native) return pixel - start / 2
+            return compact - Math.ceil((native - pixel) / 2)
+          }
+          const samples = []
+          await Promise.all(
+            [
+              [0, 0],
+              [1291, 727],
+              [display.strip[0], display.strip[1]],
+              [
+                Math.max(0, display.strip[0] - 1),
+                Math.max(0, display.strip[1] - 1),
+              ],
+              [2581, 1453],
+            ].map(async ([x, y]) => {
+              const [left, top] = display.strip
+              const origin = [
+                texel(x, canvas.width, frame.width, left),
+                texel(y, canvas.height, frame.height, top),
+              ]
+              const texture = display.targets[display.index][0]
+              const buffer = device.createBuffer({
+                size: 8,
+                usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+              })
+              const encoder = device.createCommandEncoder()
+              encoder.copyTextureToBuffer(
+                { texture, origin },
+                { buffer },
+                [1, 1],
+              )
+              device.queue.submit([encoder.finish()])
+              const [ids] = await Promise.all([
+                display.getPositionCellIndices({ x: x / 2, y: y / 2 }),
+                buffer.mapAsync(GPUMapMode.READ),
+              ])
+              samples.push({
+                picked: Array.from(ids),
+                rendered: Array.from(
+                  new Uint16Array(buffer.getMappedRange()),
+                  (id) => id - 1,
+                ),
+              })
+              buffer.destroy()
+            }),
+          )
+          return { samples, size: [frame.width, frame.height] }
         })
-        const encoder = device.createCommandEncoder()
-        encoder.copyTextureToBuffer({ texture, origin }, { buffer }, [1, 1])
-        device.queue.submit([encoder.finish()])
-        const [ids] = await Promise.all([
-          display.getPositionCellIndices({ x: x / 2, y: y / 2 }),
-          buffer.mapAsync(GPUMapMode.READ),
-        ])
-        samples.push({
-          picked: Array.from(ids),
-          rendered: Array.from(
-            new Uint16Array(buffer.getMappedRange()),
-            (id) => id - 1,
-          ),
-        })
-        buffer.destroy()
+        expect(results.size).toEqual(expected)
+        for (const { picked, rendered } of results.samples) {
+          expect(rendered[0]).toBeGreaterThanOrEqual(0)
+          expect(picked).toEqual(rendered)
+        }
       }
-      return { samples, size: [frame.width, frame.height] }
+      if (resolution === 'foveated') {
+        await check([1722, 970])
+        return
+      }
+      await check([1539, 975])
+      await page.evaluate(() => {
+        window.instance.display.quality.level = 2
+      })
+      await page.waitForFunction(() => {
+        const { display } = window.instance
+        return display.frame === display.quality.frames[2]
+      })
+      await check([1466, 902])
+      await page.evaluate(() => {
+        const { controls, cells } = window.instance
+        controls.selectCell(cells.focusedIndex)
+        controls.pinPointer(cells.selected)
+      })
+      await page.waitForFunction(() => {
+        const { display, canvas } = window.instance
+        return !!window.instance.cells.selected && display.frame === canvas
+      })
+      await check([2582, 1454])
     })
-    expect(results.size).toEqual([1722, 970])
-    for (const { picked, rendered } of results.samples) {
-      expect(rendered[0]).toBeGreaterThanOrEqual(0)
-      expect(picked).toEqual(rendered)
-    }
-  })
+  }
 
   test('shared search adjusts blocks for motion and odd viewport sizes', async ({
     page,

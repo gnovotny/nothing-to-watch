@@ -29,8 +29,8 @@ fn stripWidth() -> vec2f {
   return 2.0 * view.frameSize - canvasSize();
 }
 
-fn compress(pixel: vec2f, start: vec2f) -> vec2f {
-  return 0.5 * (pixel + clamp(pixel - start, vec2f(0), stripWidth()));
+fn compress(pixel: vec2f, start: vec2f, size: vec2f) -> vec2f {
+  return 0.5 * (pixel + clamp(pixel - start, vec2f(0), 2.0 * size - canvasSize()));
 }
 
 fn expand(pixel: vec2f) -> vec2f {
@@ -38,6 +38,6 @@ fn expand(pixel: vec2f) -> vec2f {
 }
 
 fn sourcePixel(pixel: vec2f) -> vec2f {
-  if (foveated) { return compress(pixel, view.strip); }
+  if (foveated) { return min(compress(pixel, view.strip, view.frameSize), view.frameSize - 0.5); }
   return min(pixel * (view.frameSize / canvasSize()), view.frameSize - 0.5);
 }

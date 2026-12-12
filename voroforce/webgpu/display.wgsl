@@ -85,7 +85,9 @@ fn considerSite(pool: ptr<function, Pool>, i: u32, p: vec2f, checkFirst: bool) {
 
 fn historyAt(pixel: vec2i) -> vec4u {
   var coord = pixel;
-  if (foveated) { coord = vec2i(floor(compress(vec2f(pixel) + 0.5, view.previousStrip))); }
+  if (foveated) {
+    coord = vec2i(floor(compress(vec2f(pixel) + 0.5, view.previousStrip, view.historySize)));
+  }
   let samplePixel = clamp(coord, vec2i(0), vec2i(view.historySize) - 1);
   return readHistory(history, samplePixel);
 }
