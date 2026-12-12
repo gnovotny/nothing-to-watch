@@ -20,13 +20,21 @@ fn prepareMesh(@builtin(global_invocation_id) invocation: vec3u) {
   cache[i] = Site(projectMesh(p), weight, ids[i], projectMesh(corner), 0, 0);
 }
 
+// Mesh Minimal blends the existing 4, 22 and 110 px wide artwork levels.
+// Only sample two layers in the transition bands (in screen pixels).
+const midStart = 8.5;
+const midEnd = 10.0;
+const highStart = 22.0;
+const highEnd = 32.0;
+
 struct MeshVertex {
   @builtin(position) position: vec4f,
   @location(0) uvq: vec3f,
   @location(1) @interpolate(flat) index: u32,
   @location(2) @interpolate(flat) width: f32,
   @location(3) @interpolate(flat) edgeScale: f32,
-  @location(4) @interpolate(flat) tile: vec3f,
+  // Atlas column, row, resident layer (-1 if missing) and filter width.
+  @location(4) @interpolate(flat) tile: vec4f,
 }
 
 fn meshCorner(col: u32, row: u32) -> vec2f {
@@ -72,13 +80,15 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
   let width = span * view.pixelRatio.x;
   // Small posters use one of two permanent atlases. Resolve the tile in
   // the vertex stage and keep the normal feedback path for missing layers.
-  var tile = vec3f(-1);
+  var tile = vec4f(-1);
   if (!depth) {
-    let grid = select(view.low, view.mid, width > midThreshold);
+    // A long, oblique tile can still be only a few pixels thick.
+    let size = 0.5 * (span + min(span, thickness)) * view.pixelRatio.x;
+    let grid = select(view.low, view.mid, size > midStart);
     let id = sites[i].id;
     let layer = atlasLayer(id, grid);
     let loaded = resident[u32(grid.w) + layer] != 0u;
-    tile = vec3f(atlasTile(id, grid), select(-1.0, f32(layer), loaded));
+    tile = vec4f(atlasTile(id, grid), select(-1.0, f32(layer), loaded), size);
   }
   return MeshVertex(vec4f(clip, 0, 1), vec3f(uv, 1) / weights[vertexId], i,
                     width, min(span, thickness), tile);
@@ -108,14 +118,32 @@ struct MeshPixel {
   }
   let st = clamp(uv, vec2f(0.005), vec2f(0.995));
   var image: vec3f;
-  if (!depth && width <= highThreshold && v.tile.z >= 0.0) {
-    if (width > midThreshold) {
+  let size = v.tile.w;
+  if (!depth && size <= highStart && v.tile.z >= 0.0) {
+    if (size > midStart) {
       image = sampleTile(mid, view.mid, v.tile.xy, st, u32(v.tile.z));
     } else {
       image = sampleTile(low, view.low, v.tile.xy, st, u32(v.tile.z));
     }
   } else {
-    image = poster(site.id, st, width, report, distance);
+    // Request the missing layer through the same path as larger posters.
+    let fallback = select(midThreshold, highThreshold, size > midStart);
+    let requestWidth = select(fallback, width, depth || size > highStart);
+    image = poster(site.id, st, requestWidth, report, distance);
+  }
+  if (!depth && size > midStart && size < midEnd) {
+    let l = atlasLayer(site.id, view.low);
+    if (lookup(view.low, l, report, false) != 0u) {
+      let coarse = atlas(low, view.low, site.id, st, l);
+      image = mix(coarse, image, smoothstep(midStart, midEnd, size));
+    }
+  }
+  if (!depth && size > highStart && size < highEnd) {
+    let m = atlasLayer(site.id, view.mid);
+    if (lookup(view.mid, m, report, false) != 0u) {
+      let coarse = atlas(mid, view.mid, site.id, st, m);
+      image = mix(coarse, image, smoothstep(highStart, highEnd, size));
+    }
   }
   let light = 0.26 + 0.74 * smoothstep(3, 55, width);
   let media = duotone(image, 0.75 * view.fade * (1.0 - site.weight));
