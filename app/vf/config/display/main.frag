@@ -1233,7 +1233,7 @@ void calcEdge(in uvec4 indices, in uvec4 indices2, in vec2 cellCoords, in vec2 p
     edge = max(vec2(edge.x, edge.y), 0.);
 }
 
-// The candidate beats the last entry. Shift only the entries it beats,
+// The candidate fits in the last slot. Shift only the entries it beats,
 // preserving the order of candidates at equal distances.
 void insertCandidate(inout vec4 distances, inout uvec4 indices, float d, uint index) {
     bvec3 closer = lessThan(vec3(d), distances.xyz);
@@ -1244,6 +1244,20 @@ void insertCandidate(inout vec4 distances, inout uvec4 indices, float d, uint in
         closer.y ? indices.y : (closer.z ? index : indices.z),
         closer.z ? indices.z : index
     );
+}
+
+float candidateDistance(uint index, vec2 p, float weightOffsetScale, float prevMaxWeight) {
+    vec3 site = fetchCellSite(index);
+    float weight;
+    float weightOffset;
+
+    #if WEIGHTED_DIST == 1
+        weight = site.z;
+        weightOffset = weightOffsetScale * weight;
+        weight = weight > 0. ? weight : prevMaxWeight;
+    #endif
+
+    return dist(p, site.xy, weight, weightOffset);
 }
 
 void sortClosest(
@@ -1262,18 +1276,7 @@ void sortClosest(
         if (any(equal(indices2, uvec4(index)))) return;
     #endif
 
-    vec3 site = fetchCellSite(index);
-    float weight;
-    float weightOffset;
-
-    #if WEIGHTED_DIST == 1
-        weight = site.z;
-        weightOffset = weightOffsetScale * weight;
-        weight = weight > 0. ? weight : prevMaxWeight;
-    #endif
-
-    float d = dist(p, site.xy, weight, weightOffset);
-
+    float d = candidateDistance(index, p, weightOffsetScale, prevMaxWeight);
     if (d < distances.w) {
         insertCandidate(distances, indices, d, index);
     }
@@ -1322,10 +1325,14 @@ Plot init(vec2 p) {
     return Plot(indices, uvec4(uint(-1)), vec2(0.), 0., vec2(0.), 0., 0., 1., 1., false);
 }
 
-void calcIndices(inout uvec4 indices, inout uvec4 indices2, out uvec2 scaleNeighbors, in vec2 p, in uint index, in float weightOffsetScale, in float prevMaxWeight, in float bulgeFactor) {
+void calcIndices(inout uvec4 indices, inout uvec4 indices2, out uvec2 scaleNeighbors, in vec2 p, in uvec4 prevIndices, in float weightOffsetScale, in float prevMaxWeight, in float bulgeFactor) {
 
     vec4 distances = vec4(FLOAT_INF);
     vec4 distances2 = vec4(FLOAT_INF);
+
+    // plot() has already checked that the first slot is populated.
+    indices.x = prevIndices.x;
+    distances.x = candidateDistance(prevIndices.x, p, weightOffsetScale, prevMaxWeight);
 
     // pixel search
     if (PIXEL_SEARCH == 1 && fPixelSearchRadiusMod > 0.) {
@@ -1341,7 +1348,18 @@ void calcIndices(inout uvec4 indices, inout uvec4 indices2, out uvec2 scaleNeigh
             rad *= randomDir(seed);
         #endif
 
-        fetchAndSortIndices(distances, distances2, indices, indices2, fragCoord, p, weightOffsetScale, prevMaxWeight);
+        // This pixel's previous winners are distinct and fit in the first pool.
+        for (int i = 1; i < 4; i++) {
+            uint index = prevIndices[i];
+            float d = indexIsUndefined(index) ? FLOAT_INF : candidateDistance(index, p, weightOffsetScale, prevMaxWeight);
+            insertCandidate(distances, indices, d, index);
+        }
+        #if DOUBLE_INDEX_POOL == 1 && DOUBLE_INDEX_POOL_BUFFER == 1
+            uvec4 second = fetchIndices2(fragCoord);
+            for (int i = 0; i < 4; i++) {
+                sortClosest(distances, distances2, indices, indices2, second[i], p, weightOffsetScale, prevMaxWeight);
+            }
+        #endif
         fetchAndSortIndices(distances, distances2, indices, indices2, fragCoord + vec2( 1., 0.) * rad, p, weightOffsetScale, prevMaxWeight);
         fetchAndSortIndices(distances, distances2, indices, indices2, fragCoord + vec2( 0., 1.) * rad, p, weightOffsetScale, prevMaxWeight);
         fetchAndSortIndices(distances, distances2, indices, indices2, fragCoord + vec2(-1., 0.) * rad, p, weightOffsetScale, prevMaxWeight);
@@ -1353,8 +1371,6 @@ void calcIndices(inout uvec4 indices, inout uvec4 indices2, out uvec2 scaleNeigh
                 sortClosest(distances, distances2, indices, indices2, wrap1d(nextUint()), p, weightOffsetScale, prevMaxWeight);
             }
         #endif
-    } else {
-        sortClosest(distances, distances2, indices, indices2, index, p, weightOffsetScale, prevMaxWeight);
     }
 
     // neighbors search
@@ -1412,14 +1428,13 @@ Plot plot() {
     #endif
 
     // closest cell index
-    uint index = prevIndices.x;
     uvec4 indices = uvec4(-1);
     uvec4 indices2 = uvec4(-1);
     uvec2 scaleNeighbors;
-    calcIndices(indices, indices2, scaleNeighbors, p, index, weightOffsetScale, prevMaxWeight, bulgeFactor);
+    calcIndices(indices, indices2, scaleNeighbors, p, prevIndices, weightOffsetScale, prevMaxWeight, bulgeFactor);
 
     // update closest
-    index = indices.x;
+    uint index = indices.x;
     vec4 cellCoords = fetchCellCoords(index);
 
     float cellScale = 0.1;
