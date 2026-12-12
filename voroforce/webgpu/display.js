@@ -13,6 +13,10 @@ import site from './site.wgsl?raw'
 import traceShader from './trace.wgsl?raw'
 import viewShader from './view.wgsl?raw'
 
+// Keep the repeated ray samples independent of the poster color lookup.
+const DEPTH_COLOR = 'rgb10a2unorm'
+const DEPTH_EDGE = 'r16float'
+
 class DirectLattice extends GpuLattice {
   reset(refresh, lattice) {
     if (!refresh) return
@@ -102,8 +106,9 @@ export async function prepareDisplay(config) {
             chaos: Number(preset === 'chaos'),
           },
           targets: [
-            { format: depth ? 'rgba16float' : format },
+            { format: depth ? DEPTH_COLOR : format },
             ...formats.map((format) => ({ format })),
+            ...(depth ? [{ format: DEPTH_EDGE }] : []),
           ],
         },
       }),
@@ -264,25 +269,28 @@ class GpuDisplay {
       ]),
     )
     if (this.pipelines.post) {
-      this.surface?.destroy()
-      this.surface = this.target('rgba16float')
-      const surface = this.surface.createView()
+      this.colors?.destroy()
+      this.edges?.destroy()
+      this.colors = this.target(DEPTH_COLOR)
+      this.edges = this.target(DEPTH_EDGE)
+      const edges = this.edges.createView()
       this.postGroup = this.group(this.pipelines.post, [
         [0, { buffer: this.view }],
-        [1, surface],
+        [1, edges],
         [2, this.sampler],
+        [3, this.colors.createView()],
       ])
       this.depthBindings = [
         { binding: 0, resource: { buffer: this.pickView } },
-        { binding: 1, resource: surface },
+        { binding: 1, resource: edges },
         { binding: 2, resource: this.sampler },
       ]
     }
   }
 
-  target(format) {
+  target(format, size = this.canvas) {
     return this.device.createTexture({
-      size: [this.canvas.width, this.canvas.height],
+      size: [size.width, size.height],
       format,
       usage:
         GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
@@ -303,10 +311,13 @@ class GpuDisplay {
     this.fastFrames = speed >= 0.7 ? this.fastFrames + 1 : 0
     if (this.fastFrames < 3) return this.canvas
 
-    // Reuse the full-size ID and depth attachments. Only the color needs
-    // temporary storage while we scale it up to the native canvas.
+    // Depth writes its final color in a separate pass, so it can use a
+    // smaller target. Other presets share a pass with full-size history.
     if (!this.reduced) {
-      this.reduced = this.target(this.pipelines.format)
+      this.reduced = this.target(
+        this.pipelines.format,
+        this.pipelines.post ? this.motionFrame : this.canvas,
+      )
       this.presentGroup = this.group(this.pipelines.present, [
         [0, { buffer: this.view }],
         [1, this.reduced.createView()],
@@ -412,7 +423,7 @@ class GpuDisplay {
     if (!encoder || this.gpu.failure) return
     this.posters.update(encoder)
     const frame = this.nextFrame()
-    // Depth picks retrace the displayed frame before its surface is overwritten.
+    // Depth picks retrace the displayed frame before its edges are overwritten.
     if (this.pickView && this.picker.requests.length && this.previousMotion)
       this.device.queue.writeBuffer(this.pickView, 0, this.uniforms)
     this.updateView(frame)
@@ -466,13 +477,11 @@ class GpuDisplay {
       pass.draw(3)
       pass.end()
     }
-    draw(
-      render,
-      this.renderGroups[this.index],
-      this.surface ?? color,
-      ...output,
-    )
-    if (this.pipelines.post) draw(this.pipelines.post, this.postGroup, color)
+    const group = this.renderGroups[this.index]
+    if (this.pipelines.post) {
+      draw(render, group, this.colors, ...output, this.edges)
+      draw(this.pipelines.post, this.postGroup, color)
+    } else draw(render, group, color, ...output)
     if (color !== canvas)
       draw(this.pipelines.present, this.presentGroup, canvas)
     this.posters.encode(encoder)

@@ -1,4 +1,4 @@
-@group(0) @binding(1) var surface: texture_2d<f32>;
+@group(0) @binding(1) var edges: texture_2d<f32>;
 @group(0) @binding(2) var filtering: sampler;
 
 fn profile(edge: f32) -> f32 {
@@ -9,7 +9,7 @@ fn profile(edge: f32) -> f32 {
 }
 
 fn height(uv: vec2f, limit: vec2f) -> f32 {
-  return profile(textureSampleLevel(surface, filtering, min(uv, limit), 0).a);
+  return profile(textureSampleLevel(edges, filtering, min(uv, limit), 0).r);
 }
 
 struct Hit {
@@ -26,7 +26,7 @@ fn trace(pixel: vec2f) -> Hit {
   let ray = normalize(vec3f(u - focus, 2.0));
   // March in texture coordinates so each height lookup stays inside the
   // active viewport and the final color and ID use the same location.
-  let textureSize = vec2f(textureDimensions(surface));
+  let textureSize = vec2f(textureDimensions(edges));
   let limit = (size - 0.5) / textureSize;
   let halfFrame = size * 0.5 / textureSize;
   let scale = halfFrame * view.size.y / view.size;
@@ -47,5 +47,5 @@ fn hitUV(hit: Hit) -> vec2f {
 
 fn pickPixel(pixel: vec2u) -> vec2u {
   let hit = trace(vec2f(pixel) + 0.5);
-  return vec2u(hitUV(hit) * vec2f(textureDimensions(surface)));
+  return vec2u(hitUV(hit) * vec2f(textureDimensions(edges)));
 }

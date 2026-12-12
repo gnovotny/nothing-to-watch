@@ -136,6 +136,7 @@ for (const [preset, count, search, format] of [
   ['minimal', 10000, 'fast', 'rgba16uint'],
   ['minimal', 100000, 'full', 'rgba16uint+r8uint'],
   ['depth', 50000, 'full', 'rgba16uint'],
+  ['depth', 100000, 'full', 'rgba16uint+r8uint'],
   ['chaos', 50000, 'full', 'rgba16uint'],
   ['mobile', 5000, 'full', 'rgba16uint'],
 ]) {
@@ -342,11 +343,15 @@ test.describe('WebGPU motion resolution', () => {
         return {
           canvas: [canvas.width, canvas.height],
           scene: [width, height],
+          target: [display.reduced.width, display.reduced.height],
           winner: ids?.[0],
         }
       })
       expect(moving.canvas).toEqual([2582, 1454])
       expect(moving.scene).toEqual([1937, 1091])
+      expect(moving.target).toEqual(
+        preset === 'depth' ? moving.scene : moving.canvas,
+      )
       expect(moving.winner).toBeGreaterThanOrEqual(0)
       expect(moving.winner).toBeLessThan(10000)
       await page.waitForFunction(() => {

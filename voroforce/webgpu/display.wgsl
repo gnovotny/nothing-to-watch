@@ -306,12 +306,12 @@ fn blendZoom(a: f32, b: f32) -> f32 {
   let fade = view.fade * (1.0 - site.weight);
   if (chaos) {
     color = mix(color, view.background, 0.5 * fade);
-    return scenePixel(vec4f(chaosColor(color, edge, site.width), 1), pool.indices);
+    return scenePixel(chaosColor(color, edge, site.width), pool.indices, 0);
   }
   color = duotone(color, 0.75 * fade);
-  if (depth) { return scenePixel(vec4f(color, edge / view.scale), pool.indices); }
+  if (depth) { return scenePixel(color, pool.indices, edge / view.scale); }
   let inset = (1.0 - view.softness) * view.border;
   color = mix(view.background, color, smoothstep(inset, max(inset + 0.01, view.border), edge));
   if (view.debug > 0.0 && length(p - site.center) < 1.5) { color = vec3f(1, 0, 0); }
-  return scenePixel(vec4f(color, 1), pool.indices);
+  return scenePixel(color, pool.indices, 0);
 }
