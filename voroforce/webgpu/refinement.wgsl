@@ -115,36 +115,6 @@ fn checkNeighbors(seed: Pool, p: vec2f) -> Pool {
   return pool;
 }
 
-// Keep one optical center. The radius varies by direction, so a turn can
-// stretch the trailing side without a second lens folding the grid over.
-fn lensFalloff(delta: vec2f, lift: f32) -> f32 {
-  let lengthSquared = max(dot(delta, delta), 0.0001);
-  let direction = delta * inverseSqrt(lengthSquared);
-  let axes = direction * direction;
-  // A taller, softly squared footprint follows the poster proportions.
-  let shape = 1.0 + 0.095 * (axes.y - axes.x) + 0.30 * axes.x * axes.y;
-  let forward = dot(direction, view.drag);
-  let behind = max(0.0, -dot(direction, view.tail));
-  // The spring stretches the direction of travel and squeezes across
-  // it. Keep the response bounded even through repeated sharp turns.
-  let axis = vec2f(axes.x - axes.y, 2.0 * direction.x * direction.y);
-  let elastic = clamp(dot(view.stretch, axis), -0.14, 0.14);
-  // Open only toward the approaching poster. During a reversal the
-  // slower trails can overlap the new lead, so cap the combined reach.
-  let lead = max(0.0, dot(direction, view.lead));
-  let trail = 0.17 * behind * behind - 0.12 * forward;
-  let stretch = 1.0 + elastic + min(0.32, trail + 0.26 * lead * lead);
-  let radius = sqrt(lengthSquared) / max(0.001, view.lensRadius * shape * stretch);
-  // Crests open the shoulder and troughs draw it inward. Leave the
-  // central magnification alone, including during a tight reversal.
-  let r = radius * (1.0 - 0.065 * lift * smoothstep(0.32, 0.68, radius));
-  // Blend a broad outer shoulder into the existing profile. Both have
-  // the same flat core and reach the untouched grid with zero slope.
-  let t = clamp((r - 0.20) / vec2f(0.94, 1.36), vec2f(0), vec2f(1));
-  let falloff = t*t*t*(t*(6.0*t - 15.0) + 10.0);
-  return 1.0 - mix(falloff.x, falloff.y, 0.42);
-}
-
 struct Projection {
   screen: vec2f, priorPixel: vec2i, point: vec2f, zoom: f32,
 }

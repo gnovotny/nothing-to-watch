@@ -13,12 +13,21 @@
   let screen = hit.uv * (0.5 * view.size.y) / scale;
   let wave = sampleWake(screen).xy;
   let tilt = wave * 0.0008;
-  let normal = normalize(vec3f(slope * relief + tilt, -0.005));
+  // Convert screen derivatives of the broad dome to the same units as
+  // the bevel samples. Peripheral pixels can span two native pixels.
+  var spacing = view.size / view.frameSize;
+  if (foveated) {
+    let point = expand(pixel.xy);
+    spacing = vec2f(dpdx(point.x), dpdy(point.y)) * view.size / canvasSize();
+  }
+  let dome = -vec2f(dpdx(hit.lift), dpdy(hit.lift)) * (0.5 * view.size.y) / spacing;
+  let bevel = vec3f(slope * relief + tilt, -0.005);
+  let normal = normalize(bevel + vec3f(dome * 0.005, 0.0));
   let uv = hitUV(hit);
   let edge = hit.edge;
   // Fade the artwork into the frame where the inner slope turns away.
   // Otherwise the rim light amplifies a thin strip of compressed poster color.
-  let back = max(dot(normal.xy, ray.xy), 0.0);
+  let back = max(dot(normalize(bevel).xy, ray.xy), 0.0);
   let bounds = vec2f(encodeSurface(0.02), encodeSurface(0.0225));
   // Direct projection leaves more artwork visible along the inside wall.
   let fade = select(vec2f(0.02, 0.1), vec2f(0.08, 0.30), analyticDepth);

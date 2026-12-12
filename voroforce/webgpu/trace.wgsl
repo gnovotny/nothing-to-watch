@@ -26,7 +26,7 @@ fn height(uv: vec2f, limit: vec2f) -> f32 {
 }
 
 struct Hit {
-  uv: vec2f, limit: vec2f, scale: vec2f, relief: f32, ray: vec3f, edge: f32,
+  uv: vec2f, limit: vec2f, scale: vec2f, relief: f32, ray: vec3f, edge: f32, lift: f32,
 }
 
 fn trace(pixel: vec2f) -> Hit {
@@ -43,7 +43,16 @@ fn trace(pixel: vec2f) -> Hit {
   let radius = length(u - focus);
   let strength = 1.0 - (min(1.0, radius) + 0.3) * (0.45 / 1.3);
   let relief = strength * strength * strength;
-  let origin = vec3f(mix(u, focus, strength), -strength);
+  // Raise the whole lens under the local bevels. Translating the ray by
+  // its lateral travel through this height keeps the march interval intact.
+  // Use the optical center for lift so off-center posters stay anchored.
+  var lift = 0.0;
+  let delta = point * (view.size / size) - view.center;
+  if (!mesh && view.radius > 0.0 && view.strength > 0.0) {
+    let span = min(1.0, 2.0 * view.lensRadius / view.size.y);
+    lift = 0.20 * span * view.lensZoom * lensFalloff(delta, 0.0);
+  }
+  let origin = vec3f(mix(u, focus, strength) - delta * (lift / view.size.y), -strength);
   let ray = normalize(vec3f(u - focus, 2.0));
   // March in texture coordinates so each height lookup stays inside the
   // active viewport and the final color and ID use the same location.
@@ -61,7 +70,7 @@ fn trace(pixel: vec2f) -> Hit {
     let plane = mix(0.98, 0.4, smoothstep(0.0, 0.75, radius));
     let travel = strength + plane * relief;
     let uv = halfFrame + scale * (origin.xy + (u - focus) * 0.5 * travel);
-    return Hit(uv, limit, scale, relief * compression * 0.7, ray, sampleSurface(uv, limit));
+    return Hit(uv, limit, scale, relief * compression * 0.7, ray, sampleSurface(uv, limit), lift);
   }
   let direction = vec3f(ray.xy * scale, ray.z);
   var p = vec3f(origin.xy * scale + halfFrame, origin.z) + direction * (1.0 - strength);
@@ -91,7 +100,7 @@ fn trace(pixel: vec2f) -> Hit {
     if (abs(distance) < 0.01) { break; }
     p += march * (distance * stride * min(1.0, steps - i));
   }
-  return Hit(p.xy, limit, scale, relief * compression, ray, edge);
+  return Hit(p.xy, limit, scale, relief * compression, ray, edge, lift);
 }
 
 fn hitUV(hit: Hit) -> vec2f {
