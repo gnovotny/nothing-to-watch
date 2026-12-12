@@ -93,19 +93,9 @@ export const omniForce = () => {
     maxLatticeRow,
     minLatticeCol,
     maxLatticeCol,
-    latticeRow,
-    latticeCol,
-    isPrimaryCell = false,
     primaryCellWeight = 0,
     primaryCellWeightPushFactor = 1,
-    pushSpeedFactor = 1,
-    cell,
-    i,
-    x,
-    y,
-    vx,
-    vy,
-    l
+    pushSpeedFactor = 1
 
   function init({
     cells,
@@ -335,8 +325,8 @@ export const omniForce = () => {
     }
 
     // primaryCellIndex = undefined
-    for (i = 0; i < cells.length; ++i) {
-      cell = cells[i]
+    for (let i = 0; i < cells.length; ++i) {
+      const cell = cells[i]
       initLocalCellProperties(cell)
       resetPrimaryCellDependentTransientCellProperties(cell)
     }
@@ -672,8 +662,8 @@ export const omniForce = () => {
     }
 
     function mainForcePass(alpha) {
-      for (i = 0; i < cellsLen; ++i) {
-        cell = cells[i]
+      for (let i = 0; i < cellsLen; ++i) {
+        const cell = cells[i]
 
         // origin force
         cell.vx +=
@@ -691,12 +681,12 @@ export const omniForce = () => {
           originYFactor *
           commonOriginMod
 
-        isPrimaryCell = i === primaryCellIndex
+        const isPrimaryCell = i === primaryCellIndex
         if (primaryCell) {
-          x = cell.localX + cell.vx - centerX
-          y = cell.localY + cell.vy - centerY
+          let x = cell.localX + cell.vx - centerX
+          let y = cell.localY + cell.vy - centerY
 
-          l = x * x + y * y
+          let l = x * x + y * y
 
           if (0 < l && l < pushRadiusSquared) {
             l = sqrt(l)
@@ -723,8 +713,8 @@ export const omniForce = () => {
             }
 
             // push force
-            vx = x * commonPushXMod
-            vy = y * commonPushYMod
+            let vx = x * commonPushXMod
+            let vy = y * commonPushYMod
 
             if (cell.centerXStretchMod) {
               vx *= 1 + cell.centerXStretchMod * abs(x)
@@ -759,18 +749,18 @@ export const omniForce = () => {
 
       // much faster than looping through all cells
       for (
-        latticeCol = minLatticeCol;
+        let latticeCol = minLatticeCol;
         latticeCol < maxLatticeCol;
         latticeCol++
       ) {
         for (
-          latticeRow = minLatticeRow;
+          let latticeRow = minLatticeRow;
           latticeRow < maxLatticeRow;
           latticeRow++
         ) {
-          i = latticeRow * latticeCols + latticeCol
+          const i = latticeRow * latticeCols + latticeCol
           if (i < cellsLen) {
-            cell = cells[i]
+            const cell = cells[i]
 
             if (cell.primaryCellIndex !== primaryCellIndex) {
               updatePrimaryCellDependentTransientCellProperties(cell)
@@ -792,10 +782,10 @@ export const omniForce = () => {
     }
 
     function latticeLinkForce(cell, target, alpha, size) {
-      x = target.localX + target.initialVx - cell.localX - cell.initialVx
-      y = target.localY + target.initialVy - cell.localY - cell.initialVy
+      let x = target.localX + target.initialVx - cell.localX - cell.initialVx
+      let y = target.localY + target.initialVy - cell.localY - cell.initialVy
 
-      l = sqrt(x * x + y * y)
+      let l = sqrt(x * x + y * y)
       l = ((l - size) / l) * alpha * cell.latticeStrengthMod
       x *= l * latticeXFactor
       y *= l * latticeYFactor
