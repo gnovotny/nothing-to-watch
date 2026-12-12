@@ -744,44 +744,48 @@ export const omniForce = () => {
       }
     }
 
+    // Keep one row of reactions from the right. Each cell must receive its
+    // bottom reaction first, as it did in the column-major traversal.
+    const rightX = new Float64Array(latticeCols)
+    const rightY = new Float64Array(latticeCols)
+
     function latticeForcePass(alpha) {
       if (!primaryCell) return
 
-      // much faster than looping through all cells
-      for (
-        let latticeCol = minLatticeCol;
-        latticeCol < maxLatticeCol;
-        latticeCol++
-      ) {
-        for (
-          let latticeRow = minLatticeRow;
-          latticeRow < maxLatticeRow;
-          latticeRow++
-        ) {
-          const i = latticeRow * latticeCols + latticeCol
-          if (i < cellsLen) {
-            const cell = cells[i]
+      for (let row = minLatticeRow; row < maxLatticeRow; row++) {
+        const offset = row * latticeCols
+        const end = min(maxLatticeCol, cellsLen - offset)
+        for (let col = minLatticeCol; col < end; col++) {
+          const i = offset + col
+          const cell = cells[i]
+          if (cell.primaryCellIndex !== primaryCellIndex) {
+            updatePrimaryCellDependentTransientCellProperties(cell)
+          }
 
-            if (cell.primaryCellIndex !== primaryCellIndex) {
-              updatePrimaryCellDependentTransientCellProperties(cell)
-            }
+          // Defer the left cell's reaction only if a link below it will follow.
+          const deferLeft =
+            col > minLatticeCol &&
+            row + 1 < maxLatticeRow &&
+            i - 1 + latticeCols < cellsLen
+          latticeLinkForce(
+            cell,
+            cells[i - 1],
+            alpha,
+            latticeCellSizeX,
+            deferLeft ? col - 1 : -1,
+          )
 
-            // left
-            latticeLinkForce(cell, cells[i - 1], alpha, latticeCellSizeX)
-
-            // top
-            latticeLinkForce(
-              cell,
-              cells[i - latticeCols],
-              alpha,
-              latticeCellSizeY,
-            )
+          const top = cells[i - latticeCols]
+          latticeLinkForce(cell, top, alpha, latticeCellSizeY, -1)
+          if (row > minLatticeRow && col + 1 < maxLatticeCol) {
+            top.vx -= rightX[col]
+            top.vy -= rightY[col]
           }
         }
       }
     }
 
-    function latticeLinkForce(cell, target, alpha, size) {
+    function latticeLinkForce(cell, target, alpha, size, deferCol) {
       let x = target.localX + target.initialVx - cell.localX - cell.initialVx
       let y = target.localY + target.initialVy - cell.localY - cell.initialVy
 
@@ -790,8 +794,13 @@ export const omniForce = () => {
       x *= l * latticeXFactor
       y *= l * latticeYFactor
 
-      target.vx -= x
-      target.vy -= y
+      if (deferCol >= 0) {
+        rightX[deferCol] = x
+        rightY[deferCol] = y
+      } else {
+        target.vx -= x
+        target.vy -= y
+      }
       cell.vx += x
       cell.vy += y
     }
