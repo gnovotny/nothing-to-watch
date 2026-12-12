@@ -13,7 +13,10 @@
   let normal = normalize(vec3f(slope * relief, -0.005));
   let uv = hitUV(hit);
   let edge = textureSampleLevel(edges, filtering, uv, 0).r;
-  let blend = smoothstep(0.02, 0.0225, edge);
+  // Fade the artwork into the frame where the inner slope turns away.
+  // Otherwise the rim light amplifies a thin strip of compressed poster color.
+  let back = max(dot(normal.xy, ray.xy), 0.0);
+  let blend = smoothstep(0.02, 0.0225, edge) * (1.0 - smoothstep(0.02, 0.1, back));
   var color = vec3f(0.05);
   if (blend > 0.0) {
     let sample = textureSampleLevel(colors, filtering, uv, 0);
@@ -22,7 +25,6 @@
   // Keep the center of each poster readable. Tint only the sloped rims.
   let facing = clamp(dot(normal, -ray), 0.0, 1.0);
   let fresnel = pow(1.0 - facing, 4.0);
-  let back = max(dot(normal.xy, ray.xy), 0.0);
   let rim = relief * (vec3f(0, 1.5, 5) * fresnel + vec3f(24, 1.5, 1) * back);
   let shadow = min(1.6 * pow(profile(edge) + 0.02, 0.8), 1.0);
   let shine = pow(facing, 8.0) * (1.0 + normal.z);
