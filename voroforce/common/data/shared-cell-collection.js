@@ -6,9 +6,9 @@ export class SharedCellCollection extends Array {
     this.draggingArrayIndex = 2
   }
 
-  static from(arr, cellCollectionData) {
+  static from(arr, cellCollectionData, mapFn) {
     // biome-ignore lint/complexity/noThisInStatic: <explanation>
-    const c = super.from(arr)
+    const c = super.from(arr, mapFn)
     c.cellCollectionData = cellCollectionData
     return c
   }

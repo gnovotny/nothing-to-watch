@@ -1,10 +1,9 @@
 import { CustomEventTarget } from '../../utils/custom-event-target'
 import {
-  SharedCell,
-  SharedCellCollection,
   SharedData,
   SharedLoadedMediaVersionLayersData,
   SharedPointer,
+  createSharedCells,
 } from '../data'
 import { Dimensions } from './dimensions'
 
@@ -81,49 +80,21 @@ export class Store extends CustomEventTarget {
   static fromSimulationWorkerState(state) {
     const {
       dimensions,
-      cells,
+      numCells,
       sharedDataArray,
-      sharedPointerArray,
-      sharedCellCoords,
-      sharedCellAttributes,
-      sharedCellWeights,
-      sharedDirtyWeightRows,
-      sharedCellIds,
-      sharedCellMediaVersions,
-      sharedCellCollectionAttributes,
       sharedLoadedMediaVersionLayersDataArrays,
     } = state
-    return (
-      new Store(state)
-        .set('dimensions', new Dimensions(null, dimensions))
-        .set(
-          'cells',
-          SharedCellCollection.from(
-            cells.map(
-              (cell) =>
-                new SharedCell(
-                  cell,
-                  sharedCellCoords,
-                  sharedCellAttributes,
-                  sharedCellWeights,
-                  sharedDirtyWeightRows,
-                  sharedCellMediaVersions,
-                  sharedCellIds,
-                ),
-            ),
-            sharedCellCollectionAttributes,
-          ),
-        )
-        .set('sharedData', new SharedData(sharedDataArray))
-        .set('sharedPointer', new SharedPointer(sharedDataArray))
-        // .set('sharedPointer', new SharedPointer(sharedPointerArray))
-        .set(
-          'sharedLoadedMediaVersionLayersData',
-          sharedLoadedMediaVersionLayersDataArrays?.map(
-            (arr) => new SharedLoadedMediaVersionLayersData(arr),
-          ),
-        )
-    )
+    return new Store(state)
+      .set('dimensions', new Dimensions(null, dimensions))
+      .set('cells', createSharedCells(numCells, state))
+      .set('sharedData', new SharedData(sharedDataArray))
+      .set('sharedPointer', new SharedPointer(sharedDataArray))
+      .set(
+        'sharedLoadedMediaVersionLayersData',
+        sharedLoadedMediaVersionLayersDataArrays?.map(
+          (arr) => new SharedLoadedMediaVersionLayersData(arr),
+        ),
+      )
   }
 
   getSimulationWorkerConfig() {
@@ -137,6 +108,7 @@ export class Store extends CustomEventTarget {
     // remove non-transferable
     const {
       ticker,
+      cells,
       dimensions,
       loader,
       controls,
@@ -148,6 +120,7 @@ export class Store extends CustomEventTarget {
 
     return {
       ...rest,
+      numCells: cells.length,
       config: this.getSimulationWorkerConfig(),
       dimensions: dimensions?.getState(),
     }

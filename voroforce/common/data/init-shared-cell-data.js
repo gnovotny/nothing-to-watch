@@ -167,28 +167,7 @@ export const initSharedCellData = (cellOptions, config) => {
     config,
   )
 
-  const cells = SharedCellCollection.from(
-    (Array.isArray(cellOptions) ? cellOptions : [...Array(numCells)]).map(
-      (d, index) =>
-        new SharedCell(
-          {
-            id: index,
-            index: index,
-            group: index,
-          },
-          cellCoordsData.sharedCellCoords,
-          sharedCellAttributes,
-          cellWeightsData.sharedCellWeights,
-          cellWeightsData.sharedDirtyWeightRows,
-          cellMediaVersionsData.sharedCellMediaVersions,
-          cellIdsData.sharedCellIds,
-        ),
-    ),
-    sharedCellCollectionAttributes,
-  )
-
-  return {
-    cells,
+  const data = {
     sharedCellAttributes,
     sharedCellCollectionAttributes,
     ...cellCoordsData,
@@ -197,4 +176,23 @@ export const initSharedCellData = (cellOptions, config) => {
     ...cellIdsData,
     ...initSharedCellNeighborsData(cellOptions, config),
   }
+  return { ...data, cells: createSharedCells(numCells, data) }
+}
+
+// Workers need the same indexed views of the shared buffers as the main thread.
+export function createSharedCells(numCells, data) {
+  return SharedCellCollection.from(
+    { length: numCells },
+    data.sharedCellCollectionAttributes,
+    (_, index) =>
+      new SharedCell(
+        { index, group: index },
+        data.sharedCellCoords,
+        data.sharedCellAttributes,
+        data.sharedCellWeights,
+        data.sharedDirtyWeightRows,
+        data.sharedCellMediaVersions,
+        data.sharedCellIds,
+      ),
+  )
 }
