@@ -28,9 +28,15 @@
   let rim = relief * (vec3f(0, 1.5, 5) * fresnel + vec3f(24, 1.5, 1) * back);
   let shadow = min(1.6 * pow(profile(edge) + 0.02, 0.8), 1.0);
   let shine = pow(facing, 8.0) * (1.0 + normal.z);
-  let ambient = length(sin(normal * 2.0) * 0.5 + 0.5) * 0.866 * smoothstep(-1.0, 1.0, -normal.z);
+  // Soft directional light keeps detail on the shaded side of the basin.
+  let key = dot(normal.xy, vec2f(0.6, 0.8));
+  let diffuse = 0.68 + key * (0.42 + 0.14 * key);
+  let ambient = diffuse * smoothstep(-1.0, 1.0, -normal.z);
   let lighting = mix(shadow, 1.0, blend) * ambient;
-  let lit = (color * (1.0 + rim) + 0.4 * shine) * lighting;
+  // Catch the light on the curved frame without washing out the artwork.
+  let glint = max(0.0, 0.8 * key - 0.6 * normal.z);
+  let frameLight = 0.08 * pow(glint, 12.0) * relief * (1.0 - blend) * shadow;
+  let lit = (color * (1.0 + rim) + 0.4 * shine) * lighting + vec3f(0.75, 0.86, 1.0) * frameLight;
   // Ease bright reflections toward white without dimming the poster underneath.
   let knee = max(color * lighting, vec3f(0.75));
   let excess = max(lit - knee, vec3f(0.0));
