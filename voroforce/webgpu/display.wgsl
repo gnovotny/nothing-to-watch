@@ -332,7 +332,9 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
       local += 0.14 * wall * local * taper;
     }
     let uv = 0.005 + 0.99 * (1.0 - abs(fract(local * 0.5 + 0.25) * 2.0 - 1.0));
-    color = poster(site.id, uv, width * view.pixelRatio.x / (1.0 - zoom), report, edge);
+    let size = width * view.pixelRatio.x / (1.0 - zoom);
+    color = poster(site.id, uv, size, report, edge);
+    if (!depth) { color = blendPoster(site.id, uv, size, report, color); }
   }
   let fade = view.fade * (1.0 - site.weight);
   if (chaos) {

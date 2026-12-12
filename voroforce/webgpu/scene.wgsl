@@ -19,8 +19,13 @@
 @group(0) @binding(12) var detail: texture_2d_array<f32>;
 
 override depth: bool = false;
-const midThreshold = 5.0;
-const highThreshold = 16.0;
+
+// Blend the existing 4, 22 and 110 px wide artwork levels.
+// Only sample two layers in the transition bands (in screen pixels).
+const midStart = 8.5;
+const midEnd = 10.0;
+const highStart = 22.0;
+const highEnd = 32.0;
 
 // Each lattice step stores its displacement as velocity. Reconstruct the
 // point between the last two positions without another motion buffer.
@@ -96,14 +101,33 @@ fn poster(id: u32, uv: vec2f, width: f32, report: bool, edge: f32) -> vec3f {
   let h = atlasLayer(id, view.high);
   let m = atlasLayer(id, view.mid);
   let l = atlasLayer(id, view.low);
-  if (width > highThreshold) {
+  if (width > select(highStart, 16.0, depth)) {
     let visible = !depth || artworkVisible(edge);
     let slot = lookup(view.high, h, report && visible, true);
     if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
   }
-  if (width > midThreshold && lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }
+  if (width > select(midStart, 5.0, depth) && lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }
   if (lookup(view.low, l, report, false) != 0u) { return atlas(low, view.low, id, uv, l); }
   return view.background;
+}
+
+fn blendPoster(id: u32, st: vec2f, size: f32, report: bool, fine: vec3f) -> vec3f {
+  var image = fine;
+  if (size > midStart && size < midEnd) {
+    let l = atlasLayer(id, view.low);
+    if (lookup(view.low, l, report, false) != 0u) {
+      let coarse = atlas(low, view.low, id, st, l);
+      image = mix(coarse, image, smoothstep(midStart, midEnd, size));
+    }
+  }
+  if (size > highStart && size < highEnd) {
+    let m = atlasLayer(id, view.mid);
+    if (lookup(view.mid, m, report, false) != 0u) {
+      let coarse = atlas(mid, view.mid, id, st, m);
+      image = mix(coarse, image, smoothstep(highStart, highEnd, size));
+    }
+  }
+  return image;
 }
 
 fn duotone(color: vec3f, amount: f32) -> vec3f {
