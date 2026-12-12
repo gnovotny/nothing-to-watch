@@ -12,7 +12,8 @@ const clientWaitAsync = (gl, sync, flags = 0, interval_ms = 10) => {
       }
       resolve()
     }
-    check()
+    // WebGL cannot signal a new fence until control returns to the event loop.
+    setTimeout(check, interval_ms)
   })
 }
 
