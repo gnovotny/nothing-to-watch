@@ -23,11 +23,26 @@ fn considerSite(pool: ptr<function, Pool>, i: u32, p: vec2f, checkFirst: bool) {
   let d = distanceToSite(i, p);
   let old = (*pool).d;
   if (d >= old.w || (!checkFirst && any((*pool).indices == vec4u(i)))) { return; }
-  let before = vec4f(d) < old;
-  let shift = vec4<bool>(false, before.xyz);
-  (*pool).d = select(select(old, vec4f(d), before), old.xxyz, shift);
-  let indices = (*pool).indices;
-  (*pool).indices = select(select(indices, vec4u(i), before), indices.xxyz, shift);
+  // Refinement often changes only the last slot. Insert from the back
+  // and keep existing candidates ahead of newcomers on equal distances.
+  let ids = (*pool).indices;
+  if (d >= old.z) {
+    (*pool).d.w = d;
+    (*pool).indices.w = i;
+    return;
+  }
+  if (d >= old.y) {
+    (*pool).d = vec4f(old.xy, d, old.z);
+    (*pool).indices = vec4u(ids.xy, i, ids.z);
+    return;
+  }
+  if (d >= old.x) {
+    (*pool).d = vec4f(old.x, d, old.yz);
+    (*pool).indices = vec4u(ids.x, i, ids.yz);
+    return;
+  }
+  (*pool).d = vec4f(d, old.xyz);
+  (*pool).indices = vec4u(i, ids.xyz);
 }
 
 fn initialDistance(i: u32, p: vec2f) -> f32 {
