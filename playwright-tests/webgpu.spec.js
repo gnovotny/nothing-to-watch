@@ -518,6 +518,32 @@ test.describe('WebGPU resolution', () => {
     await checkGrid(2)
   })
 
+  test('4K Depth waits out brief pauses before restoring native detail', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
+    await requirePosterSupport(page)
+    await initPreview(page)
+    await page.waitForFunction(() => window.instance.display.previousMotion)
+    const widths = await page.evaluate(() => {
+      const { controls, display } = window.instance
+      controls.attach()
+      const step = (speed) => {
+        controls.pointer.speedScale = speed
+        display.frame = display.nextFrame()
+        return display.frame.width
+      }
+      const frames = [0.4, 0.5, 0.3, 0.2, 0.1, 0, 0.4, 0, 0, 0, 0, 0, 1].map(
+        step,
+      )
+      controls.freezePointer()
+      frames.push(step(0))
+      return frames
+    })
+    expect(widths).toEqual([3840, ...Array(10).fill(2560), 3840, 2560, 3840])
+  })
+
   for (const preset of ['depth', 'minimal']) {
     test(`${preset} keeps the canvas and picks stable across high-DPI resolution changes`, async ({
       page,

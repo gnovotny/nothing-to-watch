@@ -278,7 +278,8 @@ class GpuDisplay {
       !this.foveatedFrame &&
       (resolution === 'adaptive' ||
         (resolution !== 'full' && pixels >= 2560 * 1440))
-    const scale = pixels >= 3840 * 2160 ? 2 / 3 : 0.75
+    const large = pixels >= 3840 * 2160
+    const scale = large ? 2 / 3 : 0.75
     this.motionFrame = adaptive
       ? {
           width: Math.round(this.canvas.width * scale),
@@ -286,7 +287,13 @@ class GpuDisplay {
         }
       : null
     this.frame = this.sceneSize
-    this.fastFrames = 0
+    // At 4K, Depth can miss frames while accelerating. Enter reduced
+    // resolution sooner and wait out brief pauses before restoring detail.
+    this.motionThresholds =
+      large && this.pipelines.post
+        ? { speed: 0.5, enter: 1, exit: 5 }
+        : { speed: 0.7, enter: 3, exit: 1 }
+    this.transitionFrames = 0
     this.reduced?.destroy()
     this.reduced = this.presentGroup = null
     this.device.queue.writeBuffer(
@@ -409,17 +416,21 @@ class GpuDisplay {
     if (!this.motionFrame) return this.canvas
     const controls = this.store.get('controls')
     const speed = controls?.pointer.speedScale ?? 0
-    // speedScale already averages ten frames. Use separate thresholds so
-    // a slight change in speed can't switch resolution on every frame.
-    if (this.debug || controls?.isDetached() || speed < 0.35) {
-      this.fastFrames = 0
+    if (this.debug || controls?.isDetached()) {
+      this.transitionFrames = 0
       return this.canvas
     }
-    if (this.frame === this.motionFrame) return this.motionFrame
-    this.fastFrames = speed >= 0.7 ? this.fastFrames + 1 : 0
-    if (this.fastFrames < 3) return this.canvas
 
-    return this.outputFrame(this.motionFrame)
+    // Speed already averages ten frames. Require consecutive samples on
+    // the opposite side of the threshold before changing resolution.
+    const moving = this.frame === this.motionFrame
+    const thresholds = this.motionThresholds
+    const change = moving ? speed < 0.35 : speed >= thresholds.speed
+    this.transitionFrames = change ? this.transitionFrames + 1 : 0
+    const required = moving ? thresholds.exit : thresholds.enter
+    if (this.transitionFrames < required) return this.frame
+    this.transitionFrames = 0
+    return moving ? this.canvas : this.outputFrame(this.motionFrame)
   }
 
   outputFrame(frame) {
