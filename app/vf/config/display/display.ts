@@ -9,7 +9,11 @@ export default {
     },
     main: {
       fragmentShader: mainFrag,
-      defines: { PRECOMPUTE_MEDIA_BOUNDS: 1 },
+      defines: {
+        PRECOMPUTE_MEDIA_BOUNDS: 1,
+        // Enable this only when fWeightedXDistScale differs from fBaseXDistScale.
+        WEIGHTED_X_DIST_SCALING: 0,
+      },
       uniforms: {
         iForcedMaxNeighborLevel: { value: 0 },
         fPixelSearchRadiusMod: {

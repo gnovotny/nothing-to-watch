@@ -53,6 +53,7 @@ precision highp int;
 #define WEIGHT_OFFSET_SCALE 0.25
 #define WEIGHT_OFFSET_SCALE_MEDIA_MOD 9.25
 #define X_DIST_SCALING 1
+#define WEIGHTED_X_DIST_SCALING 1
 #define DEFAULT_BASE_X_DIST_SCALE 1.5
 #define DEFAULT_WEIGHTED_X_DIST_SCALE 1.5
 #define X_DIST_SCALING_EDGE_ASPECT_CORRECTION 1 // sometimes looks better without it due to extreme vertical elongation and small sizes
@@ -515,8 +516,11 @@ float getWeightedXDistScale() {
 
 float getXDistScale(float weight) {
     float baseXDistScale = getBaseXDistScale();
-    float weightedXDistScale = getWeightedXDistScale();
-    return baseXDistScale + weight * (weightedXDistScale-baseXDistScale);
+    #if WEIGHTED_X_DIST_SCALING == 1
+        return baseXDistScale + weight * (getWeightedXDistScale() - baseXDistScale);
+    #else
+        return baseXDistScale;
+    #endif
 }
 
 float dist(vec2 p1, vec2 p2, float weight, float weightOffset) {
