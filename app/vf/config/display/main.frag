@@ -1267,7 +1267,7 @@ Plot init(vec2 p) {
     return Plot(indices, uvec4(uint(-1)), vec2(0.), 0., vec2(0.), 0., 0., 1., 1., false);
 }
 
-void calcIndices(inout uvec4 indices, inout uvec4 indices2, inout uint neighborsPosition, in vec2 p, in uint index, in float weightOffsetScale, in float prevMaxWeight, in float bulgeFactor) {
+void calcIndices(inout uvec4 indices, inout uvec4 indices2, out uvec2 scaleNeighbors, in vec2 p, in uint index, in float weightOffsetScale, in float prevMaxWeight, in float bulgeFactor) {
 
     vec4 distances = vec4(FLOAT_INF);
     vec4 distances2 = vec4(FLOAT_INF);
@@ -1311,8 +1311,32 @@ void calcIndices(inout uvec4 indices, inout uvec4 indices2, inout uint neighbors
             maxNeighborIterations = MAX_NEIGHBORS_LEVEL_3;
         }
     #endif
-    neighborsPosition = neighborsTexData(indices.x * 2u);
-    uint neighborsLength = neighborsTexData(indices.x * 2u + 1u);
+    // The first ring of an interior lattice cell is in row-major order.
+    // Keep the original center even if sorting finds a closer cell.
+    uint center = indices.x;
+    uint cols = uint(max(iLatticeCols, 1));
+    uint col = center % cols;
+    bool interior = center >= cols && center < uint(iNumCells)
+        && center + cols + 1u < uint(iNumCells) && col > 0u && col + 1u < cols;
+    if (maxNeighborIterations == 8u && interior) {
+        scaleNeighbors = uvec2(center - 1u, center + 1u);
+        uint above = center - cols;
+        uint below = center + cols;
+        uint neighbors[8] = uint[8](
+            above - 1u, above, above + 1u,
+            center - 1u, center + 1u,
+            below - 1u, below, below + 1u
+        );
+        for (int i = 0; i < 8; i++) {
+            sortClosest(distances, distances2, indices, indices2, neighbors[i], p, weightOffsetScale, prevMaxWeight);
+        }
+        return;
+    }
+
+    // Border cells and wider searches use the simulation’s variable-length lists.
+    uint neighborsPosition = neighborsTexData(center * 2u);
+    uint neighborsLength = neighborsTexData(center * 2u + 1u);
+    scaleNeighbors = uvec2(neighborsTexData(neighborsPosition + 3u), neighborsTexData(neighborsPosition + 4u));
     for (uint i = 0u; i < min(neighborsLength, maxNeighborIterations); i++) {
         sortClosest(distances, distances2, indices, indices2, neighborsTexData(neighborsPosition+i), p, weightOffsetScale, prevMaxWeight);
     }
@@ -1346,8 +1370,8 @@ Plot plot() {
     uint index = prevIndices.x;
     uvec4 indices = uvec4(-1);
     uvec4 indices2 = uvec4(-1);
-    uint neighborsPosition;
-    calcIndices(indices, indices2, neighborsPosition, p, index, weightOffsetScale, prevMaxWeight, bulgeFactor);
+    uvec2 scaleNeighbors;
+    calcIndices(indices, indices2, scaleNeighbors, p, index, weightOffsetScale, prevMaxWeight, bulgeFactor);
 
     // update closest
     index = indices.x;
@@ -1359,7 +1383,7 @@ Plot plot() {
     float borderRoundnessScale = 0.1;
     #if EDGE_CELL_SCALING == 1 && (MEDIA_ENABLED == 0 || EDGE_CELL_SCALING_MODE != 1)
         // this only works well for vertically elongated cells
-        float neighborXAvgOffset = (abs(cellCoords.x - fetchAspectCellCoords(neighborsTexData(neighborsPosition + 3u)).x) + abs(cellCoords.x - fetchAspectCellCoords(neighborsTexData(neighborsPosition + 4u)).x)) * 0.5;
+        float neighborXAvgOffset = (abs(cellCoords.x - fetchAspectCellCoords(scaleNeighbors.x).x) + abs(cellCoords.x - fetchAspectCellCoords(scaleNeighbors.y).x)) * 0.5;
         cellScale = neighborXAvgOffset / 2.;
         #if EDGE_CELL_SCALING_BORDER_THICKNESS == 1
             borderThicknessScale = cellScale;
