@@ -1,17 +1,16 @@
 import BaseSimulation from './base-simulation'
 import ForcesSimulationStep from './steps/forces-step'
-import NeighborsSimulationStep from './steps/neighbors-step'
+import { updateNeighbors } from './steps/neighbors-step'
 
 export default class Simulation extends BaseSimulation {
   constructor(store, options) {
     super(store, options)
     this.forceStep = new ForcesSimulationStep(this.store)
-    this.neighborsStep = new NeighborsSimulationStep(this.store)
+    updateNeighbors(this.store)
   }
 
   update() {
     this.forceStep.update()
-    this.neighborsStep.update()
 
     this.onUpdated()
   }
@@ -22,7 +21,7 @@ export default class Simulation extends BaseSimulation {
 
   resize(dimensions, onResize) {
     this.forceStep.resize(dimensions)
-    this.neighborsStep?.resize(dimensions)
+    updateNeighbors(this.store)
     onResize?.()
   }
 

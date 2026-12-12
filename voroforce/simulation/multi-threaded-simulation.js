@@ -1,42 +1,10 @@
 import BaseSimulation from './base-simulation'
 
 export default class MultiThreadedSimulation extends BaseSimulation {
-  workers = []
+  pendingUpdates = 0
 
   constructor(store, options) {
     super(store, options)
-
-    const workerState = this.store.getSimulationWorkerState()
-    this.initForceWorker(workerState)
-    this.initNeighborsWorker(workerState)
-
-    for (let i = 0; i < this.workers.length; i++) {
-      this.workers[i].addEventListener(
-        'message',
-        this.handleWorkerEvent.bind(this),
-      )
-    }
-
-    this.updatingWorkersCount = 0
-  }
-
-  initNeighborsWorker(workerState) {
-    this.neighborsWorker = new Worker(
-      new URL('./steps/neighbors-step/worker', import.meta.url),
-      {
-        type: 'module',
-        name: 'neighbors-worker',
-      },
-    )
-
-    this.neighborsWorker.postMessage({
-      type: 'init',
-      state: workerState,
-    })
-    this.workers.push(this.neighborsWorker)
-  }
-
-  initForceWorker(workerState) {
     this.forceWorker = new Worker(
       new URL('./steps/forces-step/worker', import.meta.url),
       {
@@ -46,75 +14,52 @@ export default class MultiThreadedSimulation extends BaseSimulation {
     )
 
     this.forceWorker.addEventListener('message', ({ data: { type, data } }) => {
-      if (type === 'mediaVersionLayerLoadRequests') {
-        const { versionIndex, layers } = data
-        this.store.get('loader').requestMediaLayerLoad(versionIndex, layers)
+      switch (type) {
+        case 'mediaVersionLayerLoadRequests':
+          this.store
+            .get('loader')
+            .requestMediaLayerLoad(data.versionIndex, data.layers)
+          break
+        case 'updated':
+          this.pendingUpdates--
+          if (this.pendingUpdates === 0) this.onUpdated()
+          break
+        case 'resized':
+          this.onResize?.()
+          break
       }
     })
 
     this.forceWorker.postMessage({
       type: 'init',
-      state: workerState,
+      state: this.store.getSimulationWorkerState(),
     })
-    this.workers.push(this.forceWorker)
   }
 
   update() {
-    // this.updatingWorkersCount = this.workers.length
-    this.updatingWorkersCount += this.workers.length // TODO
-    for (let i = 0; i < this.workers.length; i++) {
-      this.workers[i].postMessage({ type: 'update' })
-    }
+    this.pendingUpdates++
+    this.forceWorker.postMessage({ type: 'update' })
   }
 
   resize(dimensions, onResize) {
-    this.resizingWorkersCount = this.workers.length
-
-    const config = this.store.getSimulationWorkerConfig()
-    for (let i = 0; i < this.resizingWorkersCount; i++) {
-      this.workers[i].postMessage({
-        type: 'resize',
-        data: {
-          config,
-          dimensions,
-        },
-      })
-    }
-
     this.onResize = onResize
+    this.forceWorker.postMessage({
+      type: 'resize',
+      data: { config: this.store.getSimulationWorkerConfig(), dimensions },
+    })
+  }
+
+  dispose() {
+    this.forceWorker.terminate()
+    super.dispose()
   }
 
   handleDevToolsChange() {
     this.updateForceWorkerConfig()
   }
 
-  handleWorkerEvent({ data: { type } }) {
-    switch (type) {
-      case 'updated':
-        this.onWorkerUpdated()
-        break
-      case 'resized':
-        this.onWorkerResized()
-        break
-    }
-  }
-
-  onWorkerUpdated() {
-    this.updatingWorkersCount--
-    if (this.updatingWorkersCount === 0) this.onUpdated()
-  }
-
-  onWorkerResized() {
-    this.resizingWorkersCount--
-    if (this.resizingWorkersCount === 0) this.onResize?.()
-  }
-
   updateForceWorkerConfig() {
-    this.updateWorkerConfig(this.forceWorker)
-  }
-
-  updateWorkerConfig(worker) {
-    worker.postMessage({
+    this.forceWorker.postMessage({
       type: 'setConfig',
       data: this.store.getSimulationWorkerConfig(),
     })
