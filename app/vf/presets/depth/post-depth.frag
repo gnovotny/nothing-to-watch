@@ -22,7 +22,7 @@ layout(location = 1) out vec4 voroIndexBufferColor;
 #define BACKFILL_LIGHT 1
 
 float aspect;
-float objID = 0.; // 0. = frame, 1. = media
+float edgeHeight = 0.;
 float hmGlobal;
 
 vec4 fetchIndices(vec2 uv) {
@@ -97,7 +97,7 @@ float hm(vec2 uv){
 
     float h = texture(uVoroEdgeBufferTexture, uv).r; // rounded edge
 
-    objID = smoothstep(0.02, 0.0225, h);
+    edgeHeight = h;
 
     h *= 51.5;
     float maxHeight = .65;
@@ -183,10 +183,6 @@ void main(){
             tDelta = 0.;
             break;
         }
-        //        if (objID == 1.) {
-        //            tDelta = 0.;
-        //            break;
-        //        }
         tDelta = d * .28 / fIterationsMod * rmMod;
     }
 
@@ -198,16 +194,17 @@ void main(){
     // raymarching routine end
 
 
-    float svObjID = objID; // object id
+    // Only the last ray sample determines the blend between frame and poster.
+    float mediaBlend = smoothstep(0.02, 0.0225, edgeHeight);
     float svHm = hmGlobal; // height map
     vec3 c = vec3(0);
     vec2 uv = pToUv(p);
     vec3 fCol = vec3(0.05);
     vec3 mCol;
-    if (svObjID > 0.) {
+    if (mediaBlend > 0.) {
         mCol = texture(uMainOutputTexture, uv).rgb;
     }
-    c = mix(fCol, mCol, svObjID);
+    c = mix(fCol, mCol, mediaBlend);
 
     // normal.
     vec3 n = nr(p, rmMod);
@@ -237,7 +234,7 @@ void main(){
     float specR = pow(max(dot(hv, n), 0.), 8.);
     c += specR*tx2*2.;
 
-    if (svObjID < 1.) {
+    if (mediaBlend < 1.) {
         // faux shadowing
         float shade = svHm + .02;
         c *= min(vec3(pow(shade, .8))*1.6, 1.);
