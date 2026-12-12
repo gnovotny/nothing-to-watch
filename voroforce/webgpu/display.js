@@ -387,7 +387,11 @@ class GpuDisplay {
     const { resolution, search } = this.config.display.renderer
     // Browser scaling changes the backing size during motion. Projection,
     // history and picking still use the fixed native pixel grid.
-    const browser = resolution === 'adaptive-browser'
+    const large = pixels >= 3840 * 2160
+    const autoMotion = !this.pipelines.mesh && pixels >= 2560 * 1440
+    const browser =
+      resolution === 'adaptive-browser' ||
+      (autoMotion && (resolution == null || resolution === 'auto'))
     this.nativeFrame = browser
       ? { width: this.canvas.width, height: this.canvas.height }
       : this.canvas
@@ -406,10 +410,7 @@ class GpuDisplay {
       (adaptiveFocus ||
         resolution === 'adaptive' ||
         browser ||
-        (!this.pipelines.mesh &&
-          resolution !== 'full' &&
-          pixels >= 2560 * 1440))
-    const large = pixels >= 3840 * 2160
+        (autoMotion && resolution !== 'full'))
     const scale = large ? 2 / 3 : 0.75
     const scaled = (factor) => ({
       width: Math.max(1, Math.round(this.canvas.width * factor)),

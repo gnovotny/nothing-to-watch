@@ -1475,17 +1475,25 @@ test.describe('WebGPU resolution', () => {
     return display.strip[0]
   }
 
-  for (const [preset, geometry, direct] of [
+  for (const [
+    preset,
+    geometry,
+    direct,
+    query = '&resolution=adaptive-browser',
+  ] of [
     ['minimal', 'voronoi', true],
     ['depth', 'voronoi', true],
     ['depth', 'mesh', true],
     ['minimal', 'mesh', false],
+    ['minimal', 'voronoi', true, ''],
+    ['depth', 'voronoi', true, ''],
+    ['minimal', 'voronoi', false, '&search=full'],
   ]) {
-    test(`browser scaling preserves native picks and restores detail for ${preset} ${geometry}`, async ({
+    test(`browser scaling preserves native picks and restores detail for ${preset} ${geometry}${query}`, async ({
       page,
     }) => {
       await page.goto(
-        `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&geometry=${geometry}&cells=10000&resolution=adaptive-browser`,
+        `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&geometry=${geometry}&cells=10000${query}`,
       )
       await requirePosterSupport(page)
       await waitForPreview(page)
@@ -1543,6 +1551,18 @@ test.describe('WebGPU resolution', () => {
       expect(
         await page.evaluate(() => !!window.instance.display.gpu.failure),
       ).toBe(false)
+      if (!query) {
+        await page.setViewportSize({ width: 854, height: 480 })
+        await page.waitForFunction(() => window.instance.canvas.width === 1708)
+        expect(
+          await page.evaluate(() => {
+            const { display } = window.instance
+            return (
+              !display.motionFrame && !display.browserScale && !display.reduced
+            )
+          }),
+        ).toBe(true)
+      }
     })
   }
 
@@ -1734,6 +1754,9 @@ test.describe('WebGPU resolution', () => {
           display.blocks && cells.focused && display.posters.stableFrames >= 30
         )
       })
+      expect(
+        await page.evaluate(() => window.instance.display.browserScale),
+      ).toBe(true)
       const selected = await page.evaluate(() => {
         const { controls, cells } = window.instance
         controls.requestSelection({ index: cells.focusedIndex })
@@ -1870,7 +1893,9 @@ test.describe('WebGPU resolution', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000')
+    await page.goto(
+      '/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=adaptive',
+    )
     await requirePosterSupport(page)
     await waitForPreview(page)
     await page.waitForFunction(() => window.instance.cells.focused)
@@ -1962,11 +1987,11 @@ test.describe('WebGPU resolution', () => {
   })
 
   for (const preset of ['depth', 'minimal']) {
-    test(`${preset} keeps the canvas and picks stable across high-DPI resolution changes`, async ({
+    test(`${preset} explicit adaptive keeps the canvas and picks stable across high-DPI resolution changes`, async ({
       page,
     }) => {
       await page.goto(
-        `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=10000`,
+        `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=10000&resolution=adaptive`,
       )
       await requirePosterSupport(page)
       await waitForPreview(page)
@@ -2013,7 +2038,9 @@ test.describe('WebGPU resolution', () => {
         await page.evaluate(() => {
           const { display } = window.instance
           return (
-            !display.motionFrame && !display.reduced && !display.gpu.failure
+            !!display.motionFrame &&
+            !display.browserScale &&
+            !display.gpu.failure
           )
         }),
       ).toBe(true)
