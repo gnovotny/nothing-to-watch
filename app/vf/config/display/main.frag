@@ -547,6 +547,18 @@ bool indexIsUndefined(uint id) {
     return id == uint(-1);
 }
 
+#if PRECOMPUTE_MEDIA_BOUNDS == 1 && !defined(MEDIA_BOUNDS_PASS)
+ivec2 cellCachePixel(uint index) {
+    const uint width = uint(CELL_CACHE_WIDTH);
+    return ivec2(index % width, index / width);
+}
+
+// XY = position, Z = weight, W = packed poster ID and atlas version.
+vec4 cachedSite(uint index) {
+    return texelFetch(uCellSiteTexture, cellCachePixel(index), 0);
+}
+#endif
+
 uint cellIdMapTexData(uint index) {
     int iIndex = int(index);
     int textureWidth = textureSize(uCellIdMapTexture, 0).x;
@@ -594,7 +606,11 @@ vec2 aspectCoords(in vec2 screenCoords) {
 }
 
 vec2 fetchRawCellCoords(uint i) {
-    return rawCoords(coordsTexData(int(i)));
+    #if PRECOMPUTE_MEDIA_BOUNDS == 1 && !defined(MEDIA_BOUNDS_PASS)
+        return rawCoords(cachedSite(i).xy);
+    #else
+        return rawCoords(coordsTexData(int(i)));
+    #endif
 }
 
 vec2 fetchAspectCellCoords(uint i) {
@@ -798,7 +814,14 @@ void mediaColor(inout vec3 c, inout float a, in Plot plot) {
         }
     #endif
 
-    int iMediaVersion = int(mediaVersionTexData(index).x);
+    #if PRECOMPUTE_MEDIA_BOUNDS == 1 && !defined(MEDIA_BOUNDS_PASS)
+        uint media = uint(cachedSite(index).w);
+        int iMediaVersion = int(media & 3u);
+        int id = int(media >> 2u);
+    #else
+        int iMediaVersion = int(mediaVersionTexData(index).x);
+        int id = int(cellIdMapTexData(index));
+    #endif
     int numLayers;
     int mediaCols;
     int mediaRows;
@@ -821,7 +844,6 @@ void mediaColor(inout vec3 c, inout float a, in Plot plot) {
         mediaRows = iVirtMediaVersionNumRows;
     }
 
-    int id = int(cellIdMapTexData(index));
     int mediaCapacity = mediaCols * mediaRows;
     int layer = id / mediaCapacity % numLayers;
     int tileIndex = id % mediaCapacity;
@@ -1023,7 +1045,9 @@ void renderMediaBounds() {
     }
     // Keep the original coordinates so distance calculations round as before.
     vec2 position = coordsTexData(int(index));
-    siteColor = vec4(position, weightTexData(index), 0.);
+    // Four atlas versions leave 22 exact bits for the cell ID in a float32.
+    uint media = (cellIdMapTexData(index) << 2u) | mediaVersionTexData(index).x;
+    siteColor = vec4(position, weightTexData(index), float(media));
     vec4 coords = cellCoordsFromRaw(rawCoords(position));
     #if BULGE == 1 && MEDIA_BULGE_MODE == 2
         float factor = 1.;
@@ -1032,13 +1056,6 @@ void renderMediaBounds() {
     boundsColor = cellMediaBounds(index, coords);
 }
 #else
-#if PRECOMPUTE_MEDIA_BOUNDS == 1
-ivec2 cellCachePixel(uint index) {
-    const uint width = uint(CELL_CACHE_WIDTH);
-    return ivec2(index % width, index / width);
-}
-#endif
-
 vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inout float mediaBulgeFactor, in float edgeBorder) {
     #if BULGE == 1
         applyMediaBboxBulge(cellCoords, mediaBulgeFactor, bulgeFactor);
@@ -1082,7 +1099,7 @@ vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inou
 
 vec3 fetchCellSite(uint index) {
     #if PRECOMPUTE_MEDIA_BOUNDS == 1
-        vec3 site = texelFetch(uCellSiteTexture, cellCachePixel(index), 0).xyz;
+        vec3 site = cachedSite(index).xyz;
         return vec3(aspectCoords(rawCoords(site.xy)), site.z);
     #else
         return vec3(fetchAspectCellCoords(index), weightTexData(index));
@@ -1431,7 +1448,11 @@ Plot plot() {
     float weight;
     float weightOffset;
     #if WEIGHTED_DIST == 1 || POST_UNWEIGHTED_EFFECT == 1
-        weight = weightTexData(index);
+        #if PRECOMPUTE_MEDIA_BOUNDS == 1
+            weight = cachedSite(index).z;
+        #else
+            weight = weightTexData(index);
+        #endif
         weightOffset = weightOffsetScale * weight;
     #endif
 
