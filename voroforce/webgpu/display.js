@@ -300,31 +300,13 @@ class GpuDisplay {
     )
     this.index = 0
     this.prepareGroups = new Map()
-    const sceneGroup = (pipeline, [texture, highBits]) => {
-      const inputs = [
-        [0, { buffer: this.view }],
-        [4, { buffer: this.cache }],
-        [5, texture.createView()],
-        ...(highBits ? [[9, highBits.createView()]] : []),
-      ]
-      if (pipeline === this.pipelines.coarse)
-        return this.group(pipeline, inputs)
-      return this.group(pipeline, [
-        ...inputs,
-        [6, this.sampler],
-        ...this.posters.textures.map((t, i) => [
-          7 + i,
-          t.createView({ dimension: '2d-array' }),
-        ]),
-        [10, { buffer: this.posters.resident }],
-        [11, { buffer: this.posters.wanted }],
-        [12, this.posters.detail.createView()],
-      ])
-    }
-    const { render, coarse, refine, blockFormat } = this.pipelines
-    this.renderGroups = this.targets.map((target) => sceneGroup(render, target))
+    const { render, coarse } = this.pipelines
+    this.renderGroups = this.targets.map((target) =>
+      this.sceneGroup(render, target),
+    )
     if (coarse) {
       this.blocks?.destroy()
+      this.blocks = this.coarseGroup = this.refineGroup = null
       const full = blockGrid(
         this.sceneSize,
         this.cells.length,
@@ -335,15 +317,6 @@ class GpuDisplay {
         : full
       this.sceneGrid = full
       this.motionGrid = moving
-      // The reduced frame can require more blocks when it uses a smaller size.
-      this.blocks = this.target(blockFormat, {
-        width: Math.max(full.width, moving.width),
-        height: Math.max(full.height, moving.height),
-      })
-      this.coarseGroups = this.targets.map((target) =>
-        sceneGroup(coarse, target),
-      )
-      this.refineGroup = sceneGroup(refine, [this.blocks])
       // Let full-resolution history settle after creation or resize.
       this.warmup = 12
     }
@@ -365,6 +338,47 @@ class GpuDisplay {
         { binding: 2, resource: this.sampler },
       )
     }
+  }
+
+  sceneGroup(pipeline, [texture, highBits]) {
+    const inputs = [
+      [0, { buffer: this.view }],
+      [4, { buffer: this.cache }],
+      [5, texture.createView()],
+      ...(highBits ? [[9, highBits.createView()]] : []),
+    ]
+    if (pipeline === this.pipelines.coarse) return this.group(pipeline, inputs)
+    return this.group(pipeline, [
+      ...inputs,
+      [6, this.sampler],
+      ...this.posters.textures.map((t, i) => [
+        7 + i,
+        t.createView({ dimension: '2d-array' }),
+      ]),
+      [10, { buffer: this.posters.resident }],
+      [11, { buffer: this.posters.wanted }],
+      [12, this.posters.detail.createView()],
+    ])
+  }
+
+  startSharedSearch() {
+    // Picking and coarse search finish reading history before refinement
+    // overwrites it. Only the single-pass warmup needs two separate targets.
+    for (const texture of this.targets[1 - this.index]) texture.destroy()
+    this.targets = [this.targets[this.index]]
+    this.index = 0
+    this.renderGroups = null
+
+    const { coarse, refine, blockFormat } = this.pipelines
+    const full = this.sceneGrid
+    const moving = this.motionGrid
+    // The reduced frame can require more blocks when it uses a smaller size.
+    this.blocks = this.target(blockFormat, {
+      width: Math.max(full.width, moving.width),
+      height: Math.max(full.height, moving.height),
+    })
+    this.coarseGroup = this.sceneGroup(coarse, this.targets[0])
+    this.refineGroup = this.sceneGroup(refine, [this.blocks])
   }
 
   target(format, size = this.sceneSize) {
@@ -556,7 +570,9 @@ class GpuDisplay {
     compute.setBindGroup(0, this.prepareGroups.get(motion))
     compute.dispatchWorkgroups(Math.ceil(this.cells.length / 128))
     compute.end()
-    const output = this.targets[1 - this.index]
+    const shared = !!this.coarseGroup
+    const next = shared ? this.index : 1 - this.index
+    const output = this.targets[next]
     const canvas = this.context.getCurrentTexture()
     const color = frame === this.canvas ? canvas : this.reduced
     const draw = (pipeline, group, ...targets) => {
@@ -578,9 +594,7 @@ class GpuDisplay {
       pass.draw(3)
       pass.end()
     }
-    const shared = coarse && this.warmup === 0
-    if (shared) draw(coarse, this.coarseGroups[this.index], this.blocks)
-    else if (coarse) this.warmup--
+    if (shared) draw(coarse, this.coarseGroup, this.blocks)
     const scene = shared ? refine : render
     const group = shared ? this.refineGroup : this.renderGroups[this.index]
     if (this.pipelines.post) {
@@ -595,7 +609,8 @@ class GpuDisplay {
     this.picker.submit()
     this.posters.submit()
     this.frame = frame
-    this.index = 1 - this.index
+    this.index = next
+    if (this.warmup > 0 && --this.warmup === 0) this.startSharedSearch()
   }
 
   getPositionCellIndices(position) {

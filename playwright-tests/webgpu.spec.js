@@ -189,6 +189,7 @@ for (const [preset, count, search, format] of [
           y: dimensions.height * (large ? 0.95 : 0.5),
         })
         return {
+          historyCount: display.targets.length,
           format: display.targets[0].map((t) => t.format).join('+'),
           displaced: !!display.edges,
           valid:
@@ -209,6 +210,7 @@ for (const [preset, count, search, format] of [
       })
     }
     expect(await check()).toEqual({
+      historyCount: search === 'shared' ? 1 : 2,
       format,
       displaced: preset === 'depth',
       valid: true,
@@ -222,6 +224,7 @@ for (const [preset, count, search, format] of [
         Math.round(855 * window.instance.dimensions.pixelRatio),
     )
     expect(await check()).toEqual({
+      historyCount: search === 'shared' ? 1 : 2,
       format,
       displaced: preset === 'depth',
       valid: true,
