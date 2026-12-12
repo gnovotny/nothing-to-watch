@@ -196,9 +196,8 @@ fn atlas(tex: texture_2d_array<f32>, grid: vec4f, id: u32, uv: vec2f, layer: u32
   return textureSampleLevel(tex, filtering, coord, i32(layer), 0).rgb;
 }
 fn highPoster(id: u32, uv: vec2f, slot: u32) -> vec3f {
-  let pageSize = textureNumLayers(high0);
-  let layer = slot % pageSize;
-  switch slot / pageSize {
+  let layer = slot & 0xffffu;
+  switch slot >> 16u {
     case 0u: { return atlas(high0, view.high, id, uv, layer); }
     case 1u: { return atlas(high1, view.high, id, uv, layer); }
     case 2u: { return atlas(high2, view.high, id, uv, layer); }

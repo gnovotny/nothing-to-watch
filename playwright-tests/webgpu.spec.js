@@ -585,7 +585,11 @@ test('high-resolution posters survive page compaction and reload in the correct 
     const active = [0, 7, 24]
     for (let i = 0; i < 60; i++) posters.trackHigh(active)
     const compact = posters.pages.flatMap((p) => p.layers)
-    const retained = active.map((id) => compact[resident[2 + id] - 1])
+    const sample = (slot) => {
+      const address = slot - 1
+      return posters.pages[address >>> 16].layers[address & 0xffff]
+    }
+    const retained = active.map((id) => sample(resident[2 + id]))
     const missing = released.every((id) => resident[2 + id] === 0)
     for (const id of released.reverse()) upload(id)
     const layers = posters.pages.flatMap((p) => p.layers)
@@ -595,7 +599,7 @@ test('high-resolution posters survive page compaction and reload in the correct 
       missing,
       compactSize: compact.length,
       total: layers.length,
-      ids: resident.slice(2).map((slot) => layers[slot - 1]),
+      ids: resident.slice(2).map(sample),
     }
   })
   expect(result.first).toEqual([4])

@@ -3,6 +3,12 @@ const PAGE_COUNT = 8
 const WARM_PAGES = 2
 const IDLE_SAMPLES = 50
 
+// Zero is missing. Subtracting one leaves the page and slice in separate
+// 16-bit halves so the shader can address a poster without division.
+function address(page, slice) {
+  return (page << 16) + slice + 1
+}
+
 export class Posters {
   constructor(device, store) {
     this.device = device
@@ -16,7 +22,6 @@ export class Posters {
       this.layout.push(cols, rows, layers, offset)
       offset += layers
     }
-    // The shader maps logical layer IDs to one-based physical slots.
     this.high = this.versions[2]
     this.highOffset = offset - this.high.layers
     this.textures = this.versions.slice(0, 2).map((v) => this.atlas(v))
@@ -94,15 +99,15 @@ export class Posters {
 
   upload = ({ data: { versionIndex, layerIndex, bytes } }) => {
     let texture = this.textures[versionIndex]
-    let slot = layerIndex
+    let page = 0
     let slice = layerIndex
     if (versionIndex === 2) {
       this.lastUsed[layerIndex] = this.sample
-      slot = this.layers.indexOf(layerIndex)
+      let slot = this.layers.indexOf(layerIndex)
       if (slot < 0) slot = this.layers.indexOf(-1)
       if (slot < 0) slot = this.layers.length
       this.layers[slot] = layerIndex
-      const page = Math.floor(slot / this.pageSize)
+      page = Math.floor(slot / this.pageSize)
       slice = slot % this.pageSize
       if (!this.pages[page]) {
         const remaining = this.high.layers - slot
@@ -125,7 +130,7 @@ export class Posters {
     this.device.queue.writeBuffer(
       this.resident,
       offset * 4,
-      new Uint32Array([slot + 1]),
+      new Uint32Array([address(page, slice)]),
     )
   }
 
@@ -172,7 +177,11 @@ export class Posters {
     // Publish the new slot table after the copies and before the next draw.
     const slots = new Uint32Array(this.high.layers)
     this.layers.forEach((layer, slot) => {
-      if (layer >= 0) slots[layer] = slot + 1
+      if (layer >= 0)
+        slots[layer] = address(
+          Math.floor(slot / this.pageSize),
+          slot % this.pageSize,
+        )
     })
     this.device.queue.writeBuffer(this.resident, this.highOffset * 4, slots)
     this.group = null
