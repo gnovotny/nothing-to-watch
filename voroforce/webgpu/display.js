@@ -450,22 +450,31 @@ class GpuDisplay {
     this.renderGroups = this.targets.map((target) =>
       this.sceneGroup(render, this.pipelines.mesh ? [] : target),
     )
-    // Choose search once per resize. Keep every automatic shared-search
-    // viewport above 1080p and 20 pixels per poster on average.
+    // Choose once per resize using the normal motion viewport. Require
+    // at least 1080p and an average of 20 pixels per poster.
     const enoughPixels = ({ width, height }) =>
       width * height >= Math.max(1920 * 1080, 20 * this.cells.length)
     const forced = search === 'shared' || search === 'blocks'
+    // Foveated Depth still uses per-pixel history and retains its 4K gate.
+    const foveatedDepth = this.pipelines.post && this.pipelines.foveated
     const shared =
       coarse &&
       (forced ||
-        // Depth needs a wider refinement search that pays off at 4K.
-        ((!this.pipelines.post || large) &&
+        ((!foveatedDepth || large) &&
           enoughPixels(this.motionFrame ?? this.sceneSize)))
     const frames = [this.sceneSize]
     if (adaptive) {
       frames.push(this.motionFrame)
       const lower = adaptiveFocus ? compact(0.24) : scaled(scale * 0.75)
-      if (!shared || forced || enoughPixels(lower)) frames.push(lower)
+      // Preserve the extra motion fallback that sub-4K Depth had in
+      // single-pass mode, even when it drops below the entry threshold.
+      if (
+        !shared ||
+        forced ||
+        (this.pipelines.post && !large) ||
+        enoughPixels(lower)
+      )
+        frames.push(lower)
       this.quality = new MotionQuality(frames)
       if (this.device.features.has('timestamp-query'))
         this.timer ??= new MotionTimer(this.device)

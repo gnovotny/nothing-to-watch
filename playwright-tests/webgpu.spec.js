@@ -1269,7 +1269,9 @@ test.describe('WebGPU resolution', () => {
     ['minimal', '', true, 50000, true],
     ['chaos', '', true],
     ['minimal', '', false, 110000],
-    ['depth', '', false],
+    ['depth', '', true, 50000, true],
+    ['depth', '', false, 110000],
+    ['depth', '&search=full', false],
     ['mobile', '', false],
     ['minimal', '&search=full', false],
     ['chaos', '&search=fast', false],
@@ -1520,7 +1522,6 @@ test.describe('WebGPU resolution', () => {
     ['minimal', 'auto'],
   ]) {
     const compact = search !== 'shared'
-    const singlePassAfterResize = preset === 'depth' && search === 'auto'
     test(`4K ${preset} ${search} keeps selection through resize and history changes`, async ({
       page,
     }) => {
@@ -1587,13 +1588,43 @@ test.describe('WebGPU resolution', () => {
         )
       })
       expect(await check()).toEqual({
-        twoPass: !singlePassAfterResize,
+        twoPass: true,
         histories: compact ? 2 : 1,
-        compact: compact && !singlePassAfterResize,
+        compact,
         ...expected,
       })
     })
   }
+
+  test('1440p Depth keeps block picking at its lowest motion resolution', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=100000')
+    await requirePosterSupport(page)
+    await waitForPreview(page)
+    await page.waitForFunction(
+      () => window.instance.display.blockFrames != null,
+    )
+    await page.evaluate(holdPointerMotion)
+    await page.evaluate(() => {
+      window.instance.display.quality.level = 2
+    })
+    await page.waitForFunction(
+      () => window.instance.display.frame.width === 1440,
+    )
+    const result = await page.evaluate(async () => {
+      const { display } = window.instance
+      const ids = await display.getPositionCellIndices({ x: 1279, y: 719 })
+      return {
+        height: display.frame.height,
+        compact: !!display.blockFrames,
+        valid:
+          new Set(ids).size === 4 && ids.every((i) => i >= 0 && i < 100000),
+      }
+    })
+    expect(result).toEqual({ height: 810, compact: true, valid: true })
+  })
 
   test('4K picks resolve exact texel boundaries at two-thirds scale', async ({
     page,
