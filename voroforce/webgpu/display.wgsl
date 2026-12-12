@@ -117,25 +117,38 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
     // the estimated neighborhood on the first frame without history.
     if (view.focus >= 0.0) { consider(&pool, u32(view.focus), p); }
   }
+  // On a fast turn the expanded focus can cross multiple compressed
+  // rows. Seed from its current neighborhood independently of history.
+  let lensDistance = distance(p, view.center);
+  if (!chaos && view.focus >= 0.0 && lensDistance < 0.6 * view.radius) {
+    // Full history lacks the extra long-range probes and block merges.
+    // Only widen its central seed while the lens trails a fast gesture.
+    let reach = select(1, 6, view.blockSize == 1.0 && dot(view.drag, view.drag) > 0.16);
+    for (var y = -reach; y <= reach; y++) {
+      for (var x = -reach; x <= reach; x++) {
+        consider(&pool, neighbor(u32(view.focus), x, y), p);
+      }
+    }
+  }
   // A mode change can move the grid several rows between draws. Follow
   // improving winners until the lattice settles, bounding work on a jump.
   for (var step = 0; step < 6; step++) {
     let previous = pool.indices.x;
     pool = checkNeighbors(pool, p);
-    if (chaos || previous == pool.indices.x) { break; }
-  }
-  // Compressed rows near the lens can put the true winner on the far
-  // side of a local minimum. Search the outer ring around a fixed seed.
-  if (!chaos && distance(p, view.center) < 1.5 * view.radius) {
-    let seed = pool.indices.x;
+    if (chaos) { break; }
+    if (previous != pool.indices.x) { continue; }
+    // Compressed rows near the lens can put the true winner on the far
+    // side of a local minimum. Resume the walk if the outer ring wins.
+    if (lensDistance >= 1.5 * view.radius) { break; }
     for (var k = -2; k <= 2; k++) {
-      consider(&pool, neighbor(seed, k, -2), p);
-      consider(&pool, neighbor(seed, k, 2), p);
+      consider(&pool, neighbor(previous, k, -2), p);
+      consider(&pool, neighbor(previous, k, 2), p);
       if (abs(k) < 2) {
-        consider(&pool, neighbor(seed, -2, k), p);
-        consider(&pool, neighbor(seed, 2, k), p);
+        consider(&pool, neighbor(previous, -2, k), p);
+        consider(&pool, neighbor(previous, 2, k), p);
       }
     }
+    if (previous == pool.indices.x) { break; }
   }
   return pool;
 }

@@ -753,6 +753,14 @@ class GpuDisplay {
     const strength = center[8]
     const radius = u.fCenterForceBulgeRadius.value * scale
     const zoom = 0.5 * u.fCenterForceBulgeStrength.value
+    // Bound both trails even when the pointer jumps across the canvas.
+    // The short trail steers the shoulder, the longer one carries a turn.
+    const dragX = x - center[0]
+    const dragY = y - center[1]
+    const tailX = x - center[2]
+    const tailY = y - center[3]
+    const dragLength = Math.hypot(dragX, dragY, scale * 0.2)
+    const tailLength = Math.hypot(tailX, tailY, scale * 0.4)
     const previousStrip = this.strip
     if (this.pipelines.foveated) {
       // The Depth lens follows 85% of the distance from center to pointer.
@@ -782,10 +790,10 @@ class GpuDisplay {
       height,
       lattice.cols,
       count,
-      center[0],
-      center[1],
-      center[2],
-      center[3],
+      dragX / dragLength,
+      dragY / dragLength,
+      tailX / tailLength,
+      tailY / tailLength,
       x,
       y,
       radius * strength,

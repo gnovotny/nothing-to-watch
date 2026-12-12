@@ -972,7 +972,7 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     })
     const staging = device.createBuffer({
-      size: 16,
+      size: 24,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     })
     const view = new Float32Array(display.uniforms.length)
@@ -995,8 +995,14 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
     const grids = [
       [-5, -4, -3, -2, -1, 0, 1, 2, 3],
       [-2, -1, 1.2, 0.1, 2, 3, 4, 5, 6],
+      // A turn can leave the focus and its nearest site beyond both rings.
+      [-2, -1, 1.2, 2, 1.5, 0.1, 1.1, 2, 3],
     ]
     grids.forEach((xs, index) => {
+      if (index === 2) {
+        view[9] = 0.5
+        view[12] = 15
+      }
       const sites = new Float32Array(27 * 8)
       for (let i = 0; i < 27; i++)
         sites.set([0.5 + xs[i % 9], 0.5 + 5 * (Math.floor(i / 9) - 1)], 8 * i)
@@ -1026,9 +1032,9 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
     device.queue.submit([encoder.finish()])
     await staging.mapAsync(GPUMapMode.READ)
     const ids = new Uint16Array(staging.getMappedRange())
-    return [ids[0] - 1, ids[4] - 1]
+    return [ids[0] - 1, ids[4] - 1, ids[8] - 1]
   })
-  expect(winners).toEqual([14, 12])
+  expect(winners).toEqual([14, 12, 14])
 })
 
 test('Voronoi selection sends one outward pulse and a softer return after idle', async ({

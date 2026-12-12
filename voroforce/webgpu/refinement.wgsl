@@ -115,13 +115,25 @@ fn checkNeighbors(seed: Pool, p: vec2f) -> Pool {
   return pool;
 }
 
-fn falloff(v: vec2f, radius: f32) -> f32 {
-  let t = clamp(dot(v, v) / max(radius * radius, 0.001), 0.0, 1.0);
-  if (t > 0.5) { return t*t*t / (3.0*t*t - 3.0*t + 1.0); }
-  return t*t*t*(t*(6.0*t - 15.0) + 10.0);
+// Keep one optical center. The radius varies by direction, so a turn can
+// stretch the trailing side without a second lens folding the grid over.
+fn lensFalloff(delta: vec2f) -> f32 {
+  let lengthSquared = max(dot(delta, delta), 0.0001);
+  let direction = delta * inverseSqrt(lengthSquared);
+  let axes = direction * direction;
+  // A taller, softly squared footprint follows the poster proportions.
+  let shape = 1.0 + 0.095 * (axes.y - axes.x) + 0.30 * axes.x * axes.y;
+  let forward = dot(direction, view.drag);
+  let behind = max(0.0, -dot(direction, view.tail));
+  let stretch = 1.0 - 0.12 * forward + 0.17 * behind * behind;
+  let radius = 0.7 * view.radius + 0.2 * view.smoothBulge.x + 0.1 * view.slowBulge.x;
+  let r = sqrt(lengthSquared) / max(0.001, radius * shape * stretch);
+  // A flat core protects text. The quintic joins both ends with continuous
+  // slope and curvature, spreading compression across a wider shoulder.
+  let t = clamp((r - 0.20) / 0.94, 0.0, 1.0);
+  return 1.0 - t*t*t*(t*(6.0*t - 15.0) + 10.0);
 }
 
-// Blend the trailing lenses smoothly, keeping the untouched grid stationary.
 fn blendZoom(a: f32, b: f32) -> f32 {
   let k = min(min(a, b), 0.1);
   let h = max(k - abs(a - b), 0.0);
@@ -142,10 +154,8 @@ fn project(pixel: vec2f) -> Projection {
   }
   let delta = screen - view.center;
   if (view.radius > 0.0 && view.strength > 0.0) {
-    let main = (1.0 - falloff(delta, view.radius)) * view.strength;
-    let trailing = (1.0 - falloff(screen - view.smoothCenter, view.smoothBulge.x)) * view.smoothBulge.y;
-    let slow = (1.0 - falloff(screen - view.slowCenter, view.slowBulge.x)) * view.slowBulge.y;
-    let zoom = min(0.9, blendZoom(blendZoom(main, trailing), slow));
+    let strength = blendZoom(blendZoom(view.strength, view.smoothBulge.y), view.slowBulge.y);
+    let zoom = min(0.9, strength) * lensFalloff(delta);
     let wake = rippleSlope(screen) * (0.019 * view.scale * (1.0 - zoom));
     return Projection(screen, priorPixel, screen - delta * zoom + wake, zoom);
   }

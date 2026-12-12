@@ -1,7 +1,7 @@
 // All geometry is in CSS pixels, with the origin at the top left.
 struct View {
   size: vec2f, cols: f32, count: f32,
-  smoothCenter: vec2f, slowCenter: vec2f,
+  drag: vec2f, tail: vec2f,
   center: vec2f, radius: f32, strength: f32,
   focus: f32, weight: f32, power: f32, aspect: f32,
   background: vec3f, fade: f32,
