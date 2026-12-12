@@ -1020,6 +1020,60 @@ test.describe('WebGPU resolution', () => {
     await checkGrid(2)
   })
 
+  test('4K Depth reuses one history through selection and restores full search on resize', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=100000')
+    await requirePosterSupport(page)
+    await waitForPreview(page)
+    await page.waitForFunction(() => {
+      const { display, cells } = window.instance
+      return display.blocks && cells.focused
+    })
+    const selected = await page.evaluate(() => {
+      const { controls, cells } = window.instance
+      controls.attach()
+      controls.selectCell(cells.focusedIndex)
+      return cells.selectedIndex
+    })
+    await page.waitForFunction(
+      () => window.instance.display.posters.stableFrames >= 30,
+    )
+    const check = () =>
+      page.evaluate(async () => {
+        const { display, dimensions, cells } = window.instance
+        const ids = await display.getPositionCellIndices({
+          x: dimensions.width / 2,
+          y: dimensions.height / 2,
+        })
+        return {
+          histories: display.targets.length,
+          selection: cells.selectedIndex,
+          winner: ids[0],
+          valid: new Set(ids).size === 4 && ids.every((id) => !!cells[id]),
+        }
+      })
+    expect(await check()).toEqual({
+      histories: 1,
+      selection: selected,
+      winner: selected,
+      valid: true,
+    })
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.waitForFunction(
+      () =>
+        window.instance.display.frame.width === 2560 &&
+        window.instance.displayWarmedUp,
+    )
+    // A resize changes which cell lies under the viewport center.
+    expect(await check()).toMatchObject({
+      histories: 2,
+      selection: selected,
+      valid: true,
+    })
+  })
+
   test('4K picks resolve exact texel boundaries at two-thirds scale', async ({
     page,
   }) => {

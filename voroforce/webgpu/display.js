@@ -89,13 +89,12 @@ export async function prepareDisplay(config) {
   const { cells: count, media } = config
   const { automatic, search, preset, resolution } = config.display.renderer
   const foveated = resolution === 'foveated'
-  // Depth amplifies small edge differences. Foveated mode already samples
-  // the periphery sparsely. Allow explicit shared search in either case.
+  // Foveated mode already samples the periphery sparsely.
   const sharedSearch =
     search === 'shared' ||
     (search === 'auto' &&
       !foveated &&
-      (preset === 'minimal' || preset === 'chaos'))
+      (preset === 'minimal' || preset === 'chaos' || preset === 'depth'))
   const view = `const foveated = ${foveated};\n${viewShader}`
   const depth = preset === 'depth'
   const formats = historyFormats(
@@ -348,7 +347,10 @@ class GpuDisplay {
       width * height >= Math.max(1920 * 1080, 20 * this.cells.length)
     const shared =
       coarse &&
-      (search === 'shared' || enoughPixels(this.motionFrame ?? this.sceneSize))
+      (search === 'shared' ||
+        // Depth needs a wider refinement search that pays off at 4K.
+        ((!this.pipelines.post || large) &&
+          enoughPixels(this.motionFrame ?? this.sceneSize)))
     const frames = [this.sceneSize]
     if (adaptive) {
       frames.push(this.motionFrame)

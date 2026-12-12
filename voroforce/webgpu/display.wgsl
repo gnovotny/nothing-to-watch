@@ -176,6 +176,11 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
     let i = cell.y * view.cols + min(view.cols - 1.0, cell.x);
     consider(&pool, u32(min(i, view.count - 1.0)), p);
   }
+  return checkNeighbors(pool, p);
+}
+
+fn checkNeighbors(seed: Pool, p: vec2f) -> Pool {
+  var pool = seed;
   let center = pool.indices.x;
   // Walk the eight neighbors in row order. Unsigned row underflow and
   // indices past the last cell are rejected by consider's count check.
@@ -342,15 +347,20 @@ fn project(pixel: vec2f) -> Projection {
   return search(q.priorPixel, q.point).indices + 1u;
 }
 
-fn blockPair(block: vec2i) -> vec2u {
+fn blockCandidates(block: vec2i) -> vec4u {
   let limit = vec2i(view.blockCount) - 1;
-  return textureLoad(history, clamp(block, vec2i(0), limit), 0).xy - 1u;
+  return textureLoad(history, clamp(block, vec2i(0), limit), 0) - 1u;
 }
 
-fn mergePair(pool: ptr<function, Pool>, ids: vec2u, p: vec2f) {
+fn mergeBlock(pool: ptr<function, Pool>, ids: vec4u, p: vec2f) {
   // Adjacent blocks often share sites. Reject repeats before loading them.
   considerSite(pool, ids.x, p, true);
   considerSite(pool, ids.y, p, true);
+  // Depth turns small border errors into visible changes in the surface normal.
+  if (depth) {
+    considerSite(pool, ids.z, p, true);
+    considerSite(pool, ids.w, p, true);
+  }
 }
 
 @fragment fn refine(@builtin(position) pixel: vec4f) -> Fragment {
@@ -358,15 +368,15 @@ fn mergePair(pool: ptr<function, Pool>, ids: vec2u, p: vec2f) {
   let position = pixel.xy * view.inverseBlockSize;
   let block = vec2i(position);
   var pool = initialPool(textureLoad(history, block, 0) - 1u, q.point);
-  // Each pixel faces three adjacent blocks. Recheck their two nearest
-  // sites at the actual pixel position to resolve boundaries at full detail.
+  // Score candidates from the three facing blocks at the actual pixel.
   let offset = select(vec2i(-1), vec2i(1), fract(position) >= vec2f(0.5));
-  let horizontal = blockPair(block + vec2i(offset.x, 0));
-  let vertical = blockPair(block + vec2i(0, offset.y));
-  let diagonal = blockPair(block + offset);
-  mergePair(&pool, horizontal, q.point);
-  mergePair(&pool, vertical, q.point);
-  mergePair(&pool, diagonal, q.point);
+  let horizontal = blockCandidates(block + vec2i(offset.x, 0));
+  let vertical = blockCandidates(block + vec2i(0, offset.y));
+  let diagonal = blockCandidates(block + offset);
+  mergeBlock(&pool, horizontal, q.point);
+  mergeBlock(&pool, vertical, q.point);
+  mergeBlock(&pool, diagonal, q.point);
+  if (depth) { pool = checkNeighbors(pool, q.point); }
   return shade(pixel.xy, q, pool);
 }
 
