@@ -8,6 +8,7 @@ struct View {
   pixelRatio: vec2f, border: f32, roundness: f32,
   low: vec4f, mid: vec4f, high: vec4f,
   probe: f32, time: f32, ripple: f32, debug: f32,
+  detailId: f32, grayscale: f32, scale: f32, feedback: f32,
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> motion: array<Cell>;
@@ -20,6 +21,12 @@ struct View {
 @group(0) @binding(8) var mid: texture_2d_array<f32>;
 @group(0) @binding(9) var high: texture_2d_array<f32>;
 @group(0) @binding(10) var<storage, read> resident: array<u32>;
+
+@group(0) @binding(11) var<storage, read_write> wanted: array<atomic<u32>>;
+@group(0) @binding(12) var detail: texture_2d<f32>;
+
+override depth: bool = false;
+override chaos: bool = false;
 
 fn neighbor(i: u32, x: i32, y: i32) -> u32 {
   let cols = i32(view.cols);
@@ -65,7 +72,13 @@ fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
   if (i >= u32(view.count) || any((*pool).indices == vec4u(i))) { return; }
   let site = sites[i];
   let delta = (p - site.center) * vec2f(view.aspect, 1);
-  let d = dot(delta, delta) - site.weight * view.power;
+  var metric = dot(delta, delta);
+  if (chaos) {
+    // The nonlinear distance is defined in normalized scene coordinates.
+    let a = pow(abs(delta) / view.scale, vec2f(1.75));
+    metric = pow(a.x + a.y, 1.3) * view.scale * view.scale;
+  }
+  let d = metric - site.weight * view.power;
   let old = (*pool).d;
   if (d >= old.w) { return; }
   let before = vec4f(d) < old;
@@ -134,12 +147,47 @@ fn atlas(tex: texture_2d_array<f32>, grid: vec4f, id: u32, uv: vec2f, layer: u32
   let coord = (vec2f(tile) + clamp(uv, pad, 1.0 - pad)) / grid.xy;
   return textureSampleLevel(tex, filtering, coord, i32(layer), 0).rgb;
 }
-fn poster(id: u32, uv: vec2f, width: f32) -> vec3f {
+fn available(grid: vec4f, layer: u32, report: bool) -> bool {
+  let bit = u32(grid.w) + layer;
+  if (resident[bit] != 0u) { return true; }
+  if (report) { atomicOr(&wanted[bit >> 5u], 1u << (bit & 31u)); }
+  return false;
+}
+
+fn poster(id: u32, uv: vec2f, width: f32, pixel: vec2u) -> vec3f {
+  if (view.detailId == f32(id) && width > 80.0) {
+    return textureSampleLevel(detail, filtering, uv, 0).rgb;
+  }
+  // Sample demand once per 4x4 block. Keep drawing the best resident level
+  // until the queue has received the higher resolution texture.
+  let report = view.feedback > 0.0 && all((pixel & vec2u(3)) == vec2u(0));
   let h = id / u32(view.high.x * view.high.y) % u32(view.high.z);
   let m = id / u32(view.mid.x * view.mid.y) % u32(view.mid.z);
-  if (width > 16.0 && resident[u32(view.high.w) + h] != 0u) { return atlas(high, view.high, id, uv, h); }
-  if (width > 5.0 && resident[u32(view.mid.w) + m] != 0u) { return atlas(mid, view.mid, id, uv, m); }
-  return atlas(low, view.low, id, uv, id / u32(view.low.x * view.low.y) % u32(view.low.z));
+  let l = id / u32(view.low.x * view.low.y) % u32(view.low.z);
+  if (width > 16.0 && available(view.high, h, report)) { return atlas(high, view.high, id, uv, h); }
+  if (width > 5.0 && available(view.mid, m, report)) { return atlas(mid, view.mid, id, uv, m); }
+  if (available(view.low, l, report)) { return atlas(low, view.low, id, uv, l); }
+  return view.background;
+}
+
+// Shade the web in the same pass as the posters. Derivatives provide the
+// surface normal without additional neighbor searches or texture reads.
+fn chaosColor(media: vec3f, edge: f32, width: f32) -> vec3f {
+  let radius = max(1.0, sqrt(width * view.scale) * 0.044);
+  let t = max(edge, 0.0) / radius;
+  let relief = sin(min(t, 1.0) * 3.14159);
+  let normal = normalize(vec3f(dpdx(relief), dpdy(relief), 0.75));
+  let cool = max(dot(normal, normalize(vec3f(-1,-1,2))), 0.0);
+  let warm = max(dot(normal, normalize(vec3f(1,1,2))), 0.0);
+  let light = vec3f(0.5,0.7,1) * cool + vec3f(1,0.7,0.5) * warm;
+  let shine = pow(cool, 12.0) + pow(warm, 12.0);
+  let frame = (0.025 + 0.07 * relief) * light + 0.12 * shine;
+  let color = mix(frame, media, smoothstep(0.8, 1.2, t));
+  let gamma = sqrt(max(color, vec3f(0)));
+  let grey = dot(gamma, vec3f(0.2125,0.7154,0.0721));
+  let tone = mix(vec3f(0.125,0.125,0.133), vec3f(0.769,0.729,0.69), grey);
+  let result = mix(gamma, tone, view.grayscale);
+  return result * result;
 }
 
 struct Fragment { @location(0) color: vec4f, @location(1) indices: vec4u }
@@ -166,12 +214,18 @@ fn falloff(v: vec2f) -> f32 {
     let j = pool.indices[k];
     if (j >= u32(view.count)) { break; }
     let diff = (sites[j].center - site.center) * vec2f(view.aspect*view.aspect, 1.0);
-    let d = (pool.d[k] - pool.d.x) / max(2.0 * length(diff), 0.001);
+    var slope = max(2.0 * length(diff), 0.001);
+    // Chaos distance grows as radius^2.275. Correct the edge width for
+    // its steeper gradient as the cells grow.
+    if (chaos) { slope *= pow(0.25 * slope / view.scale, 0.275); }
+    let d = (pool.d[k] - pool.d.x) / slope;
     let h = max(rounding - abs(edge - d), 0.0);
     edge = min(edge, d) - 0.25 * h*h / rounding;
   }
   let uv = 1.0 - abs(fract((p - site.bounds.xy) / site.bounds.zw * 0.5 + 0.25) * 2.0 - 1.0);
-  var color = poster(site.id, uv, site.bounds.z * view.pixelRatio.x / (1.0 - zoom));
+  var color = poster(site.id, uv, site.bounds.z * view.pixelRatio.x / (1.0 - zoom), vec2u(pixel.xy));
+  if (depth) { return Fragment(vec4f(color, edge / view.scale), pool.indices + 1u); }
+  if (chaos) { return Fragment(vec4f(chaosColor(color, edge, site.bounds.z), 1), pool.indices + 1u); }
   let grey = dot(color, vec3f(0.299, 0.587, 0.114));
   color = mix(color, vec3f(grey), 0.75 * view.fade * (1.0 - site.weight));
   let border = view.border;

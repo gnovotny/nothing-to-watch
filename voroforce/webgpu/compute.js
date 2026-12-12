@@ -1,7 +1,8 @@
 // Keep device ownership with the caller so compute and rendering can share it.
-export async function requestDevice(requiredFeatures = []) {
+export async function requestDevice(selectFeatures = () => []) {
   const adapter = await navigator.gpu?.requestAdapter()
   if (!adapter) throw new Error('No WebGPU adapter available')
+  const requiredFeatures = selectFeatures(adapter.features)
   return adapter.requestDevice({ requiredFeatures })
 }
 

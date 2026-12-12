@@ -22,15 +22,12 @@ export const initVoroforce = async ({
   const config = getVoroforceConfig(state)
   const request = ++generation
   let backend:
-    | Awaited<ReturnType<typeof import('√/webgpu/minimal').prepareMinimal>>
+    | Awaited<ReturnType<typeof import('√/webgpu/display').prepareDisplay>>
     | undefined
   if (config.display.renderer?.webgpu) {
     try {
-      const { prepareMinimal } = await import('√/webgpu/minimal')
-      backend = await prepareMinimal(
-        config.cells,
-        config.display.renderer.fastSearch,
-      )
+      const { prepareDisplay } = await import('√/webgpu/display')
+      backend = await prepareDisplay(config)
     } catch (error) {
       console.warn('Using WebGL renderer', error)
     }

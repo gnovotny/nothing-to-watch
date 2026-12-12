@@ -111,35 +111,56 @@ test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async
   expect(metrics.mediaDifferences).toBe(0)
 })
 
-for (const [count, search, format] of [
-  [10000, 'fast', 'rgba16uint'],
-  [100000, 'full', 'rgba32uint'],
+async function initPreview(page) {
+  await page.evaluate(async () => {
+    const { store } = await import('/app/store/index.ts')
+    const { initVoroforce } = await import('/app/vf/init-voroforce.ts')
+    store.getState().setMode(0)
+    await initVoroforce({ force: true })
+    window.instance = store.getState().voroforce
+  })
+}
+
+for (const [preset, count, search, format] of [
+  ['minimal', 10000, 'fast', 'rgba16uint'],
+  ['minimal', 100000, 'full', 'rgba32uint'],
+  ['depth', 50000, 'full', 'rgba16uint'],
+  ['chaos', 50000, 'full', 'rgba16uint'],
+  ['mobile', 5000, 'full', 'rgba16uint'],
 ]) {
-  test(`Minimal renders, picks and recovers from device loss with ${count} cells (${search})`, async ({
+  test(`${preset} renders, picks and recovers from device loss with ${count} cells (${search})`, async ({
     page,
   }) => {
+    if (preset === 'mobile')
+      await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(
-      `/?renderer=webgpu&preset=minimal&cells=${count}&search=${search}`,
+      `/?renderer=webgpu&preset=${preset}&cells=${count}&search=${search}`,
     )
     const supported = await page.evaluate(async () => {
       const adapter = await navigator.gpu?.requestAdapter()
-      return adapter?.features.has('texture-compression-bc')
+      return (
+        adapter?.features.has('texture-compression-bc') ||
+        adapter?.features.has('texture-compression-etc2')
+      )
     })
-    test.skip(!supported, 'Requires WebGPU with BC textures')
+    test.skip(!supported, 'Requires WebGPU with BC or ETC2 textures')
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.evaluate(async () => {
-      const { store } = await import('/app/store/index.ts')
-      const { initVoroforce } = await import('/app/vf/init-voroforce.ts')
-      store.getState().setMode(0)
-      await initVoroforce({ force: true })
-      window.instance = store.getState().voroforce
-    })
+    await initPreview(page)
     await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(1)
     await page.waitForFunction(
       () =>
         window.instance.cells.focused && window.instance.loader.loadedIndex > 0,
     )
+    if (preset === 'depth') {
+      await page.waitForFunction(() => {
+        const { display, loader, cells } = window.instance
+        const { single, detailId, versions } = display.posters
+        const streamed =
+          versions.every((v) => v.layers === 1) || loader.loadedIndex > 3
+        return streamed && (!single || detailId === cells.focused.id)
+      })
+    }
     const check = async () =>
       page.evaluate(async () => {
         const { display, dimensions, cells } = window.instance
@@ -147,6 +168,7 @@ for (const [count, search, format] of [
         const ids = await display.getPositionCellIndices(position)
         return {
           format: display.targets[0].format,
+          displaced: !!display.visible,
           valid:
             ids.length === 4 &&
             new Set(ids).size === 4 &&
@@ -161,6 +183,7 @@ for (const [count, search, format] of [
       })
     expect(await check()).toEqual({
       format,
+      displaced: preset === 'depth',
       valid: true,
       direct: true,
       failed: false,
@@ -173,6 +196,7 @@ for (const [count, search, format] of [
     )
     expect(await check()).toEqual({
       format,
+      displaced: preset === 'depth',
       valid: true,
       direct: true,
       failed: false,
@@ -187,3 +211,19 @@ for (const [count, search, format] of [
     expect(errors).toEqual([])
   })
 }
+
+test('WebGL handles a missing WebGPU adapter before acquiring the canvas', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'gpu', {
+      value: { requestAdapter: async () => null },
+    }),
+  )
+  await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
+  await initPreview(page)
+  await page.waitForFunction(
+    () => window.instance.display.gl && window.instance.displayWarmedUp,
+  )
+  await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(0)
+})

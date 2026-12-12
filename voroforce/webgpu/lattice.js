@@ -9,8 +9,8 @@ import shader from './lattice.wgsl?raw'
 const STRIDE = 5
 
 export class GpuLattice {
-  static async create(requiredFeatures = []) {
-    const device = await requestDevice(requiredFeatures)
+  static async create(selectFeatures) {
+    const device = await requestDevice(selectFeatures)
     try {
       const pipeline = await createComputePipeline(
         device,

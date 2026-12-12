@@ -1,7 +1,8 @@
 import cell from './cell.wgsl?raw'
 import { createComputePipeline } from './compute'
+import depthShader from './depth.wgsl?raw'
+import shader from './display.wgsl?raw'
 import { GpuLattice } from './lattice'
-import shader from './minimal.wgsl?raw'
 import pick from './pick.wgsl?raw'
 import { Picker } from './picking'
 import { Posters } from './posters'
@@ -42,15 +43,26 @@ class DirectLattice extends GpuLattice {
   }
 }
 
-export async function prepareMinimal(count, fastSearch = false) {
+export async function prepareDisplay(config) {
+  const { cells: count, media } = config
+  const { fastSearch, preset } = config.display.renderer
+  const depth = preset === 'depth'
   // History stores one-based cell indices, reserving zero for empty pixels.
   const historyFormat = Math.abs(count) <= 0xffff ? 'rgba16uint' : 'rgba32uint'
-  const gpu = await DirectLattice.create(['texture-compression-bc'])
+  const gpu = await DirectLattice.create((features) => {
+    const bc = 'texture-compression-bc'
+    const etc = 'texture-compression-etc2'
+    const formats = media.compressionFormat === 'ktx' ? [etc, bc] : [bc, etc]
+    const format = formats.find((f) => features.has(f))
+    if (!format) throw new Error('No supported poster compression format')
+    return [format]
+  })
   const { device } = gpu
   try {
     const module = device.createShaderModule({ code: cell + site + shader })
     const format = navigator.gpu.getPreferredCanvasFormat()
-    const [prepare, render, picking] = await Promise.all([
+    const targets = [{ format }, { format: historyFormat }]
+    const [prepare, render, picking, post] = await Promise.all([
       device.createComputePipelineAsync({
         layout: 'auto',
         compute: { module, entryPoint: 'prepare' },
@@ -61,21 +73,39 @@ export async function prepareMinimal(count, fastSearch = false) {
         fragment: {
           module,
           entryPoint: 'fragment',
-          constants: { fastSearch: Number(fastSearch) },
-          targets: [{ format }, { format: historyFormat }],
+          constants: {
+            fastSearch: Number(fastSearch),
+            depth: Number(depth),
+            chaos: Number(preset === 'chaos'),
+          },
+          targets: depth ? [{ format: 'rgba16float' }, targets[1]] : targets,
         },
       }),
       createComputePipeline(device, 'Pick cells', cell + site + pick),
+      depth &&
+        device.createRenderPipelineAsync({
+          layout: 'auto',
+          vertex: { module, entryPoint: 'vertex' },
+          fragment: {
+            module: device.createShaderModule({ code: depthShader }),
+            entryPoint: 'fragment',
+            targets,
+          },
+        }),
     ])
+    media.compressionFormat = device.features.has('texture-compression-bc')
+      ? 'dds'
+      : 'ktx'
     return {
       gpu,
       createDisplay: (store) =>
-        new MinimalDisplay(store, gpu, {
+        new GpuDisplay(store, gpu, {
           prepare,
           render,
           picking,
           format,
           historyFormat,
+          post,
         }),
     }
   } catch (error) {
@@ -84,7 +114,7 @@ export async function prepareMinimal(count, fastSearch = false) {
   }
 }
 
-class MinimalDisplay {
+class GpuDisplay {
   constructor(store, gpu, pipelines) {
     this.gpu = gpu
     this.device = gpu.device
@@ -116,7 +146,7 @@ class MinimalDisplay {
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     this.ids = this.device.createBuffer({ size: n * 4, usage: storage })
     this.cache = this.device.createBuffer({ size: n * 32, usage: storage })
-    this.uniforms = new Float32Array(40)
+    this.uniforms = new Float32Array(44)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -168,8 +198,31 @@ class MinimalDisplay {
           t.createView({ dimension: '2d-array' }),
         ]),
         [10, { buffer: this.posters.resident }],
+        [11, { buffer: this.posters.wanted }],
+        [12, this.posters.detail.createView()],
       ]),
     )
+    if (this.pipelines.post) {
+      this.surface?.destroy()
+      this.visible?.destroy()
+      const target = (format) =>
+        this.device.createTexture({
+          size: [this.canvas.width, this.canvas.height],
+          format,
+          usage:
+            GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+        })
+      this.surface = target('rgba16float')
+      this.visible = target(this.pipelines.historyFormat)
+      this.postGroups = this.targets.map((t) =>
+        this.group(this.pipelines.post, [
+          [0, { buffer: this.view }],
+          [1, this.surface.createView()],
+          [2, t.createView()],
+          [3, this.sampler],
+        ]),
+      )
+    }
   }
 
   group(pipeline, entries) {
@@ -233,6 +286,10 @@ class MinimalDisplay {
       performance.now() / 1000,
       u.fRippleMod.value,
       this.debug ? 1 : 0,
+      this.posters.detailId,
+      display.scene.post.uniforms.fGrayscaleMod?.value ?? 0,
+      scale,
+      this.posters.feedback ? 1 : 0,
     ])
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
@@ -240,7 +297,7 @@ class MinimalDisplay {
   update() {
     const { encoder, motion } = this.gpu
     if (!encoder || this.gpu.failure) return
-    this.posters.update()
+    this.posters.update(encoder)
     this.updateView()
     const { prepare, render } = this.pipelines
     if (!this.prepareGroups.has(motion))
@@ -257,7 +314,7 @@ class MinimalDisplay {
     if (this.previousMotion) {
       this.picker.encode(
         encoder,
-        this.targets[this.index],
+        this.visible ?? this.targets[this.index],
         this.previousMotion,
         this.dimensions,
         this.cache,
@@ -271,22 +328,34 @@ class MinimalDisplay {
     compute.dispatchWorkgroups(Math.ceil(this.cells.length / 128))
     compute.end()
     const output = this.targets[1 - this.index]
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [this.context.getCurrentTexture(), output].map(
-        (texture) => ({
+    const canvas = this.context.getCurrentTexture()
+    const draw = (pipeline, group, color, indices) => {
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [color, indices].map((texture) => ({
           view: texture.createView(),
           loadOp: 'clear',
           storeOp: 'store',
-        }),
-      ),
-    })
-    pass.setPipeline(render)
-    pass.setBindGroup(0, this.renderGroups[this.index])
-    pass.draw(3)
-    pass.end()
+        })),
+      })
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(0, group)
+      pass.draw(3)
+      pass.end()
+    }
+    draw(render, this.renderGroups[this.index], this.surface ?? canvas, output)
+    // History stays in scene coordinates. Only picks follow the displaced image.
+    if (this.visible)
+      draw(
+        this.pipelines.post,
+        this.postGroups[1 - this.index],
+        canvas,
+        this.visible,
+      )
+    this.posters.encode(encoder)
     this.device.queue.submit([encoder.finish()])
     this.gpu.encoder = null
     this.picker.submit()
+    this.posters.submit()
     this.index = 1 - this.index
   }
 
