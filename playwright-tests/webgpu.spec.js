@@ -32,9 +32,7 @@ test('WebGPU motion follows elapsed time and discards excess catch-up', async ({
   expect(stalled).toEqual([2, 1, 1, 1, 1])
 })
 
-test('WebGPU interpolates between steps and draws once during catch-up', async ({
-  page,
-}) => {
+async function enableStorageReadback(page) {
   await page.addInitScript(() => {
     if (!window.GPUDevice) return
     const create = GPUDevice.prototype.createBuffer
@@ -44,6 +42,64 @@ test('WebGPU interpolates between steps and draws once during catch-up', async (
       return create.call(this, desc)
     }
   })
+}
+
+for (const geometry of ['voronoi', 'mesh']) {
+  test(`WebGPU ${geometry} preserves poster IDs and fades the previous focus until resize`, async ({
+    page,
+  }) => {
+    await enableStorageReadback(page)
+    await page.goto(
+      `/?noLoaderUI=1&renderer=webgpu&preset=minimal&geometry=${geometry}&cells=10000`,
+    )
+    await requirePosterSupport(page)
+    await waitForPreview(page)
+    await page.waitForFunction(() => window.instance.cells.focused)
+    const result = await page.evaluate(async () => {
+      const { ticker, display, cells } = window.instance
+      ticker.kill()
+      // Let the last queued tick finish before setting synthetic weights.
+      await new Promise(requestAnimationFrame)
+      const { device, cache } = display
+      // Read the final site in the partial workgroup.
+      const index = cells.length - 1
+      const staging = device.createBuffer({
+        size: 32,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      })
+      const draw = async (focus) => {
+        cells.focusedIndex = focus
+        cells.focused.weight = 0.5
+        display.clock.steps = 1
+        display.finishStep(false)
+        display.update()
+        const encoder = device.createCommandEncoder()
+        encoder.copyBufferToBuffer(cache, 32 * index, staging, 0, 32)
+        device.queue.submit([encoder.finish()])
+        await staging.mapAsync(GPUMapMode.READ)
+        const data = staging.getMappedRange()
+        const weight = new Float32Array(data)[2]
+        const id = new Uint32Array(data)[3]
+        staging.unmap()
+        return { weight, id }
+      }
+      const frames = [await draw(index), await draw(0), await draw(0)]
+      display.resize()
+      frames.push(await draw(0))
+      staging.destroy()
+      return { frames, id: cells[index].id }
+    })
+    for (const [i, expected] of [0.5, 0.45, 0.405, 0].entries()) {
+      expect(result.frames[i].weight).toBeCloseTo(expected, 6)
+      expect(result.frames[i].id).toBe(result.id)
+    }
+  })
+}
+
+test('WebGPU interpolates between steps and draws once during catch-up', async ({
+  page,
+}) => {
+  await enableStorageReadback(page)
   await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=10000')
   await requirePosterSupport(page)
   await waitForPreview(page)

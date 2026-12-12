@@ -17,9 +17,7 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   let i = invocation.x;
   if (i >= u32(view.count)) { return; }
   let p = positionAt(i);
-  var weight = cache[i].weight * view.weightDecay;
-  if (weight < 0.001) { weight = 0.0; }
-  if (f32(i) == view.focus) { weight = view.weight; }
+  let weight = updateWeight(i, true);
   var nearFocus = f32(i) == view.focus;
   var lo = vec2f(1e10);
   var hi = vec2f(-1e10);
@@ -49,7 +47,7 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
     let radius = borderRadius(width);
     border = select(radius, -radius, nearFocus);
   }
-  cache[i] = Site(p, weight, ids[i], sum / max(n, 1.0), border, posterWidth);
+  cache[i] = Site(p, weight, siteState[i].id, sum / max(n, 1.0), border, posterWidth);
 }
 
 struct Pool { d: vec4f, indices: vec4u }

@@ -15,9 +15,8 @@ fn prepareMesh(@builtin(global_invocation_id) invocation: vec3u) {
   let p = positionAt(i);
   // Store the upper left corner once. All four incident tiles reference it.
   let corner = 0.25 * (p + positionAt(left) + positionAt(i-up) + positionAt(left-up));
-  var weight = cache[i].weight * view.weightDecay;
-  if (f32(i) == view.focus) { weight = view.weight; }
-  cache[i] = Site(projectMesh(p), weight, ids[i], projectMesh(corner), 0, 0);
+  let weight = updateWeight(i, false);
+  cache[i] = Site(projectMesh(p), weight, siteState[i].id, projectMesh(corner), 0, 0);
 }
 
 struct MeshVertex {

@@ -1,5 +1,6 @@
 @group(0) @binding(1) var<storage, read> motion: array<Cell>;
-@group(0) @binding(2) var<storage, read> ids: array<u32>;
+struct SiteState { id: u32, weight: f32 }
+@group(0) @binding(2) var<storage, read_write> siteState: array<SiteState>;
 @group(0) @binding(3) var<storage, read_write> cache: array<Site>;
 @group(0) @binding(4) var<storage, read> sites: array<Site>;
 @group(0) @binding(6) var filtering: sampler;
@@ -26,6 +27,17 @@ const midStart = 8.5;
 const midEnd = 10.0;
 const highStart = 22.0;
 const highEnd = 32.0;
+
+// Keep persistent state compact. Most sites have zero weight, so only
+// the focus and its fading trail normally need a write.
+fn updateWeight(i: u32, truncate: bool) -> f32 {
+  let previous = siteState[i].weight;
+  var weight = previous * view.weightDecay;
+  if (truncate && weight < 0.001) { weight = 0.0; }
+  if (f32(i) == view.focus) { weight = view.weight; }
+  if (weight != previous) { siteState[i].weight = weight; }
+  return weight;
+}
 
 // Each lattice step stores its displacement as velocity. Reconstruct the
 // point between the last two positions without another motion buffer.

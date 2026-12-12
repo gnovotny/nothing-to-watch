@@ -305,8 +305,11 @@ class GpuDisplay {
     }
     const n = this.cells.length
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-    this.ids = this.device.createBuffer({ size: n * 4, usage: storage })
-    this.cache = this.device.createBuffer({ size: n * 32, usage: storage })
+    this.siteState = this.device.createBuffer({ size: n * 8, usage: storage })
+    this.cache = this.device.createBuffer({
+      size: n * 32,
+      usage: GPUBufferUsage.STORAGE,
+    })
     this.previousCenter = new Float64Array(9)
     this.renderCenter = new Float64Array(9)
     this.uniforms = new Float32Array(72)
@@ -388,16 +391,11 @@ class GpuDisplay {
     this.transitionFrames = 0
     this.reduced?.destroy()
     this.reduced = this.presentGroup = null
-    this.device.queue.writeBuffer(
-      this.ids,
-      0,
-      Uint32Array.from(this.cells, (c) => c.id),
-    )
-    this.device.queue.writeBuffer(
-      this.cache,
-      0,
-      new Uint32Array(this.cells.length * 8),
-    )
+    // SiteState pairs a poster ID with an initially zero focus weight.
+    // The prepare pass overwrites every field of the larger drawing cache.
+    const state = new Uint32Array(this.cells.length * 2)
+    for (let i = 0; i < this.cells.length; i++) state[2 * i] = this.cells[i].id
+    this.device.queue.writeBuffer(this.siteState, 0, state)
     this.posters.refresh()
     this.blocks?.destroy()
     this.blocks = this.coarseGroup = this.refineGroup = null
@@ -724,7 +722,7 @@ class GpuDisplay {
         this.group(prepare, [
           [0, { buffer: this.view }],
           [1, { buffer: motion }],
-          [2, { buffer: this.ids }],
+          [2, { buffer: this.siteState }],
           [3, { buffer: this.cache }],
         ]),
       )
