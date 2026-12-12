@@ -20,7 +20,7 @@ describe('Settings Utils', () => {
       const settings = getPersistentSettings()
 
       expect(settings).toEqual({
-        version: 1,
+        version: 2,
         theme: THEME.dark,
         playedIntro: false,
         userConfig: {},
@@ -29,7 +29,7 @@ describe('Settings Utils', () => {
 
     it('should return saved settings when they exist', () => {
       const testSettings: PersistentSettings = {
-        version: 1,
+        version: 2,
         theme: THEME.light,
         playedIntro: true,
         preset: VOROFORCE_PRESET.minimal,
@@ -42,6 +42,28 @@ describe('Settings Utils', () => {
       expect(settings).toEqual(testSettings)
     })
 
+    it('migrates the experimental Mesh preset without losing other settings', () => {
+      const saved = {
+        version: 1,
+        preset: 'mesh',
+        theme: THEME.dark,
+        playedIntro: true,
+        cellLimit: 50000,
+        userConfig: { devTools: true },
+      }
+      localStorage.setItem('settings', JSON.stringify(saved))
+      const expected = {
+        ...saved,
+        version: 2,
+        preset: 'minimal',
+        geometry: 'mesh',
+      }
+      expect(getPersistentSettings()).toEqual(expected)
+      expect(JSON.parse(localStorage.getItem('settings') || '{}')).toEqual(
+        expected,
+      )
+    })
+
     it('should migrate from legacy individual keys', () => {
       // Set up legacy keys
       localStorage.setItem('theme', 'light')
@@ -52,7 +74,7 @@ describe('Settings Utils', () => {
       const settings = getPersistentSettings()
 
       expect(settings).toEqual({
-        version: 1,
+        version: 2,
         theme: THEME.light,
         playedIntro: true,
         preset: VOROFORCE_PRESET.chaos,
@@ -73,7 +95,7 @@ describe('Settings Utils', () => {
   describe('setPersistentSettings', () => {
     it('should save settings to localStorage', () => {
       const settings: PersistentSettings = {
-        version: 1,
+        version: 2,
         theme: THEME.dark,
         playedIntro: true,
         userConfig: { devTools: true },
@@ -89,7 +111,7 @@ describe('Settings Utils', () => {
   describe('updatePersistentSetting', () => {
     it('should update a single setting and return updated object', () => {
       const initial: PersistentSettings = {
-        version: 1,
+        version: 2,
         theme: THEME.dark,
         playedIntro: false,
         userConfig: {},
@@ -111,7 +133,7 @@ describe('Settings Utils', () => {
   describe('resetPersistentSettings', () => {
     it('should reset to default settings', () => {
       const custom: PersistentSettings = {
-        version: 1,
+        version: 2,
         theme: THEME.light,
         playedIntro: true,
         preset: VOROFORCE_PRESET.chaos,
@@ -123,7 +145,7 @@ describe('Settings Utils', () => {
       const reset = resetPersistentSettings()
 
       expect(reset).toEqual({
-        version: 1,
+        version: 2,
         theme: THEME.dark,
         playedIntro: false,
         userConfig: {},

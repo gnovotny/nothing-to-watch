@@ -6,8 +6,10 @@ import type { THEME } from '../../consts'
 import type { StoreState } from '../../store'
 import {
   DEFAULT_VOROFORCE_PRESET,
+  type Geometry,
   type VOROFORCE_MODE,
   VOROFORCE_PRESET,
+  supportsMesh,
 } from '../consts'
 import type { VoroforceCell, VoroforceInstance } from '../types'
 import type { Film } from './films'
@@ -58,26 +60,50 @@ const handleCustomLinkParam = (
   } catch (e) {}
 }
 
-export function resolvePreset(
+export function resolveDisplaySettings(
   params: URLSearchParams,
-  saved?: VOROFORCE_PRESET,
+  saved: Pick<StoreState, 'preset' | 'geometry'>,
 ) {
-  const requested = params.get('preset') as VOROFORCE_PRESET
-  return Object.values(VOROFORCE_PRESET).includes(requested)
-    ? requested
-    : (saved ?? DEFAULT_VOROFORCE_PRESET)
+  const requested = params.get('preset')
+  const geometry = params.get('geometry')
+  const legacy = requested === 'mesh'
+  const preset = legacy
+    ? params.get('depth') === '1'
+      ? VOROFORCE_PRESET.depth
+      : VOROFORCE_PRESET.minimal
+    : (Object.values(VOROFORCE_PRESET).find((value) => value === requested) ??
+      saved.preset)
+  const preference: Geometry =
+    geometry === 'mesh' || geometry === 'voronoi'
+      ? geometry
+      : legacy
+        ? 'mesh'
+        : saved.geometry
+  return { preset, geometry: preference }
 }
 
 export const getVoroforceConfig = (state: StoreState) => {
-  const { userConfig, preset: initialPreset, cellLimit, mode } = state
+  const {
+    userConfig,
+    preset = DEFAULT_VOROFORCE_PRESET,
+    cellLimit,
+    mode,
+    geometry,
+  } = state
   const urlParams = new URLSearchParams(window.location.search)
-  const preset = resolvePreset(urlParams, initialPreset)
+  // Original Mesh previews used Minimal's simulation even with Depth enabled.
+  const basePreset =
+    urlParams.get('preset') === 'mesh' && geometry === 'mesh'
+      ? VOROFORCE_PRESET.minimal
+      : preset
   const cellsOverrideParam = urlParams.get('cells')
   const customLinkBase64Param = urlParams.get('customLinkBase64')
 
   let config = mergeConfigs(
     baseConfig,
-    (presets as unknown as Record<VOROFORCE_PRESET, typeof baseConfig>)[preset],
+    (presets as unknown as Record<VOROFORCE_PRESET, typeof baseConfig>)[
+      basePreset
+    ],
   )
   if (config.modes?.[mode]) {
     config = mergeConfigs(config, config.modes?.[mode])
@@ -109,7 +135,6 @@ export const getVoroforceConfig = (state: StoreState) => {
     navigator.gpu &&
     [
       VOROFORCE_PRESET.minimal,
-      VOROFORCE_PRESET.mesh,
       VOROFORCE_PRESET.depth,
       VOROFORCE_PRESET.chaos,
       VOROFORCE_PRESET.mobile,
@@ -122,7 +147,7 @@ export const getVoroforceConfig = (state: StoreState) => {
         webgpu: true,
         automatic: renderer === 'auto',
         preset,
-        meshDepth: urlParams.get('depth') === '1',
+        geometry: supportsMesh(preset) ? geometry : 'voronoi',
         resolution: urlParams.get('resolution'),
         search: urlParams.get('search') ?? 'auto',
       },

@@ -102,7 +102,7 @@ function historyFormats(count) {
 export async function prepareDisplay(config) {
   const { cells: count, media } = config
   const { automatic, search, preset, resolution } = config.display.renderer
-  const mesh = preset === 'mesh'
+  const mesh = config.display.renderer.geometry === 'mesh'
   const foveated = !mesh && resolution === 'foveated'
   // Foveated mode already samples the periphery sparsely.
   const sharedSearch =
@@ -112,8 +112,7 @@ export async function prepareDisplay(config) {
         !foveated &&
         (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
   const view = `const foveated = ${foveated};\n${viewShader}`
-  const depth =
-    preset === 'depth' || (mesh && config.display.renderer.meshDepth === true)
+  const depth = preset === 'depth'
   const formats = mesh
     ? ['r32uint']
     : historyFormats(Array.isArray(count) ? count.length : Math.abs(count))

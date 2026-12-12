@@ -9,7 +9,6 @@ export const DEFAULT_VOROFORCE_MODE: VOROFORCE_MODE = VOROFORCE_MODE.preview
 export enum VOROFORCE_PRESET {
   mobile = 'mobile',
   minimal = 'minimal',
-  mesh = 'mesh',
   contours = 'contours',
   depth = 'depth',
   chaos = 'chaos',
@@ -17,6 +16,14 @@ export enum VOROFORCE_PRESET {
 
 export const DEFAULT_VOROFORCE_PRESET: VOROFORCE_PRESET =
   VOROFORCE_PRESET.minimal
+
+export type Geometry = 'voronoi' | 'mesh'
+
+export function supportsMesh(preset?: VOROFORCE_PRESET) {
+  return (
+    preset === VOROFORCE_PRESET.minimal || preset === VOROFORCE_PRESET.depth
+  )
+}
 
 export enum DEVICE_CLASS {
   mobile = 0,
@@ -53,12 +60,6 @@ export const PRESET_ITEMS: PresetItems = [
     name: 'Depth',
     // videoSrc: '/tmp.webm',
     recommendedDeviceClass: DEVICE_CLASS.high,
-  },
-  {
-    id: VOROFORCE_PRESET.mesh,
-    name: 'Mesh',
-    recommendedDeviceClass: DEVICE_CLASS.mid,
-    wip: true,
   },
   [
     {

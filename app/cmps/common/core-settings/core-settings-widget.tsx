@@ -1,3 +1,4 @@
+import { Shapes } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
 import { THEME } from '../../../consts'
@@ -13,10 +14,12 @@ import {
   DEVICE_CLASS,
   PRESET_ITEMS,
   type PresetItem,
+  supportsMesh,
 } from '../../../vf/consts'
 import { Button, type ButtonProps } from '../../ui/button'
 import { AnimateDimensionsChange } from '../animate-dimensions-change'
 import { FadeTransition } from '../fade-transition'
+import { Selector } from '../selector'
 import { CellLimitSelector } from './cell-limit-selector'
 import { PresetSelector } from './preset-selector'
 
@@ -38,6 +41,9 @@ export function CoreSettingsWidget({
     estimatedDeviceClass,
     setStorePreset,
     storePreset,
+    storeGeometry,
+    setStoreGeometry,
+    renderer,
     setStoreCellLimit,
     storeCellLimit,
     theme,
@@ -45,8 +51,17 @@ export function CoreSettingsWidget({
   } = useShallowState((state) => ({
     setStorePreset: state.setPreset,
     storePreset: state.preset,
+    storeGeometry: state.geometry,
+    setStoreGeometry: state.setGeometry,
+    renderer: state.voroforce
+      ? (state.voroforce.canvas.dataset.renderer ?? 'webgl')
+      : undefined,
     setStoreCellLimit: state.setCellLimit,
-    storeCellLimit: state.cellLimit,
+    storeCellLimit:
+      state.cellLimit ??
+      CELL_LIMIT_ITEMS.find(
+        (item) => item.value === state.voroforce?.cells.length,
+      )?.value,
     storeDeviceClass: state.deviceClass,
     estimatedDeviceClass: state.estimatedDeviceClass,
     theme: state.theme,
@@ -98,7 +113,18 @@ export function CoreSettingsWidget({
           : undefined),
   )
 
-  const [isDirty, setIsDirty] = useState(false)
+  const [geometry, setGeometry] = useState(storeGeometry)
+  const meshAvailable =
+    supportsMesh(preset) &&
+    'gpu' in navigator &&
+    !!navigator.gpu &&
+    renderer !== 'webgl' &&
+    new URLSearchParams(window.location.search).get('renderer') !== 'webgl'
+  const [initial] = useState({ preset, geometry, cellLimit })
+  const isDirty =
+    preset !== initial.preset ||
+    geometry !== initial.geometry ||
+    cellLimit !== initial.cellLimit
   const [isSubmitted, setIsSubmitted] = useState(false)
 
   return (
@@ -110,19 +136,32 @@ export function CoreSettingsWidget({
       <PresetSelector
         className='max-md:hidden'
         value={preset}
-        onValueChange={(value: VOROFORCE_PRESET) => {
-          setPreset(value)
-          setIsDirty(value !== storePreset || cellLimit !== storeCellLimit)
-        }}
+        onValueChange={setPreset}
         deviceClass={deviceClass}
       />
+      <div className='flex items-center gap-4 max-md:hidden'>
+        <div className='flex items-center gap-2 font-semibold text-xl leading-none'>
+          <Shapes className='h-5 w-5' />
+          Geometry
+        </div>
+        <Selector
+          key={String(meshAvailable)}
+          className='grow'
+          itemClassName='items-center justify-center rounded-lg py-1 text-sm'
+          defaultValue={meshAvailable ? geometry : 'voronoi'}
+          items={[
+            { value: 'voronoi', label: 'Voronoi' },
+            { value: 'mesh', label: 'Mesh', disabled: !meshAvailable },
+          ]}
+          onValueChange={(value) =>
+            setGeometry(value === 'mesh' ? 'mesh' : 'voronoi')
+          }
+        />
+      </div>
       <CellLimitSelector
         className='max-md:hidden'
         value={cellLimit}
-        onValueChange={(value: CELL_LIMIT) => {
-          setCellLimit(value)
-          setIsDirty(preset !== storePreset || value !== storeCellLimit)
-        }}
+        onValueChange={setCellLimit}
         deviceClass={deviceClass}
       />
       <FadeTransition
@@ -145,6 +184,16 @@ export function CoreSettingsWidget({
             ) {
               setTheme(THEME.dark)
             }
+            // Applied settings take precedence on the next reload.
+            const url = new URL(window.location.href)
+            if (url.searchParams.get('preset') === 'mesh')
+              url.searchParams.delete('depth')
+            url.searchParams.delete('preset')
+            url.searchParams.delete('geometry')
+            if (cellLimit !== initial.cellLimit)
+              url.searchParams.delete('cells')
+            window.history.replaceState(window.history.state, '', url)
+            setStoreGeometry(geometry)
             setStorePreset(newPreset)
             setStoreCellLimit(isDefined(cellLimit) ? cellLimit : CELL_LIMIT.sm)
             onSubmit?.()

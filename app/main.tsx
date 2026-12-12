@@ -7,8 +7,8 @@ import { store } from './store'
 import { animateDocTitleSuffix } from './utils/anim'
 import { initTelemetry } from './utils/telemetry/init-telemetry'
 import { initVoroforce } from './vf'
-import { DEFAULT_VOROFORCE_MODE } from './vf/consts'
-import { resolvePreset } from './vf/utils/config'
+import { DEFAULT_VOROFORCE_MODE, DEFAULT_VOROFORCE_PRESET } from './vf/consts'
+import { resolveDisplaySettings } from './vf/utils/config'
 import { Voroforce } from './voroforce'
 import './styles.css'
 
@@ -18,11 +18,13 @@ window.addEventListener('DOMContentLoaded', () => {
   const urlParams = new URLSearchParams(window.location.search)
   const disableUIOverrideParam = urlParams.get('disableUI')
   const noLoaderUI = urlParams.get('noLoaderUI') === '1'
+  const display = resolveDisplaySettings(urlParams, store.getState())
+  store.setState(display)
   if (noLoaderUI) {
     // Bypass first-run setup for this launch without saving any preferences.
     store.setState({
       mode: DEFAULT_VOROFORCE_MODE,
-      preset: resolvePreset(urlParams, store.getState().preset),
+      preset: display.preset ?? DEFAULT_VOROFORCE_PRESET,
     })
   }
   if (!config.disableUI && !disableUIOverrideParam) {

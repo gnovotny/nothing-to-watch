@@ -14,7 +14,11 @@ import type {
   VOROFORCE_PRESET,
   VoroforceInstance,
 } from '../vf'
-import { DEFAULT_VOROFORCE_MODE, VOROFORCE_MODE } from '../vf/consts'
+import {
+  DEFAULT_VOROFORCE_MODE,
+  type Geometry,
+  VOROFORCE_MODE,
+} from '../vf/consts'
 
 export interface VoroforceSlice {
   ua: UAParser
@@ -35,6 +39,8 @@ export interface VoroforceSlice {
   setPlayedIntro: (playedIntro: boolean) => void
   preset?: VOROFORCE_PRESET
   setPreset: (preset: VOROFORCE_PRESET) => void
+  geometry: Geometry
+  setGeometry: (geometry: Geometry) => void
   cellLimit?: CELL_LIMIT
   setCellLimit: (cellLimit: CELL_LIMIT) => void
   deviceClass?: DEVICE_CLASS
@@ -101,6 +107,11 @@ export const createEngineSlice: StateCreator<
     setPreset: (preset: VOROFORCE_PRESET) => {
       updatePersistentSetting('preset', preset)
       set({ preset })
+    },
+    geometry: persistentSettings.geometry ?? 'voronoi',
+    setGeometry: (geometry) => {
+      updatePersistentSetting('geometry', geometry)
+      set({ geometry })
     },
     cellLimit: persistentSettings.cellLimit,
     setCellLimit: (cellLimit: CELL_LIMIT) => {

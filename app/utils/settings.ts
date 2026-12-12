@@ -1,9 +1,14 @@
 import type { THEME } from '../consts'
-import type { UserConfig, VOROFORCE_PRESET } from '../vf'
-import type { CELL_LIMIT, DEVICE_CLASS } from '../vf/consts'
+import type { UserConfig } from '../vf'
+import {
+  type CELL_LIMIT,
+  type DEVICE_CLASS,
+  type Geometry,
+  VOROFORCE_PRESET,
+} from '../vf/consts'
 
 // Version for migration tracking
-const SETTINGS_VERSION = 1
+const SETTINGS_VERSION = 2
 
 // Persistent user preferences that should survive across sessions
 export type PersistentSettings = {
@@ -11,6 +16,7 @@ export type PersistentSettings = {
   theme: THEME
   playedIntro: boolean
   preset?: VOROFORCE_PRESET
+  geometry?: Geometry
   cellLimit?: CELL_LIMIT
   deviceClass?: DEVICE_CLASS
   userConfig: UserConfig
@@ -43,6 +49,13 @@ const migrations: Record<
     cellLimit: oldSettings?.cellLimit as CELL_LIMIT,
     deviceClass: oldSettings?.deviceClass as DEVICE_CLASS,
     userConfig: oldSettings?.userConfig ?? {},
+  }),
+  2: (settings) => ({
+    ...migrations[1](settings),
+    version: 2,
+    ...(settings.preset === 'mesh'
+      ? { preset: VOROFORCE_PRESET.minimal, geometry: 'mesh' as const }
+      : {}),
   }),
 }
 
@@ -89,8 +102,7 @@ export const getPersistentSettings = (): PersistentSettings => {
         userConfig: legacy.userConfig ? JSON.parse(legacy.userConfig) : {},
       }
 
-      const migrated = migrations[1](parsedLegacy)
-      setPersistentSettings(migrated)
+      const migrated = migrateSettings(migrations[1](parsedLegacy))
 
       // Clean up legacy keys
       cleanupLegacyKeys()

@@ -277,7 +277,7 @@ async function waitForPreview(page) {
   })
 }
 
-for (const [preset, count, search, format, meshDepth = false] of [
+for (const [preset, count, search, format, mesh = false] of [
   ['minimal', 10000, 'fast', 'rgba16uint'],
   ['minimal', 50000, 'shared', 'rgba16uint'],
   ['depth', 100000, 'shared', 'rgba16uint+r8uint'],
@@ -285,17 +285,17 @@ for (const [preset, count, search, format, meshDepth = false] of [
   ['depth', 50000, 'full', 'rgba16uint'],
   ['depth', 100000, 'full', 'rgba16uint+r8uint'],
   ['chaos', 50000, 'full', 'rgba16uint'],
-  ['mesh', 50000, 'auto', 'r32uint', true],
-  ['mesh', 100000, 'auto', 'r32uint'],
+  ['depth', 50000, 'auto', 'r32uint', true],
+  ['minimal', 100000, 'auto', 'r32uint', true],
   ['mobile', 5000, 'full', 'rgba16uint'],
 ]) {
-  test(`${preset}${meshDepth ? ' with depth' : ''} renders, picks and recovers from device loss with ${count} cells (${search})`, async ({
+  test(`${preset}${mesh ? ' with mesh' : ''} renders, picks and recovers from device loss with ${count} cells (${search})`, async ({
     page,
   }) => {
     if (preset === 'mobile')
       await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(
-      `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=${count}&search=${search}${meshDepth ? '&depth=1' : ''}`,
+      `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=${count}&search=${search}${mesh ? '&geometry=mesh' : ''}`,
     )
     await requirePosterSupport(page)
     const errors = []
@@ -357,9 +357,9 @@ for (const [preset, count, search, format, meshDepth = false] of [
       })
     }
     expect(await check()).toEqual({
-      historyCount: search === 'shared' || preset === 'mesh' ? 1 : 2,
+      historyCount: search === 'shared' || mesh ? 1 : 2,
       format,
-      displaced: preset === 'depth' || meshDepth,
+      displaced: preset === 'depth',
       valid: true,
       direct: true,
       failed: false,
@@ -371,9 +371,9 @@ for (const [preset, count, search, format, meshDepth = false] of [
         Math.round(855 * window.instance.dimensions.pixelRatio),
     )
     expect(await check()).toEqual({
-      historyCount: search === 'shared' || preset === 'mesh' ? 1 : 2,
+      historyCount: search === 'shared' || mesh ? 1 : 2,
       format,
-      displaced: preset === 'depth' || meshDepth,
+      displaced: preset === 'depth',
       valid: true,
       direct: true,
       failed: false,
@@ -535,6 +535,71 @@ test('a delayed pick selects the original poster, including cell zero', async ({
     return [controls.cells.selectedIndex, controls.rawPosition.index]
   })
   expect(result).toEqual([0, 1])
+})
+
+test('geometry survives preset changes and applying settings clears link overrides', async ({
+  page,
+}) => {
+  await page.goto('/?noLoaderUI=1&preset=depth&geometry=voronoi')
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.evaluate(async () => {
+    const { store } = await import('/app/store/index.ts')
+    store.getState().setSettingsOpen(true)
+  })
+  await page.locator('label[for="mesh"]').click()
+  await page.locator('label[for="chaos"]').click()
+  await expect(page.locator('#mesh')).toBeDisabled()
+  await expect(page.locator('#voronoi')).toBeChecked()
+  await page.locator('label[for="minimal"]').click()
+  await expect(page.locator('#mesh')).toBeChecked()
+  await page.locator('label[for="depth"]').click()
+  await page.getByRole('button', { name: 'Apply' }).click()
+  await page.waitForURL('**/?noLoaderUI=1')
+  await page.waitForFunction(() => !window.instance)
+  await waitForPreview(page)
+  expect(
+    await page.evaluate(() => {
+      const { display } = window.instance
+      const { preset, geometry } = JSON.parse(localStorage.settings)
+      return [preset, geometry, display.pipelines.mesh, !!display.edges]
+    }),
+  ).toEqual(['depth', 'mesh', true, true])
+})
+
+test('legacy Mesh preferences migrate and unsupported presets use Voronoi', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!localStorage.settings)
+      localStorage.settings = JSON.stringify({
+        version: 1,
+        preset: 'mesh',
+        cellLimit: 10000,
+        playedIntro: true,
+        theme: 'dark',
+        userConfig: {},
+      })
+  })
+  await page.goto('/?noLoaderUI=1&preset=chaos')
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  expect(
+    await page.evaluate(() => {
+      const { preset, geometry, cellLimit } = JSON.parse(localStorage.settings)
+      return [
+        preset,
+        geometry,
+        cellLimit,
+        window.instance.display.pipelines.mesh,
+      ]
+    }),
+  ).toEqual(['minimal', 'mesh', 10000, false])
+  await page.goto('/?noLoaderUI=1')
+  await waitForPreview(page)
+  expect(
+    await page.evaluate(() => window.instance.display.pipelines.mesh),
+  ).toBe(true)
 })
 
 test('Mesh selection follows the rasterized poster through motion and resize', async ({
