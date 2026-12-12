@@ -175,6 +175,9 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
     let cell = max(round((p - start) / max(vec2f(dx,dy), vec2f(0.01))), vec2f(0));
     let i = cell.y * view.cols + min(view.cols - 1.0, cell.x);
     consider(&pool, u32(min(i, view.count - 1.0)), p);
+    // After resize the expanded grid can put the selected cell outside
+    // the estimated neighborhood on the first frame without history.
+    if (view.focus >= 0.0) { consider(&pool, u32(view.focus), p); }
   }
   return checkNeighbors(pool, p);
 }

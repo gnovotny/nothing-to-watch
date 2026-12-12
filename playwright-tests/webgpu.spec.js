@@ -542,7 +542,9 @@ test('Depth launches without the loader and retains detail in Select mode', asyn
   await requirePosterSupport(page)
   await waitForPreview(page)
   await expect(page.locator('#root h1')).toHaveCount(0)
-  await page.waitForFunction(() => window.instance.cells.focused)
+  await page.waitForFunction(
+    () => window.instance.display.posters.stableFrames >= 24,
+  )
   const modes = await page.evaluate(async () => {
     const { store } = await import('/app/store/index.ts')
     const { controls, cells } = window.instance
@@ -1042,36 +1044,32 @@ test.describe('WebGPU resolution', () => {
     )
     const check = () =>
       page.evaluate(async () => {
-        const { display, dimensions, cells } = window.instance
+        const { display, cells } = window.instance
         const ids = await display.getPositionCellIndices({
-          x: dimensions.width / 2,
-          y: dimensions.height / 2,
+          x: cells.selected.ix,
+          y: cells.selected.iy,
         })
         return {
           histories: display.targets.length,
           selection: cells.selectedIndex,
+          focus: cells.focusedIndex,
           winner: ids[0],
           valid: new Set(ids).size === 4 && ids.every((id) => !!cells[id]),
         }
       })
-    expect(await check()).toEqual({
-      histories: 1,
+    const expected = {
       selection: selected,
+      focus: selected,
       winner: selected,
       valid: true,
-    })
+    }
+    expect(await check()).toEqual({ histories: 1, ...expected })
     await page.setViewportSize({ width: 1280, height: 720 })
-    await page.waitForFunction(
-      () =>
-        window.instance.display.frame.width === 2560 &&
-        window.instance.displayWarmedUp,
-    )
-    // A resize changes which cell lies under the viewport center.
-    expect(await check()).toMatchObject({
-      histories: 2,
-      selection: selected,
-      valid: true,
+    await page.waitForFunction(() => {
+      const { display } = window.instance
+      return display.canvas.width === 2560 && display.posters.stableFrames >= 30
     })
+    expect(await check()).toEqual({ histories: 2, ...expected })
   })
 
   test('4K picks resolve exact texel boundaries at two-thirds scale', async ({

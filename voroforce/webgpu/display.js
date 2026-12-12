@@ -51,6 +51,17 @@ class DirectLattice extends GpuLattice {
     this.rows = lattice.rows
   }
 
+  // The old motion buffers use the previous viewport coordinates. Seed the
+  // next step from the new origins before picking can move focus elsewhere.
+  rebase(cells) {
+    super.reset()
+    for (const cell of cells) {
+      cell.localX = cell.x = cell.ix
+      cell.localY = cell.y = cell.iy
+      cell.vx = cell.vy = 0
+    }
+  }
+
   originStep(cells, { strength, xFactor = 1, yFactor = 1 }, alpha, decay) {
     const frame = new Float32Array(28)
     frame.set([this.cols, -1])
