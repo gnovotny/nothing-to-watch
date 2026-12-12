@@ -285,6 +285,7 @@ for (const [preset, count, search, format] of [
   ['depth', 50000, 'full', 'rgba16uint'],
   ['depth', 100000, 'full', 'rgba16uint+r8uint'],
   ['chaos', 50000, 'full', 'rgba16uint'],
+  ['mesh', 100000, 'auto', 'r32uint'],
   ['mobile', 5000, 'full', 'rgba16uint'],
 ]) {
   test(`${preset} renders, picks and recovers from device loss with ${count} cells (${search})`, async ({
@@ -355,7 +356,7 @@ for (const [preset, count, search, format] of [
       })
     }
     expect(await check()).toEqual({
-      historyCount: search === 'shared' ? 1 : 2,
+      historyCount: search === 'shared' || preset === 'mesh' ? 1 : 2,
       format,
       displaced: preset === 'depth',
       valid: true,
@@ -369,7 +370,7 @@ for (const [preset, count, search, format] of [
         Math.round(855 * window.instance.dimensions.pixelRatio),
     )
     expect(await check()).toEqual({
-      historyCount: search === 'shared' ? 1 : 2,
+      historyCount: search === 'shared' || preset === 'mesh' ? 1 : 2,
       format,
       displaced: preset === 'depth',
       valid: true,
@@ -533,6 +534,105 @@ test('a delayed pick selects the original poster, including cell zero', async ({
     return [controls.cells.selectedIndex, controls.rawPosition.index]
   })
   expect(result).toEqual([0, 1])
+})
+
+test('Mesh selection follows the rasterized poster through motion and resize', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!window.GPUDevice) return
+    const create = GPUDevice.prototype.createTexture
+    GPUDevice.prototype.createTexture = function (desc) {
+      if (desc.format === 'r32uint') desc.usage |= GPUTextureUsage.COPY_SRC
+      return create.call(this, desc)
+    }
+  })
+  await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=mesh&cells=50000')
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(
+    () => window.instance.display.posters.stableFrames >= 30,
+  )
+  const check = () =>
+    page.evaluate(async () => {
+      const { display, dimensions } = window.instance
+      const { device, targets, frame } = display
+      const image = targets[0][0]
+      const stride = Math.ceil(frame.width / 64) * 64
+      const buffer = device.createBuffer({
+        size: stride * frame.height * 4,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      })
+      const encoder = device.createCommandEncoder()
+      encoder.copyTextureToBuffer(
+        { texture: image },
+        { buffer, bytesPerRow: stride * 4 },
+        [frame.width, frame.height],
+      )
+      device.queue.submit([encoder.finish()])
+      const points = [
+        [0.2, 0.7],
+        [0.5, 0.5],
+        [0.8, 0.3],
+      ]
+      const hits = await Promise.all(
+        points.map(([x, y]) =>
+          display.getPositionCellIndices({
+            x: x * dimensions.width,
+            y: y * dimensions.height,
+          }),
+        ),
+      )
+      await buffer.mapAsync(GPUMapMode.READ)
+      const data = new Uint32Array(buffer.getMappedRange())
+      let covered = true
+      for (let y = 0; y < frame.height; y++) {
+        const start = y * stride
+        if (data.subarray(start, start + frame.width).includes(0)) {
+          covered = false
+          break
+        }
+      }
+      const matches = points.every(([x, y], i) => {
+        const pixel =
+          Math.floor(y * frame.height) * stride + Math.floor(x * frame.width)
+        return (
+          data[pixel] > 0 &&
+          hits[i]?.[0] === data[pixel] - 1 &&
+          new Set(hits[i]).size === 4
+        )
+      })
+      buffer.unmap()
+      buffer.destroy()
+      return covered && matches
+    })
+  expect(await check()).toBe(true)
+  await page.evaluate(() => {
+    const { controls, cells } = window.instance
+    controls.requestSelection({ index: cells.focusedIndex })
+  })
+  await page.waitForFunction(
+    () =>
+      window.instance.cells.selected &&
+      window.instance.cells.selected === window.instance.cells.focused,
+  )
+  await page.setViewportSize({ width: 960, height: 540 })
+  await page.waitForFunction(
+    () =>
+      window.instance.display.frame.width === 960 &&
+      window.instance.display.posters.stableFrames >= 24,
+  )
+  expect(await check()).toBe(true)
+  await page.evaluate(() => {
+    const { controls } = window.instance
+    controls.deselect()
+    controls.attach()
+    controls.rawPosition = { x: 800, y: 100 }
+  })
+  await page.waitForFunction(
+    () => window.instance.controls.pointer.speedScale > 0.1,
+  )
+  expect(await check()).toBe(true)
 })
 
 test('Depth launches without the loader and retains detail in Select mode', async ({

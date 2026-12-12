@@ -19,7 +19,9 @@ const processPresetItem = (
     isDefined(deviceClass) &&
     presetItem.recommendedDeviceClass > deviceClass
   return {
-    disabled: presetItem.disabled,
+    disabled:
+      presetItem.disabled ||
+      (presetItem.id === VOROFORCE_PRESET.mesh && !('gpu' in navigator)),
     label: (
       <>
         {presetItem.videoSrc && (

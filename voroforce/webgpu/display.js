@@ -4,6 +4,8 @@ import depthShader from './depth.wgsl?raw'
 import shader from './display.wgsl?raw'
 import historyShader from './history.wgsl?raw'
 import { GpuLattice } from './lattice'
+import meshPick from './mesh-pick.wgsl?raw'
+import meshShader from './mesh.wgsl?raw'
 import { MotionClock } from './motion-clock'
 import { MotionQuality } from './motion-quality'
 import packedHistoryShader from './packed-history.wgsl?raw'
@@ -11,6 +13,7 @@ import pick from './pick.wgsl?raw'
 import { Picker } from './picking'
 import { Posters } from './posters'
 import presentShader from './present.wgsl?raw'
+import sceneShader from './scene.wgsl?raw'
 import site from './site.wgsl?raw'
 import traceShader from './trace.wgsl?raw'
 import viewShader from './view.wgsl?raw'
@@ -99,18 +102,20 @@ function historyFormats(count) {
 export async function prepareDisplay(config) {
   const { cells: count, media } = config
   const { automatic, search, preset, resolution } = config.display.renderer
-  const foveated = resolution === 'foveated'
+  const mesh = preset === 'mesh'
+  const foveated = !mesh && resolution === 'foveated'
   // Foveated mode already samples the periphery sparsely.
   const sharedSearch =
-    search === 'shared' ||
-    (search === 'auto' &&
-      !foveated &&
-      (preset === 'minimal' || preset === 'chaos' || preset === 'depth'))
+    !mesh &&
+    (search === 'shared' ||
+      (search === 'auto' &&
+        !foveated &&
+        (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
   const view = `const foveated = ${foveated};\n${viewShader}`
   const depth = preset === 'depth'
-  const formats = historyFormats(
-    Array.isArray(count) ? count.length : Math.abs(count),
-  )
+  const formats = mesh
+    ? ['r32uint']
+    : historyFormats(Array.isArray(count) ? count.length : Math.abs(count))
   const history = formats.length === 2 ? packedHistoryShader : historyShader
   const gpu = await DirectLattice.create(
     (features, adapter) => {
@@ -132,7 +137,12 @@ export async function prepareDisplay(config) {
   const { device } = gpu
   try {
     const module = device.createShaderModule({
-      code: cell + site + view + history + shader,
+      code:
+        cell +
+        site +
+        view +
+        sceneShader +
+        (mesh ? meshShader : history + shader),
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const coordinates = depth
@@ -167,17 +177,28 @@ export async function prepareDisplay(config) {
           layout: 'auto',
           compute: {
             module,
-            entryPoint: 'prepare',
-            constants: { depth: Number(depth) },
+            entryPoint: mesh ? 'prepareMesh' : 'prepare',
+            constants: mesh ? {} : { depth: Number(depth) },
           },
         }),
-        scenePipeline('fragment'),
+        mesh
+          ? device.createRenderPipelineAsync({
+              layout: 'auto',
+              vertex: { module, entryPoint: 'meshVertex' },
+              primitive: { topology: 'triangle-strip' },
+              fragment: {
+                module,
+                entryPoint: 'meshFragment',
+                targets: [{ format }, { format: formats[0] }],
+              },
+            })
+          : scenePipeline('fragment'),
         sharedSearch && scenePipeline('coarse'),
         sharedSearch && scenePipeline('refine'),
         createComputePipeline(
           device,
           'Pick cells',
-          cell + site + coordinates + history + pick,
+          cell + site + coordinates + (mesh ? meshPick : history) + pick,
         ),
         depth &&
           device.createRenderPipelineAsync({
@@ -212,6 +233,8 @@ export async function prepareDisplay(config) {
       gpu,
       createDisplay: (store) =>
         new GpuDisplay(store, gpu, {
+          mesh,
+          foveated,
           prepare,
           render,
           coarse,
@@ -295,18 +318,19 @@ class GpuDisplay {
     const pixels = this.canvas.width * this.canvas.height
     const { resolution, search } = this.config.display.renderer
     // Native detail over the middle third of each axis, half density outside.
-    this.foveatedFrame =
-      resolution === 'foveated'
-        ? {
-            width: Math.ceil((this.canvas.width * 2) / 3),
-            height: Math.ceil((this.canvas.height * 2) / 3),
-          }
-        : null
+    this.foveatedFrame = this.pipelines.foveated
+      ? {
+          width: Math.ceil((this.canvas.width * 2) / 3),
+          height: Math.ceil((this.canvas.height * 2) / 3),
+        }
+      : null
     this.sceneSize = this.foveatedFrame ?? this.canvas
     const adaptive =
       !this.foveatedFrame &&
       (resolution === 'adaptive' ||
-        (resolution !== 'full' && pixels >= 2560 * 1440))
+        (!this.pipelines.mesh &&
+          resolution !== 'full' &&
+          pixels >= 2560 * 1440))
     const large = pixels >= 3840 * 2160
     const scale = large ? 2 / 3 : 0.75
     const scaled = (factor) => ({
@@ -343,14 +367,14 @@ class GpuDisplay {
     this.grid = null
     this.warmup = 0
     for (const texture of this.targets?.flat() ?? []) texture.destroy()
-    this.targets = [0, 1].map(() =>
+    this.targets = Array.from({ length: this.pipelines.mesh ? 1 : 2 }, () =>
       this.pipelines.historyFormats.map((format) => this.target(format)),
     )
     this.index = 0
     this.prepareGroups = new Map()
     const { render, coarse } = this.pipelines
     this.renderGroups = this.targets.map((target) =>
-      this.sceneGroup(render, target),
+      this.sceneGroup(render, this.pipelines.mesh ? [] : target),
     )
     // Choose search once per resize. Keep every automatic shared-search
     // viewport above 1080p and 20 pixels per poster on average.
@@ -404,7 +428,7 @@ class GpuDisplay {
     const inputs = [
       [0, { buffer: this.view }],
       [4, { buffer: this.cache }],
-      [5, texture.createView()],
+      ...(texture ? [[5, texture.createView()]] : []),
       ...(highBits ? [[9, highBits.createView()]] : []),
     ]
     if (pipeline === this.pipelines.coarse) return this.group(pipeline, inputs)
@@ -654,7 +678,7 @@ class GpuDisplay {
     compute.dispatchWorkgroups(Math.ceil(this.cells.length / 128))
     compute.end()
     const shared = !!this.coarseGroup
-    const next = shared ? this.index : 1 - this.index
+    const next = this.targets.length === 1 ? 0 : 1 - this.index
     const output = this.targets[next]
     const canvas = this.context.getCurrentTexture()
     const color = frame === this.canvas ? canvas : this.reduced
@@ -674,7 +698,9 @@ class GpuDisplay {
       pass.setBindGroup(0, group)
       if (pipeline === render || pipeline === refine)
         pass.setBindGroup(1, this.posters.highGroup(pipeline))
-      pass.draw(3)
+      if (this.pipelines.mesh && pipeline === render)
+        pass.draw(4, this.cells.length)
+      else pass.draw(3)
       pass.end()
     }
     if (shared) draw(coarse, this.coarseGroup, this.blocks)

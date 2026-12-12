@@ -109,6 +109,7 @@ export const getVoroforceConfig = (state: StoreState) => {
     navigator.gpu &&
     [
       VOROFORCE_PRESET.minimal,
+      VOROFORCE_PRESET.mesh,
       VOROFORCE_PRESET.depth,
       VOROFORCE_PRESET.chaos,
       VOROFORCE_PRESET.mobile,

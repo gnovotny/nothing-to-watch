@@ -1,0 +1,107 @@
+@group(0) @binding(1) var<storage, read> motion: array<Cell>;
+@group(0) @binding(2) var<storage, read> ids: array<u32>;
+@group(0) @binding(3) var<storage, read_write> cache: array<Site>;
+@group(0) @binding(4) var<storage, read> sites: array<Site>;
+@group(0) @binding(6) var filtering: sampler;
+@group(0) @binding(7) var low: texture_2d_array<f32>;
+@group(0) @binding(8) var mid: texture_2d_array<f32>;
+@group(1) @binding(0) var high0: texture_2d_array<f32>;
+@group(1) @binding(1) var high1: texture_2d_array<f32>;
+@group(1) @binding(2) var high2: texture_2d_array<f32>;
+@group(1) @binding(3) var high3: texture_2d_array<f32>;
+@group(1) @binding(4) var high4: texture_2d_array<f32>;
+@group(1) @binding(5) var high5: texture_2d_array<f32>;
+@group(1) @binding(6) var high6: texture_2d_array<f32>;
+@group(1) @binding(7) var high7: texture_2d_array<f32>;
+@group(0) @binding(10) var<storage, read> resident: array<u32>;
+
+@group(0) @binding(11) var<storage, read_write> wanted: array<atomic<u32>>;
+@group(0) @binding(12) var detail: texture_2d_array<f32>;
+
+override depth: bool = false;
+
+// Each lattice step stores its displacement as velocity. Reconstruct the
+// point between the last two positions without another motion buffer.
+fn positionAt(i: u32) -> vec2f {
+  let cell = motion[i];
+  return vec2f(cell.x, cell.y) - view.ahead * vec2f(cell.vx, cell.vy);
+}
+
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0, 1);
+}
+
+// Atlas IDs are small exact integers in f32. Dividing from the center of
+// each index keeps rounding away from row and layer boundaries.
+fn atlasLayer(id: u32, grid: vec4f) -> u32 {
+  let layer = (f32(id) + 0.5) / (grid.x * grid.y);
+  return u32(floor(layer) - floor(layer / grid.z) * grid.z);
+}
+
+fn atlasTile(id: u32, grid: vec4f) -> vec2f {
+  let row = floor((f32(id) + 0.5) / grid.x);
+  let layer = floor((row + 0.5) / grid.y);
+  return vec2f(f32(id) - row * grid.x, row - layer * grid.y);
+}
+
+fn atlas(tex: texture_2d_array<f32>, grid: vec4f, id: u32, uv: vec2f, layer: u32) -> vec3f {
+  let tile = atlasTile(id, grid);
+  let pad = 0.5 * grid.xy / vec2f(textureDimensions(tex));
+  let coord = (tile + clamp(uv, pad, 1.0 - pad)) / grid.xy;
+  return textureSampleLevel(tex, filtering, coord, i32(layer), 0).rgb;
+}
+fn highPoster(id: u32, uv: vec2f, slot: u32) -> vec3f {
+  let layer = slot & 0xffffu;
+  switch slot >> 16u {
+    case 0u: { return atlas(high0, view.high, id, uv, layer); }
+    case 1u: { return atlas(high1, view.high, id, uv, layer); }
+    case 2u: { return atlas(high2, view.high, id, uv, layer); }
+    case 3u: { return atlas(high3, view.high, id, uv, layer); }
+    case 4u: { return atlas(high4, view.high, id, uv, layer); }
+    case 5u: { return atlas(high5, view.high, id, uv, layer); }
+    case 6u: { return atlas(high6, view.high, id, uv, layer); }
+    default: { return atlas(high7, view.high, id, uv, layer); }
+  }
+}
+
+fn lookup(grid: vec4f, layer: u32, report: bool, trackUsage: bool) -> u32 {
+  let bit = u32(grid.w) + layer;
+  let slot = resident[bit];
+  if (report && (slot == 0u || trackUsage)) { atomicOr(&wanted[bit >> 5u], 1u << (bit & 31u)); }
+  return slot;
+}
+
+fn poster(id: u32, uv: vec2f, width: f32, report: bool, edge: f32) -> vec3f {
+  if (view.detailId == f32(id) && width > 80.0) {
+    return textureSampleLevel(detail, filtering, uv, 0, 0).rgb;
+  }
+  if (depth && width > 80.0) {
+    let matches = view.extraDetailIds == vec4f(f32(id));
+    if (any(matches)) {
+      let layer = dot(select(vec4u(0), vec4u(1,2,3,4), matches), vec4u(1));
+      return textureSampleLevel(detail, filtering, uv, i32(layer), 0).rgb;
+    }
+  }
+  let h = atlasLayer(id, view.high);
+  let m = atlasLayer(id, view.mid);
+  let l = atlasLayer(id, view.low);
+  if (width > 16.0) {
+    // Depth reveals artwork at 0.02 * scale. Keep half the rim or one
+    // feedback block as a margin for filtering and sparse sampling.
+    let margin = max(0.01 * view.scale, 4.0 * view.size.y / view.frameSize.y);
+    let visible = !depth || edge > 0.02 * view.scale - margin;
+    let slot = lookup(view.high, h, report && visible, true);
+    if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
+  }
+  if (width > 5.0 && lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }
+  if (lookup(view.low, l, report, false) != 0u) { return atlas(low, view.low, id, uv, l); }
+  return view.background;
+}
+
+fn duotone(color: vec3f, amount: f32) -> vec3f {
+  let gamma = sqrt(max(color, vec3f(0)));
+  let grey = dot(gamma, vec3f(0.2125,0.7154,0.0721));
+  let tone = mix(vec3f(0.125,0.125,0.133), vec3f(0.769,0.729,0.69), grey);
+  let result = mix(gamma, tone, amount);
+  return result * result;
+}

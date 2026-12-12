@@ -115,6 +115,8 @@ export class Picker {
         return request.resolve(null)
       const data = staging.getMappedRange()
       const indices = Array.from(new Int32Array(data, 0, 4))
+      // Uncovered pixels have no cell to select.
+      if (indices[0] < 0) return request.resolve(null)
       const values = new Float32Array(data, 16)
       const tracked = [...indices, request.pinned]
       tracked.forEach((index, k) => {

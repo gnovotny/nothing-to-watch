@@ -9,6 +9,7 @@ export const DEFAULT_VOROFORCE_MODE: VOROFORCE_MODE = VOROFORCE_MODE.preview
 export enum VOROFORCE_PRESET {
   mobile = 'mobile',
   minimal = 'minimal',
+  mesh = 'mesh',
   contours = 'contours',
   depth = 'depth',
   chaos = 'chaos',
@@ -52,6 +53,12 @@ export const PRESET_ITEMS: PresetItems = [
     name: 'Depth',
     // videoSrc: '/tmp.webm',
     recommendedDeviceClass: DEVICE_CLASS.high,
+  },
+  {
+    id: VOROFORCE_PRESET.mesh,
+    name: 'Mesh',
+    recommendedDeviceClass: DEVICE_CLASS.mid,
+    wip: true,
   },
   [
     {

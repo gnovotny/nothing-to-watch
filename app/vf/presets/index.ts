@@ -9,6 +9,8 @@ import { VOROFORCE_PRESET } from '../consts'
 const presets = {
   [VOROFORCE_PRESET.mobile]: mobile,
   [VOROFORCE_PRESET.minimal]: minimal,
+  // Mesh uses Minimal's forces, media and WebGL fallback.
+  [VOROFORCE_PRESET.mesh]: minimal,
   [VOROFORCE_PRESET.depth]: depth,
   [VOROFORCE_PRESET.contours]: contours,
   [VOROFORCE_PRESET.chaos]: chaos,
