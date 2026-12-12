@@ -5,6 +5,7 @@ import shader from './display.wgsl?raw'
 import historyShader from './history.wgsl?raw'
 import junctionShader from './junction.wgsl?raw'
 import { GpuLattice } from './lattice'
+import { LensSpring } from './lens-spring'
 import meshPick from './mesh-pick.wgsl?raw'
 import meshShader from './mesh.wgsl?raw'
 import { MotionClock } from './motion-clock'
@@ -388,9 +389,12 @@ class GpuDisplay {
     this.center = null
     this.strip = [0, 0]
     const { width, height, pixelRatio } = this.dimensions
+    this.lensScale =
+      Math.max(Math.min(width, height), Math.max(width, height) / 2) / 2
     this.wake?.destroy()
     this.wakeBindings = []
     if (this.pipelines.wake) {
+      this.lens = new LensSpring()
       this.wake = new Wake(this.device, this.pipelines.wake, width, height)
       this.wakeBindings = [
         [14, this.wake.view],
@@ -712,6 +716,7 @@ class GpuDisplay {
     const y = this.shared.centerForceY || height / 2
     const strength = this.shared.centerForceStrengthMod || 0
     this.center ??= [x, y, x, y, strength, strength, x, y, strength]
+    this.lens?.step(x - this.center[6], y - this.center[7], this.lensScale)
     this.previousCenter.set(this.center)
     this.center[0] += (x - this.center[0]) * 0.125
     this.center[1] += (y - this.center[1]) * 0.125
@@ -735,8 +740,7 @@ class GpuDisplay {
     const { width, height } = this.dimensions
     const { lattice, display } = this.config
     const u = display.scene.main.uniforms
-    const scale =
-      Math.max(Math.min(width, height), Math.max(width, height) / 2) / 2
+    const scale = this.lensScale
     const resolution = Math.sqrt(
       Math.hypot(this.nativeFrame.width, this.nativeFrame.height) / 1500,
     )
@@ -851,6 +855,8 @@ class GpuDisplay {
       1 / blockSize,
       ahead,
       0.9 ** steps,
+      this.lens ? this.lens.x - ahead * this.lens.vx : 0,
+      this.lens ? this.lens.y - ahead * this.lens.vy : 0,
     ])
     this.uniforms.set(this.posters.extraDetailIds, 68)
     this.wake?.encode(

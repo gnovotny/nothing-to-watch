@@ -125,13 +125,18 @@ fn lensFalloff(delta: vec2f) -> f32 {
   let shape = 1.0 + 0.095 * (axes.y - axes.x) + 0.30 * axes.x * axes.y;
   let forward = dot(direction, view.drag);
   let behind = max(0.0, -dot(direction, view.tail));
-  let stretch = 1.0 - 0.12 * forward + 0.17 * behind * behind;
+  // The spring stretches the direction of travel and squeezes across
+  // it. Keep the response bounded even through repeated sharp turns.
+  let axis = vec2f(axes.x - axes.y, 2.0 * direction.x * direction.y);
+  let elastic = clamp(dot(view.stretch, axis), -0.14, 0.14);
+  let stretch = 1.0 - 0.12 * forward + 0.17 * behind * behind + elastic;
   let radius = 0.7 * view.radius + 0.2 * view.smoothBulge.x + 0.1 * view.slowBulge.x;
   let r = sqrt(lengthSquared) / max(0.001, radius * shape * stretch);
-  // A flat core protects text. The quintic joins both ends with continuous
-  // slope and curvature, spreading compression across a wider shoulder.
-  let t = clamp((r - 0.20) / 0.94, 0.0, 1.0);
-  return 1.0 - t*t*t*(t*(6.0*t - 15.0) + 10.0);
+  // Blend a broad outer shoulder into the existing profile. Both have
+  // the same flat core and reach the untouched grid with zero slope.
+  let t = clamp((r - 0.20) / vec2f(0.94, 1.36), vec2f(0), vec2f(1));
+  let falloff = t*t*t*(t*(6.0*t - 15.0) + 10.0);
+  return 1.0 - mix(falloff.x, falloff.y, 0.42);
 }
 
 fn blendZoom(a: f32, b: f32) -> f32 {
