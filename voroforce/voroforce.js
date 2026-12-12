@@ -104,8 +104,15 @@ export class Voroforce extends CustomEventTarget {
       onUpdated: this.onSimulationUpdated.bind(this),
       gpu: this.backend?.gpu,
     })
-    this.display =
-      this.backend?.createDisplay(this.store) ?? new Display(this.store)
+    if (this.backend) {
+      try {
+        this.display = this.backend.createDisplay(this.store)
+      } catch (error) {
+        this.recoverWebGL(error)
+      }
+    } else {
+      this.display = new Display(this.store)
+    }
     this.controls = new Controls(this.store, this.display)
   }
 
@@ -278,12 +285,10 @@ export class Voroforce extends CustomEventTarget {
     this.pendingResize = true
   }
 
-  recoverWebGL() {
-    console.warn(
-      'Returning to WebGL after WebGPU failure',
-      this.backend.gpu.failure,
-    )
-    this.display.dispose()
+  recoverWebGL(error = this.backend.gpu.failure) {
+    console.warn('Using WebGL after WebGPU failure', error)
+    if (this.display) this.display.dispose()
+    else this.backend.gpu.dispose()
     this.backend = undefined
 
     // A canvas can only have one context type. Keep the container and its listeners.
@@ -309,7 +314,7 @@ export class Voroforce extends CustomEventTarget {
     this.simulation.forceStep.gpu = undefined
     this.simulation.resize(this.dimensions)
     this.display = new Display(this.store)
-    this.controls.display = this.display
+    if (this.controls) this.controls.display = this.display
     this.displayWarmedUp = false
   }
 

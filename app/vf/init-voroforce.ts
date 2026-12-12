@@ -27,6 +27,7 @@ export const initVoroforce = async ({
   if (config.display.renderer?.webgpu) {
     try {
       const { prepareDisplay } = await import('√/webgpu/display')
+      if (request !== generation) return
       backend = await prepareDisplay(config)
     } catch (error) {
       console.warn('Using WebGL renderer', error)

@@ -201,8 +201,8 @@ test.describe('User Interface Flows', () => {
     await expect(voroforceContainer).toBeAttached()
   })
 
-  test('app handles WebGL initialization correctly', async ({ page }) => {
-    // Wait for WebGL initialization
+  test('app initializes the selected renderer', async ({ page }) => {
+    // Wait for renderer initialization
     await page.waitForTimeout(4000)
 
     // Check for canvas element
@@ -215,18 +215,10 @@ test.describe('User Interface Flows', () => {
       expect(canvasBounds?.width).toBeGreaterThan(0)
       expect(canvasBounds?.height).toBeGreaterThan(0)
 
-      // Instead of clicking the canvas (which has pointer-events-none),
-      // verify WebGL context is working
-      const hasWebGL = await page.evaluate(() => {
-        const canvas = document.querySelector('canvas') as HTMLCanvasElement
-        if (!canvas) return false
-
-        const gl =
-          canvas.getContext('webgl') || canvas.getContext('experimental-webgl')
-        return gl !== null
-      })
-
-      expect(hasWebGL).toBeTruthy()
+      const hasContext = await canvas.evaluate((element: HTMLCanvasElement) =>
+        Boolean(element.getContext(element.dataset.renderer ?? 'webgl2')),
+      )
+      expect(hasContext).toBeTruthy()
     }
 
     // Check that the voroforce system initialized without critical errors

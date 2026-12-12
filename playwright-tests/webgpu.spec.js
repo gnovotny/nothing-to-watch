@@ -288,6 +288,104 @@ for (const [preset, count, search, format] of [
   })
 }
 
+test('automatic rendering uses hardware WebGPU and recovers after device loss', async ({
+  page,
+}) => {
+  await page.goto('/?preset=minimal&cells=10000')
+  const hardware = await page.evaluate(async () => {
+    const adapter = await navigator.gpu?.requestAdapter()
+    return (
+      adapter && !adapter.info?.isFallbackAdapter && !adapter.isFallbackAdapter
+    )
+  })
+  test.skip(!hardware, 'Requires a hardware adapter')
+  await requirePosterSupport(page)
+  await initPreview(page)
+  await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(1)
+  await page.waitForFunction(() => window.instance.cells.focused)
+  await page.evaluate(() => window.instance.display.device.destroy())
+  await page.waitForFunction(
+    () => window.instance.display.gl && window.instance.displayWarmedUp,
+  )
+  expect(await page.evaluate(() => window.instance.display.gl.getError())).toBe(
+    0,
+  )
+})
+
+for (const [reason, query, expectedRequests] of [
+  ['explicit WebGL', '&renderer=webgl', 0],
+  ['missing API', '', 0],
+  ['fallback adapter', '', 1],
+  ['missing compression', '', 1],
+  ['device unavailable', '', 1],
+]) {
+  test(`automatic renderer handles ${reason}`, async ({ page }) => {
+    await page.addInitScript((reason) => {
+      window.adapterRequests = 0
+      window.deviceRequests = 0
+      Object.defineProperty(navigator, 'gpu', {
+        value:
+          reason === 'missing API'
+            ? undefined
+            : {
+                requestAdapter: async () => {
+                  window.adapterRequests++
+                  return {
+                    info: { isFallbackAdapter: reason === 'fallback adapter' },
+                    features: new Set(
+                      reason === 'missing compression'
+                        ? []
+                        : ['texture-compression-bc'],
+                    ),
+                    requestDevice: async () => {
+                      window.deviceRequests++
+                      throw new Error('device unavailable')
+                    },
+                  }
+                },
+              },
+      })
+    }, reason)
+    await page.goto(`/?preset=depth&cells=10000${query}`)
+    await initPreview(page)
+    await page.waitForFunction(
+      () => window.instance.display.gl && window.instance.cells.focused,
+    )
+    expect(
+      await page.evaluate(() => [
+        window.adapterRequests,
+        window.deviceRequests,
+        window.instance.display.gl.getError(),
+      ]),
+    ).toEqual([expectedRequests, reason === 'device unavailable' ? 1 : 0, 0])
+  })
+}
+
+test('WebGL recovers when WebGPU cannot configure its canvas', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!window.GPUCanvasContext) return
+    GPUCanvasContext.prototype.configure = () => {
+      window.configureFailed = true
+      throw new Error('Cannot configure canvas')
+    }
+  })
+  await page.goto('/?renderer=webgpu&preset=minimal&cells=10000')
+  await requirePosterSupport(page)
+  await initPreview(page)
+  await page.waitForFunction(
+    () => window.instance.display.gl && window.instance.cells.focused,
+  )
+  expect(
+    await page.evaluate(() => [
+      window.configureFailed,
+      window.instance.display.gl.getError(),
+    ]),
+  ).toEqual([true, 0])
+  await expect(page.locator('#voroforce canvas')).toHaveCount(1)
+})
+
 test('WebGL handles a missing WebGPU adapter before acquiring the canvas', async ({
   page,
 }) => {

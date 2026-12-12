@@ -11,11 +11,11 @@ over a hundred years of cinema to fall back on.
 ![WebGL](https://img.shields.io/badge/WebGL-enabled-green.svg)
 
 ## 🎬 Overview
-An experimental WebGL gallery that visualizes tens of thousands of film posters in an interactive force-directed voronoi diagram.
+An experimental WebGPU and WebGL2 gallery that visualizes tens of thousands of film posters in an interactive force-directed voronoi diagram.
 
 ### Key Features
 
-- **Interactive WebGL Visualization**: Real-time rendering of tens of thousands of film posters
+- **Interactive Visualization**: Real-time rendering of tens of thousands of film posters
 - **Custom Voroforce Engine**: Purpose-built force simulation and rendering system with multi-threading support
 - **Responsive Design**: Adapts to desktop, tablet, and mobile devices
 - **Performance Optimized**: GPU-accelerated rendering with efficient memory management
@@ -92,7 +92,7 @@ An experimental WebGL gallery that visualizes tens of thousands of film posters 
 
 - Custom vanilla JS force simulation and rendering engine
 - **OGL** - Lightweight WebGL library for 3D rendering
-- **GLSL shaders**
+- **WGSL and GLSL shaders**
 - **Multi-threaded** simulation support
 
 ### Project Structure
@@ -108,7 +108,7 @@ An experimental WebGL gallery that visualizes tens of thousands of film posters 
 │   │   └── views/         # Main view components
 │   ├── vf/                # Voroforce integration layer
 │   └── utils/             # Utility functions
-├── voroforce/             # Standalone WebGL engine
+├── voroforce/             # WebGPU and WebGL2 engine
 │   ├── simulation/        # Force simulation logic
 │   ├── display/           # Rendering system
 │   ├── controls/          # User interaction handling
@@ -133,7 +133,7 @@ An experimental WebGL gallery that visualizes tens of thousands of film posters 
 The heart of the application is the custom Voroforce engine:
 
 - **Simulation**: Force directed graph with multiple force types
-- **Rendering**: WebGL-based poster rendering with efficient batching
+- **Rendering**: WebGPU with a WebGL2 fallback
 - **Controls**: Mouse/touch/keyboard interaction with zoom, pan, and selection
 - **Performance**: Multi-threaded simulation with GPU optimization
 
@@ -218,6 +218,12 @@ bun test:e2e:ui        # With Playwright UI
 - Radix UI theme integration
 
 ## 📱 Browser Support
+
+### Renderer selection
+
+Minimal, Depth, Chaos and Mobile automatically try WebGPU when the browser offers a hardware adapter with BC or ETC2 poster compression. If initialization fails or the device is lost, the gallery switches to WebGL2. Contours stays on WebGL2.
+
+Use [automatic selection](http://localhost:3000/?renderer=auto), [WebGL2](http://localhost:3000/?renderer=webgl) or [WebGPU](http://localhost:3000/?renderer=webgpu) for local comparisons. Explicit WebGPU also allows a fallback adapter. The separate [GPU simulation experiment](http://localhost:3000/?simulation=webgpu) keeps WebGL rendering.
 
 ### Minimum Requirements
 

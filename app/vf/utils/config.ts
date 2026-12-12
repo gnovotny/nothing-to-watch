@@ -92,12 +92,18 @@ export const getVoroforceConfig = (state: StoreState) => {
     config.devTools.enabled = !!userConfig.devTools
   }
 
-  if (urlParams.get('simulation') === 'webgpu') {
-    config.multiThreading.webgpu = true
+  // Keep the standalone GPU simulation available with the WebGL renderer.
+  const gpuSimulation = urlParams.get('simulation') === 'webgpu'
+  const renderer =
+    urlParams.get('renderer') ?? (gpuSimulation ? 'webgl' : 'auto')
+  if (gpuSimulation) {
+    config.multiThreading = { ...config.multiThreading, webgpu: true }
   }
 
   if (
-    urlParams.get('renderer') === 'webgpu' &&
+    (renderer === 'auto' || renderer === 'webgpu') &&
+    'gpu' in navigator &&
+    navigator.gpu &&
     [
       VOROFORCE_PRESET.minimal,
       VOROFORCE_PRESET.depth,
@@ -105,12 +111,16 @@ export const getVoroforceConfig = (state: StoreState) => {
       VOROFORCE_PRESET.mobile,
     ].includes(preset)
   ) {
-    config.display.renderer = {
-      ...config.display.renderer,
-      webgpu: true,
-      preset,
-      resolution: urlParams.get('resolution'),
-      search: urlParams.get('search') ?? 'auto',
+    config.display = {
+      ...config.display,
+      renderer: {
+        ...config.display.renderer,
+        webgpu: true,
+        automatic: renderer === 'auto',
+        preset,
+        resolution: urlParams.get('resolution'),
+        search: urlParams.get('search') ?? 'auto',
+      },
     }
   }
   return config

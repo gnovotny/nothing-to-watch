@@ -114,8 +114,8 @@ const items = [
           This is an experimental gallery designed to visualize tens of
           thousands of images as a Voronoi diagram. The Voronoi seeds are
           generated using a custom grid-constrained force graph layout. The
-          simulation layer runs in JavaScript with multithreading support, while
-          the visualization layer uses WebGL2.
+          gallery uses WebGPU for simulation and rendering when available, with
+          WebGL2 as a fallback.
         </p>
         <br />
         <Button variant='default' asChild>
@@ -170,20 +170,16 @@ const items = [
     content: (
       <>
         <p>
-          The force simulation runs on the CPU in a JavaScript web worker. It's
-          heavily inspired by{' '}
-          <Link href='https://github.com/d3/d3-force'>D3-force</Link> and its
-          use of velocity Verlet integration.
+          The force simulation draws inspiration from{' '}
+          <Link href='https://github.com/d3/d3-force'>D3-force</Link>. Each
+          poster moves in response to its neighbors, its original grid position
+          and the pointer.
         </p>
         <br />
         <p>
-          The simulation could potentially be implemented on the GPU with WebGL
-          - though WebGPU would be a better fit once it gains broader adoption.
-        </p>
-        <br />
-        <p>
-          Alternatively, potential performance gains could be achieved by
-          simulating only a subset of the cells and interpolating the rest.{' '}
+          With WebGPU, the GPU updates poster positions and draws the results
+          directly. With WebGL2, JavaScript normally calculates the motion and
+          can run that work in a separate worker.
         </p>
       </>
     ),
@@ -199,16 +195,10 @@ const items = [
         </p>
         <br />
         <p>
-          The{' '}
-          <Link href='https://en.wikipedia.org/wiki/Jump_flooding_algorithm'>
-            Jump Flooding algorithm
-          </Link>
-          is not employed. Instead, the Voronoi diagram is generated in a single
-          pass through a two-pronged approach: comparing distances with
-          immediate grid neighbors and with additional neighbors located within
-          a small pixel-radius search area. Although cell propagation is
-          relatively slow, this can be reasonably masked using simulation speed
-          limits and other visual tricks.
+          To find the poster at each pixel, the shaders compare nearby grid
+          cells with candidates from the previous frame. At higher resolutions,
+          WebGPU can share this search across a small block of pixels before
+          refining the result for each pixel.
         </p>
       </>
     ),

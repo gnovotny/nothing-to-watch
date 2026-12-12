@@ -2,7 +2,7 @@
 export async function requestDevice(selectFeatures = () => []) {
   const adapter = await navigator.gpu?.requestAdapter()
   if (!adapter) throw new Error('No WebGPU adapter available')
-  const requiredFeatures = selectFeatures(adapter.features)
+  const requiredFeatures = selectFeatures(adapter.features, adapter)
   return adapter.requestDevice({ requiredFeatures })
 }
 

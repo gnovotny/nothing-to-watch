@@ -85,7 +85,7 @@ function historyFormats(count) {
 
 export async function prepareDisplay(config) {
   const { cells: count, media } = config
-  const { search, preset, resolution } = config.display.renderer
+  const { automatic, search, preset, resolution } = config.display.renderer
   const foveated = resolution === 'foveated'
   // Depth amplifies small edge differences. Foveated mode already samples
   // the periphery sparsely. Allow explicit shared search in either case.
@@ -101,7 +101,12 @@ export async function prepareDisplay(config) {
   )
   const history = formats.length === 2 ? packedHistoryShader : historyShader
   const gpu = await DirectLattice.create(
-    (features) => {
+    (features, adapter) => {
+      if (
+        automatic &&
+        (adapter.info?.isFallbackAdapter || adapter.isFallbackAdapter)
+      )
+        throw new Error('WebGPU only offered a fallback adapter')
       const bc = 'texture-compression-bc'
       const etc = 'texture-compression-etc2'
       const compression =
@@ -182,6 +187,7 @@ export async function prepareDisplay(config) {
           },
         }),
       ])
+    if (gpu.failure) throw gpu.failure
     media.compressionFormat = device.features.has('texture-compression-bc')
       ? 'dds'
       : 'ktx'
@@ -219,6 +225,7 @@ class GpuDisplay {
     this.shared = store.get('sharedData')
     this.canvas = store.get('canvas')
     this.context = this.canvas.getContext('webgpu')
+    if (!this.context) throw new Error('WebGPU canvas unavailable')
     this.context.configure({
       device: this.device,
       format: pipelines.format,
@@ -226,7 +233,6 @@ class GpuDisplay {
     })
     this.canvas.dataset.renderer = 'webgpu'
     this.picker = new Picker(this.device, pipelines.picking, this.cells)
-    this.posters = new Posters(this.device, store)
     this.scene = {
       initDev: () => {
         this.debug = true
@@ -248,7 +254,13 @@ class GpuDisplay {
       minFilter: 'linear',
       magFilter: 'linear',
     })
-    this.resize()
+    this.posters = new Posters(this.device, store)
+    try {
+      this.resize()
+    } catch (error) {
+      this.posters.dispose()
+      throw error
+    }
   }
 
   resize() {
