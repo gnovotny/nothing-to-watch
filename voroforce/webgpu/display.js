@@ -2,7 +2,9 @@ import cell from './cell.wgsl?raw'
 import { createComputePipeline } from './compute'
 import depthShader from './depth.wgsl?raw'
 import shader from './display.wgsl?raw'
+import historyShader from './history.wgsl?raw'
 import { GpuLattice } from './lattice'
+import packedHistoryShader from './packed-history.wgsl?raw'
 import pick from './pick.wgsl?raw'
 import { Picker } from './picking'
 import { Posters } from './posters'
@@ -46,27 +48,37 @@ class DirectLattice extends GpuLattice {
   }
 }
 
+// Zero is reserved for empty pixels. Each channel holds a one-based cell ID.
+function historyFormats(count) {
+  if (count <= 0xff) return ['rgba8uint']
+  if (count <= 0xffff) return ['rgba16uint']
+  if (count <= 0x3ffff) return ['rgba16uint', 'r8uint']
+  return ['rgba32uint']
+}
+
 export async function prepareDisplay(config) {
   const { cells: count, media } = config
   const { fastSearch, preset } = config.display.renderer
   const depth = preset === 'depth'
-  // History stores one-based cell indices, reserving zero for empty pixels.
-  const historyFormat = Math.abs(count) <= 0xffff ? 'rgba16uint' : 'rgba32uint'
+  const formats = historyFormats(
+    Array.isArray(count) ? count.length : Math.abs(count),
+  )
+  const history = formats.length === 2 ? packedHistoryShader : historyShader
   const gpu = await DirectLattice.create((features) => {
     const bc = 'texture-compression-bc'
     const etc = 'texture-compression-etc2'
-    const formats = media.compressionFormat === 'ktx' ? [etc, bc] : [bc, etc]
-    const format = formats.find((f) => features.has(f))
+    const compression =
+      media.compressionFormat === 'ktx' ? [etc, bc] : [bc, etc]
+    const format = compression.find((f) => features.has(f))
     if (!format) throw new Error('No supported poster compression format')
     return [format]
   })
   const { device } = gpu
   try {
     const module = device.createShaderModule({
-      code: cell + site + viewShader + shader,
+      code: cell + site + viewShader + history + shader,
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
-    const targets = [{ format }, { format: historyFormat }]
     const coordinates = depth
       ? viewShader + traceShader
       : 'fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }'
@@ -86,13 +98,16 @@ export async function prepareDisplay(config) {
             depth: Number(depth),
             chaos: Number(preset === 'chaos'),
           },
-          targets: depth ? [{ format: 'rgba16float' }, targets[1]] : targets,
+          targets: [
+            { format: depth ? 'rgba16float' : format },
+            ...formats.map((format) => ({ format })),
+          ],
         },
       }),
       createComputePipeline(
         device,
         'Pick cells',
-        cell + site + coordinates + pick,
+        cell + site + coordinates + history + pick,
       ),
       depth &&
         device.createRenderPipelineAsync({
@@ -129,7 +144,7 @@ export async function prepareDisplay(config) {
           render,
           picking,
           format,
-          historyFormat,
+          historyFormats: formats,
           post,
           present,
         }),
@@ -223,15 +238,18 @@ class GpuDisplay {
       new Uint32Array(this.cells.length * 8),
     )
     this.posters.refresh()
-    for (const texture of this.targets ?? []) texture.destroy()
-    this.targets = [0, 1].map(() => this.target(this.pipelines.historyFormat))
+    for (const texture of this.targets?.flat() ?? []) texture.destroy()
+    this.targets = [0, 1].map(() =>
+      this.pipelines.historyFormats.map((format) => this.target(format)),
+    )
     this.index = 0
     this.prepareGroups = new Map()
-    this.renderGroups = this.targets.map((texture) =>
+    this.renderGroups = this.targets.map(([texture, highBits]) =>
       this.group(this.pipelines.render, [
         [0, { buffer: this.view }],
         [4, { buffer: this.cache }],
         [5, texture.createView()],
+        ...(highBits ? [[9, highBits.createView()]] : []),
         [6, this.sampler],
         ...this.posters.textures.map((t, i) => [
           7 + i,
@@ -445,7 +463,12 @@ class GpuDisplay {
       pass.draw(3)
       pass.end()
     }
-    draw(render, this.renderGroups[this.index], this.surface ?? color, output)
+    draw(
+      render,
+      this.renderGroups[this.index],
+      this.surface ?? color,
+      ...output,
+    )
     if (this.pipelines.post) draw(this.pipelines.post, this.postGroup, color)
     if (color !== canvas)
       draw(this.pipelines.present, this.presentGroup, canvas)

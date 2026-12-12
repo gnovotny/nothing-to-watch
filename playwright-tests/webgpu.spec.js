@@ -134,7 +134,7 @@ async function initPreview(page) {
 
 for (const [preset, count, search, format] of [
   ['minimal', 10000, 'fast', 'rgba16uint'],
-  ['minimal', 100000, 'full', 'rgba32uint'],
+  ['minimal', 100000, 'full', 'rgba16uint+r8uint'],
   ['depth', 50000, 'full', 'rgba16uint'],
   ['chaos', 50000, 'full', 'rgba16uint'],
   ['mobile', 5000, 'full', 'rgba16uint'],
@@ -168,13 +168,18 @@ for (const [preset, count, search, format] of [
     const check = async () =>
       page.evaluate(async () => {
         const { display, dimensions, cells } = window.instance
-        const position = { x: dimensions.width / 2, y: dimensions.height / 2 }
-        const ids = await display.getPositionCellIndices(position)
+        // The bottom of the 100k grid exercises the extra bits on all four IDs.
+        const large = cells.length === 100000
+        const ids = await display.getPositionCellIndices({
+          x: dimensions.width / 2,
+          y: dimensions.height * (large ? 0.95 : 0.5),
+        })
         return {
-          format: display.targets[0].format,
+          format: display.targets[0].map((t) => t.format).join('+'),
           displaced: !!display.depthBindings,
           valid:
             ids.length === 4 &&
+            (!large || ids.every((i) => i > 0xffff)) &&
             new Set(ids).size === 4 &&
             ids.every(
               (i) => !!cells[i] && Number.isFinite(cells[i].x + cells[i].y),

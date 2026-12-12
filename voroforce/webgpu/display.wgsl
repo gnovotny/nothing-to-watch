@@ -91,7 +91,7 @@ fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
 
 fn historyAt(pixel: vec2i) -> vec4u {
   let samplePixel = clamp(pixel, vec2i(0), vec2i(view.historySize) - 1);
-  return textureLoad(history, samplePixel, 0) - 1u;
+  return readHistory(history, samplePixel);
 }
 
 fn initialDistance(i: u32, p: vec2f) -> f32 {
@@ -253,7 +253,6 @@ fn duotone(color: vec3f, amount: f32) -> vec3f {
   return result * result;
 }
 
-struct Fragment { @location(0) color: vec4f, @location(1) indices: vec4u }
 fn falloff(v: vec2f, radius: f32) -> f32 {
   let t = clamp(dot(v, v) / max(radius * radius, 0.001), 0.0, 1.0);
   if (t > 0.5) { return t*t*t / (3.0*t*t - 3.0*t + 1.0); }
@@ -307,12 +306,12 @@ fn blendZoom(a: f32, b: f32) -> f32 {
   let fade = view.fade * (1.0 - site.weight);
   if (chaos) {
     color = mix(color, view.background, 0.5 * fade);
-    return Fragment(vec4f(chaosColor(color, edge, site.width), 1), pool.indices + 1u);
+    return scenePixel(vec4f(chaosColor(color, edge, site.width), 1), pool.indices);
   }
   color = duotone(color, 0.75 * fade);
-  if (depth) { return Fragment(vec4f(color, edge / view.scale), pool.indices + 1u); }
+  if (depth) { return scenePixel(vec4f(color, edge / view.scale), pool.indices); }
   let inset = (1.0 - view.softness) * view.border;
   color = mix(view.background, color, smoothstep(inset, max(inset + 0.01, view.border), edge));
   if (view.debug > 0.0 && length(p - site.center) < 1.5) { color = vec3f(1, 0, 0); }
-  return Fragment(vec4f(color, 1), pool.indices + 1u);
+  return scenePixel(vec4f(color, 1), pool.indices);
 }

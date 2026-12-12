@@ -44,7 +44,7 @@ export class Picker {
 
   encode(
     encoder,
-    image,
+    [image, highBits],
     states,
     dimensions,
     frame,
@@ -83,6 +83,9 @@ export class Picker {
           entries: [
             ...depthBindings,
             { binding: 3, resource: image.createView() },
+            ...(highBits
+              ? [{ binding: 9, resource: highBits.createView() }]
+              : []),
             { binding: 4, resource: { buffer: states } },
             { binding: 5, resource: { buffer: slot.pixel } },
             { binding: 6, resource: { buffer: slot.output } },

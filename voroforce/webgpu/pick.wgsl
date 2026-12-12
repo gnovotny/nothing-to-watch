@@ -12,7 +12,7 @@ struct Pick {
 @group(0) @binding(7) var<storage, read> sites: array<Site>;
 
 @compute @workgroup_size(1) fn main() {
-  let indices = textureLoad(image, pickPixel(request.xy), 0) - 1u;
+  let indices = readHistory(image, vec2i(pickPixel(request.xy)));
   result.indices = indices;
   for (var k = 0; k < 4; k++) {
     if (indices[k] < arrayLength(&states)) {
