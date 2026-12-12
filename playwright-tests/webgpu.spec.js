@@ -942,10 +942,16 @@ for (const geometry of ['voronoi', 'mesh']) {
   }
 }
 
+test('Depth liquid ripple validates the surface and picks the drawn texels', async ({
+  page,
+}) => {
+  await checkDepthSurface(page, 'voronoi', 'liquid')
+})
+
 async function checkDepthSurface(page, geometry, mode) {
   const resolution = mode === 'adaptive-foveated' ? mode : 'full'
   await page.goto(
-    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=${resolution}&geometry=${geometry}${mode === 'analytic' ? '&depthMode=analytic' : ''}`,
+    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=${resolution}&geometry=${geometry}${mode === 'analytic' ? '&depthMode=analytic' : ''}${mode === 'liquid' ? '&ripple=liquid' : ''}`,
   )
   await requirePosterSupport(page)
   await waitForPreview(page)
@@ -954,6 +960,13 @@ async function checkDepthSurface(page, geometry, mode) {
       window.instance.cells.focused &&
       window.instance.display.posters.frame > 60,
   )
+  if (mode === 'liquid') {
+    await page.mouse.move(120, 130)
+    await page.mouse.move(460, 320, { steps: 15 })
+    await page.waitForFunction(
+      () => window.instance.display.ripples.waves.length > 0,
+    )
+  }
   if (mode === 'adaptive-foveated') {
     // Hold the compact viewport while compiling the reference pipelines.
     await page.evaluate(() => {

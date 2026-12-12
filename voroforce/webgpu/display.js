@@ -16,6 +16,7 @@ import { Posters } from './posters'
 import presentShader from './present.wgsl?raw'
 import profileShader from './profile.wgsl?raw'
 import refinement from './refinement.wgsl?raw'
+import { Ripples } from './ripples'
 import sceneShader from './scene.wgsl?raw'
 import site from './site.wgsl?raw'
 import traceShader from './trace.wgsl?raw'
@@ -355,8 +356,15 @@ class GpuDisplay {
     })
     this.previousCenter = new Float64Array(9)
     this.renderCenter = new Float64Array(9)
-    this.uniforms = new Float32Array(76)
-    this.uniforms.fill(-1, 68)
+    const { liquidRipple, geometry, preset } = this.config.display.renderer
+    if (
+      liquidRipple &&
+      geometry === 'voronoi' &&
+      (preset === 'depth' || preset === 'minimal')
+    )
+      this.ripples = new Ripples()
+    this.uniforms = new Float32Array(76 + 6 * 4)
+    this.uniforms.fill(-1, 68, 72)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -756,6 +764,7 @@ class GpuDisplay {
     const previousBlockSize = this.blockFrames ? this.grid.size : 1
     this.grid = this.grids.get(frame)
     const blockSize = this.grid?.size ?? 1
+    const time = performance.now() / 1000
     this.uniforms.set([
       width,
       height,
@@ -795,7 +804,7 @@ class GpuDisplay {
             : this.frame.width)) /
           (1.208 * this.nativeFrame.width),
       ),
-      performance.now() / 1000,
+      time,
       u.fRippleMod.value,
       this.debug ? 1 : 0,
       this.posters.detailIds[0],
@@ -825,6 +834,24 @@ class GpuDisplay {
     ])
     this.uniforms.set(this.posters.extraDetailIds, 68)
     this.uniforms[72] = 1 / previousBlockSize
+    if (this.ripples) {
+      this.ripples.update(
+        x,
+        y,
+        scale,
+        time,
+        u.fRippleMod.value > 0 && strength > 0,
+      )
+      this.uniforms[73] = 1
+      this.uniforms[74] = this.ripples.waves.length
+      let slot = 76
+      for (const wave of this.ripples.waves) {
+        this.uniforms[slot++] = wave.x
+        this.uniforms[slot++] = wave.y
+        this.uniforms[slot++] = time - wave.start
+        this.uniforms[slot++] = wave.amplitude
+      }
+    }
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
 

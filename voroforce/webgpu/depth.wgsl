@@ -10,7 +10,12 @@
   let dy = vec2f(0.0, 0.0025 * scale.y);
   let slope = vec2f(height(hit.uv - dx, limit) - height(hit.uv + dx, limit),
                     height(hit.uv - dy, limit) - height(hit.uv + dy, limit));
-  let normal = normalize(vec3f(slope * relief, -0.005));
+  var tilt = vec2f(0.0);
+  if (view.liquid > 0.0) {
+    let screen = hit.uv * (0.5 * view.size.y) / scale;
+    tilt = rippleSlope(screen) * 0.0008;
+  }
+  let normal = normalize(vec3f(slope * relief + tilt, -0.005));
   let uv = hitUV(hit);
   let edge = hit.edge;
   // Fade the artwork into the frame where the inner slope turns away.

@@ -147,6 +147,10 @@ fn project(pixel: vec2f) -> Projection {
     let trailing = (1.0 - falloff(screen - view.smoothCenter, view.smoothBulge.x)) * view.smoothBulge.y;
     let slow = (1.0 - falloff(screen - view.slowCenter, view.slowBulge.x)) * view.slowBulge.y;
     zoom = min(0.9, blendZoom(blendZoom(main, trailing), slow));
+    if (view.liquid > 0.0) {
+      let wake = rippleSlope(screen) * (0.019 * view.scale * (1.0 - zoom));
+      return Projection(screen, priorPixel, screen - delta * zoom + wake, zoom);
+    }
     let r = length(delta) / view.scale;
     let envelope = max(2.0 - r, 0.0);
     let wave = sin(30.0 * r - view.time * 2.0) * envelope * envelope;
