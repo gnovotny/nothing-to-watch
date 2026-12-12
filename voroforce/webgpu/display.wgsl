@@ -318,10 +318,10 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
   let blend = select(smoothstep(inset, max(inset + 0.01, view.border), edge),
                      smoothstep(0.8, 1.2, t), chaos);
   // Covered pixels still report texture demand once per 4x4 block.
-  // Depth needs the complete color surface for filtering after displacement.
   let report = view.feedback > 0.0 && all((vec2u(pixel) & vec2u(3)) == vec2u(0));
   var color = view.background;
-  if (depth || blend > 0.0 || report) {
+  // Depth still writes relief and pick IDs where the frame hides the image.
+  if (select(blend > 0.0 || report, artworkVisible(edge), depth)) {
     let width = site.posterWidth;
     var local = (p - site.posterCenter) / vec2f(width, width * 1.5);
     if (depth) {

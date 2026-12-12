@@ -75,6 +75,13 @@ fn lookup(grid: vec4f, layer: u32, report: bool, trackUsage: bool) -> u32 {
   return slot;
 }
 
+// Artwork starts at 0.02 * scale. Keep half the rim or one feedback
+// block as a margin for filtering and sparse sampling.
+fn artworkVisible(edge: f32) -> bool {
+  let margin = max(0.01 * view.scale, 4.0 * view.size.y / view.frameSize.y);
+  return edge > 0.02 * view.scale - margin;
+}
+
 fn poster(id: u32, uv: vec2f, width: f32, report: bool, edge: f32) -> vec3f {
   if (view.detailId == f32(id) && width > 80.0) {
     return textureSampleLevel(detail, filtering, uv, 0, 0).rgb;
@@ -90,10 +97,7 @@ fn poster(id: u32, uv: vec2f, width: f32, report: bool, edge: f32) -> vec3f {
   let m = atlasLayer(id, view.mid);
   let l = atlasLayer(id, view.low);
   if (width > highThreshold) {
-    // Depth reveals artwork at 0.02 * scale. Keep half the rim or one
-    // feedback block as a margin for filtering and sparse sampling.
-    let margin = max(0.01 * view.scale, 4.0 * view.size.y / view.frameSize.y);
-    let visible = !depth || edge > 0.02 * view.scale - margin;
+    let visible = !depth || artworkVisible(edge);
     let slot = lookup(view.high, h, report && visible, true);
     if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
   }
