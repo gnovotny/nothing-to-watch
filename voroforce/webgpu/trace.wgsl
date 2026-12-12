@@ -1,6 +1,8 @@
 @group(0) @binding(1) var edges: texture_2d<f32>;
 @group(0) @binding(2) var filtering: sampler;
 
+const maxHeight = 0.65;
+
 fn profile(edge: f32) -> f32 {
   let h = max(edge, 0.0) * 51.5;
   // Reuse one exponential per ray step. The dip's weight is zero below
@@ -10,7 +12,7 @@ fn profile(edge: f32) -> f32 {
   let squared = decay * decay;
   let rim = 1.0 - squared * squared;
   let dip = smoothstep(dipStart, 1.345, h) * (1.0 - decay * exp(2.0 * dipStart));
-  return 0.65 * (rim - dip);
+  return maxHeight * (rim - dip);
 }
 
 // Advance rays in uncompressed coordinates. Only texture lookups warp.
@@ -54,23 +56,18 @@ fn trace(pixel: vec2f) -> Hit {
   let scale = halfFrame * view.size.y / view.size;
   let direction = vec3f(ray.xy * scale, ray.z);
   var p = vec3f(origin.xy * scale + halfFrame, origin.z) + direction * (1.0 - strength);
-  var steps = 40.0 * strength;
-  if (!foveated && view.frameSize.x < canvasSize().x) {
-    // During reduced-resolution motion, approximate the first few steps
-    // away from focus with a flat surface midway through the relief range.
-    // Each step leaves (1 - stride * ray.z) of the vertical gap.
-    let skip = 6.0 * (1.0 - smoothstep(0.55, 0.78, strength));
-    if (skip > 0.0) {
-      let remaining = pow(1.0 - 0.28 * strength * ray.z, skip);
-      let gap = (1.0 - 0.5 * 0.65) * relief - p.z;
-      p += direction * (gap * (1.0 - remaining) / ray.z);
-      steps -= skip;
-    }
-  }
+  // Oblique rays can skip narrow ridges and leave speckles. Start closer
+  // to the tallest possible ridge so shorter steps still reach the surface.
+  // Preserve the original trace around the focused poster.
+  let peripheral = 1.0 - smoothstep(0.75, 0.785, strength);
+  let gap = (1.0 - maxHeight) * relief - p.z;
+  p += direction * (peripheral * gap / ray.z);
+  let stride = mix(0.28, 0.16, peripheral) * strength;
+  let steps = mix(40.0 * strength, 28.0, peripheral);
   for (var i = 1.0; i < steps; i += 1.0) {
     let distance = (1.0 - height(p.xy, limit)) * relief - p.z;
     if (abs(distance) < 0.01) { break; }
-    p += direction * (distance * 0.28 * strength * min(1.0, steps - i));
+    p += direction * (distance * stride * min(1.0, steps - i));
   }
   return Hit(p.xy, limit, scale, relief, ray);
 }
