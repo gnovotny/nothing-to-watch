@@ -10,10 +10,16 @@ import { DetachGestureHandler } from './utils/detach-gesture-handler'
 
 const { pow, sqrt } = Math
 
-const getAverageSpeedTotal = (array) =>
-  array.reduce((a, b) => a + b.total, 0) / array.length
-
 const MAX_SPEED_HISTORY = 10
+
+function updateAverageSpeed(history, speed) {
+  history.push(speed)
+  if (history.length <= MAX_SPEED_HISTORY) return 0
+  history.shift()
+  let sum = 0
+  for (let i = 0; i < history.length; i++) sum += history[i]
+  return sum / history.length
+}
 
 export default class Controls extends BaseControls {
   reset() {
@@ -159,20 +165,11 @@ export default class Controls extends BaseControls {
     this.position = this.calcMainPosition(targetPosition)
     this.clampToBounds(this.position)
 
-    this.speedHistory.push({
-      ...this.speed,
-    })
-    // Keep array at max size
-    if (this.speedHistory.length > MAX_SPEED_HISTORY) {
-      this.speedHistory.shift()
-      this.avgSpeedTotal = getAverageSpeedTotal(this.speedHistory)
-    }
+    this.avgSpeedTotal = updateAverageSpeed(this.speedHistory, this.speed.total)
 
-    // Save last processed values for next calculation
-    this.lastPosition = {
-      x: this.position.x,
-      y: this.position.y,
-    }
+    this.lastPosition ??= {}
+    this.lastPosition.x = this.position.x
+    this.lastPosition.y = this.position.y
 
     this.debugMarker?.updatePosition(this.position)
   }
@@ -259,17 +256,15 @@ export default class Controls extends BaseControls {
         pow(this.rawSpeed.x, 2) + pow(this.rawSpeed.y, 2),
       )
 
-      this.rawSpeedHistory.push({
-        ...this.rawSpeed,
-      })
-      // Keep array at max size
-      if (this.rawSpeedHistory.length > MAX_SPEED_HISTORY) {
-        this.rawSpeedHistory.shift()
-        this.avgRawSpeedTotal = getAverageSpeedTotal(this.rawSpeedHistory)
-      }
+      this.avgRawSpeedTotal = updateAverageSpeed(
+        this.rawSpeedHistory,
+        this.rawSpeed.total,
+      )
     }
 
-    this.lastRawPosition = { ...this.rawPosition }
+    this.lastRawPosition ??= {}
+    this.lastRawPosition.x = this.rawPosition.x
+    this.lastRawPosition.y = this.rawPosition.y
   }
 
   handleCursor() {
