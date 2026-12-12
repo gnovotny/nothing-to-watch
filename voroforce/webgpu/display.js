@@ -845,9 +845,11 @@ class GpuDisplay {
     const output = compact ? [] : this.targets[next]
     const canvas = this.context.getCurrentTexture()
     const color = frame === this.canvas ? canvas : this.reduced
+    const upscaled = color !== canvas
+    const finishTiming = upscaled ? timer?.present : timer?.end
     const draw = (pipeline, group, ...targets) => {
       const pass = encoder.beginRenderPass({
-        timestampWrites: targets[0] === canvas ? timer?.end : undefined,
+        timestampWrites: targets[0] === canvas ? finishTiming : undefined,
         colorAttachments: targets.map((texture) => ({
           view: texture.createView(),
           loadOp: 'clear',
@@ -898,19 +900,24 @@ class GpuDisplay {
       draw(scene, group, this.colors, ...output, this.edges)
       draw(this.pipelines.post, this.postGroup, color)
     } else draw(scene, group, color, ...output)
-    if (color !== canvas)
-      draw(this.pipelines.present, this.presentGroup, canvas)
+    if (upscaled) draw(this.pipelines.present, this.presentGroup, canvas)
     this.posters.encode(encoder)
     // Piggyback on the existing six-frame feedback readback. A callback
     // from before a resize can only affect the old quality controller.
-    timer?.resolve(encoder, this.posters.staging)
+    timer?.resolve(encoder, this.posters.staging, upscaled)
     const start = quality && performance.now()
     this.device.queue.submit([encoder.finish()])
     this.gpu.encoder = null
     this.posters.submit(
       quality
-        ? (data) =>
-            quality.sample(performance.now() - start, timer?.milliseconds(data))
+        ? (data) => {
+            const timing = timer?.read(data, upscaled)
+            quality.sample(
+              performance.now() - start,
+              timing?.gpuMs,
+              timing?.upscaleMs,
+            )
+          }
         : undefined,
     )
     this.frame = frame

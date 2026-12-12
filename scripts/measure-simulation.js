@@ -6,6 +6,7 @@ export async function measureSimulation({
   cells,
   width,
   height,
+  compareResolution,
 }) {
   const name = performance
     .getEntriesByType('resource')
@@ -54,9 +55,18 @@ export async function measureSimulation({
     new Promise((resolve) => requestAnimationFrame(resolve))
   const results = {}
   const startupUploads = profiler?.attach(display)
-  for (const mode of ['breathing', 'slow', 'fast', 'selected']) {
+  const cases = compareResolution
+    ? ['auto', ...display.quality.frames.keys()]
+    : ['breathing', 'slow', 'fast', 'selected']
+  for (const scenario of cases) {
+    const mode = compareResolution ? 'fast' : scenario
+    const widths = {}
+    if (typeof scenario === 'number') {
+      display.quality.sample = () => {}
+      display.quality.level = scenario
+    }
     if (mode === 'breathing') controls.freezePointer()
-    if (mode === 'slow') {
+    if (mode === 'slow' || scenario === 'auto') {
       controls.attach()
       controls.options.freezeOnJolt = controls.options.freezeOnShake = false
     }
@@ -91,7 +101,7 @@ export async function measureSimulation({
     const timer = display.timer
     const resolveTimer = timer?.resolve
     // Our per-pass timestamps replace the adaptive timer's writes. Feed
-    // the same prepare-to-present interval back to the quality controller.
+    // preparation, optional upscale start and finish back to the controller.
     const feedback = new WeakMap()
     if (timer)
       timer.resolve = (encoder, staging) => feedback.set(encoder, staging)
@@ -139,12 +149,13 @@ export async function measureSimulation({
               0,
               8,
             )
+            const bytes = passes.at(-1) === 'present' ? 16 : 8
             encoder.copyBufferToBuffer(
               data,
-              offset + 16 * passes.length - 8,
+              offset + 16 * passes.length - bytes,
               staging,
               8,
-              8,
+              bytes,
             )
           }
           submissions.push({ passes, frame: intervals.length })
@@ -159,6 +170,10 @@ export async function measureSimulation({
       const now = await nextFrame()
       intervals.push(now - previous)
       previous = now
+      if (compareResolution) {
+        const w = display.frame.width
+        widths[w] = (widths[w] ?? 0) + 1
+      }
       speed += controls.pointer.speedScale
     }
     const report = profiler?.stop(intervals)
@@ -199,7 +214,8 @@ export async function measureSimulation({
     // Individual compute passes can be shorter than Chrome's timestamp
     // increment. Include zero-duration samples in the arithmetic mean.
     const mean = (a) => a.reduce((sum, v) => sum + v, 0) / a.length
-    results[mode] = {
+    results[scenario] = {
+      ...(compareResolution ? { widths } : {}),
       ...report?.(gpuFrames),
       frames: samples.render.length,
       ticks: samples.physics.length,

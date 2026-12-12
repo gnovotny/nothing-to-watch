@@ -1,3 +1,5 @@
+import { MotionTimer } from './motion-quality'
+
 const PAGE_COUNT = 8
 const IDLE_SAMPLES = 50
 const STARTUP_FRAMES = 30
@@ -45,8 +47,10 @@ export class Posters {
         GPUBufferUsage.COPY_SRC |
         GPUBufferUsage.COPY_DST,
     })
-    // Reserve two timestamps ahead of the poster bits for motion samples.
-    this.feedbackOffset = device.features.has('timestamp-query') ? 16 : 0
+    // Reserve timestamps ahead of the poster bits for motion samples.
+    this.feedbackOffset = device.features.has('timestamp-query')
+      ? MotionTimer.bytes
+      : 0
     this.staging = device.createBuffer({
       size: size + this.feedbackOffset,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,

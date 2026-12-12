@@ -1828,8 +1828,12 @@ test.describe('WebGPU resolution', () => {
       const widths = []
       const timed = new Set()
       await new Promise((resolve) => {
-        quality.sample = (_, gpuMs) => {
-          if (gpuMs > 0) timed.add(display.frame.width)
+        quality.sample = (_, gpuMs, upscaleMs) => {
+          const validUpscale =
+            display.frame === display.canvas
+              ? upscaleMs === 0
+              : upscaleMs > 0 && upscaleMs < gpuMs
+          if (gpuMs > 0 && validUpscale) timed.add(display.frame.width)
           if (!samples.length) return
           widths.push(display.frame.width)
           sample(samples.shift())
