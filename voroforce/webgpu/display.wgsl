@@ -6,7 +6,14 @@
 @group(0) @binding(6) var filtering: sampler;
 @group(0) @binding(7) var low: texture_2d_array<f32>;
 @group(0) @binding(8) var mid: texture_2d_array<f32>;
-@group(0) @binding(9) var high: texture_2d_array<f32>;
+@group(1) @binding(0) var high0: texture_2d_array<f32>;
+@group(1) @binding(1) var high1: texture_2d_array<f32>;
+@group(1) @binding(2) var high2: texture_2d_array<f32>;
+@group(1) @binding(3) var high3: texture_2d_array<f32>;
+@group(1) @binding(4) var high4: texture_2d_array<f32>;
+@group(1) @binding(5) var high5: texture_2d_array<f32>;
+@group(1) @binding(6) var high6: texture_2d_array<f32>;
+@group(1) @binding(7) var high7: texture_2d_array<f32>;
 @group(0) @binding(10) var<storage, read> resident: array<u32>;
 
 @group(0) @binding(11) var<storage, read_write> wanted: array<atomic<u32>>;
@@ -137,11 +144,26 @@ fn atlas(tex: texture_2d_array<f32>, grid: vec4f, id: u32, uv: vec2f, layer: u32
   let coord = (vec2f(tile) + clamp(uv, pad, 1.0 - pad)) / grid.xy;
   return textureSampleLevel(tex, filtering, coord, i32(layer), 0).rgb;
 }
-fn available(grid: vec4f, layer: u32, report: bool) -> bool {
+fn highPoster(id: u32, uv: vec2f, slot: u32) -> vec3f {
+  let pageSize = textureNumLayers(high0);
+  let layer = slot % pageSize;
+  switch slot / pageSize {
+    case 0u: { return atlas(high0, view.high, id, uv, layer); }
+    case 1u: { return atlas(high1, view.high, id, uv, layer); }
+    case 2u: { return atlas(high2, view.high, id, uv, layer); }
+    case 3u: { return atlas(high3, view.high, id, uv, layer); }
+    case 4u: { return atlas(high4, view.high, id, uv, layer); }
+    case 5u: { return atlas(high5, view.high, id, uv, layer); }
+    case 6u: { return atlas(high6, view.high, id, uv, layer); }
+    default: { return atlas(high7, view.high, id, uv, layer); }
+  }
+}
+
+fn lookup(grid: vec4f, layer: u32, report: bool) -> u32 {
   let bit = u32(grid.w) + layer;
-  if (resident[bit] != 0u) { return true; }
-  if (report) { atomicOr(&wanted[bit >> 5u], 1u << (bit & 31u)); }
-  return false;
+  let slot = resident[bit];
+  if (slot == 0u && report) { atomicOr(&wanted[bit >> 5u], 1u << (bit & 31u)); }
+  return slot;
 }
 
 fn poster(id: u32, uv: vec2f, width: f32, pixel: vec2u) -> vec3f {
@@ -154,9 +176,12 @@ fn poster(id: u32, uv: vec2f, width: f32, pixel: vec2u) -> vec3f {
   let h = id / u32(view.high.x * view.high.y) % u32(view.high.z);
   let m = id / u32(view.mid.x * view.mid.y) % u32(view.mid.z);
   let l = id / u32(view.low.x * view.low.y) % u32(view.low.z);
-  if (width > 16.0 && available(view.high, h, report)) { return atlas(high, view.high, id, uv, h); }
-  if (width > 5.0 && available(view.mid, m, report)) { return atlas(mid, view.mid, id, uv, m); }
-  if (available(view.low, l, report)) { return atlas(low, view.low, id, uv, l); }
+  if (width > 16.0) {
+    let slot = lookup(view.high, h, report);
+    if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
+  }
+  if (width > 5.0 && lookup(view.mid, m, report) != 0u) { return atlas(mid, view.mid, id, uv, m); }
+  if (lookup(view.low, l, report) != 0u) { return atlas(low, view.low, id, uv, l); }
   return view.background;
 }
 

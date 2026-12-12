@@ -1,3 +1,5 @@
+const PAGE_COUNT = 8
+
 export class Posters {
   constructor(device, store) {
     this.device = device
@@ -7,19 +9,17 @@ export class Posters {
     this.versions = this.config.media.versions.slice(0, 3)
     this.layout = []
     let offset = 0
-    this.textures = this.versions.map(
-      ({ width, height, cols, rows, layers }) => {
-        this.layout.push(cols, rows, layers, offset)
-        offset += layers
-        return device.createTexture({
-          size: [width, height, layers],
-          format: device.features.has('texture-compression-etc2')
-            ? 'etc2-rgb8unorm'
-            : 'bc1-rgba-unorm',
-          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-        })
-      },
-    )
+    for (const { cols, rows, layers } of this.versions) {
+      this.layout.push(cols, rows, layers, offset)
+      offset += layers
+    }
+    this.textures = this.versions.slice(0, 2).map((v) => this.atlas(v))
+    // Pack high-resolution layers in arrival order. Eight bindings cover
+    // the entire library without reallocating or copying previous uploads.
+    this.high = this.versions[2]
+    this.pageSize = Math.ceil(this.high.layers / PAGE_COUNT)
+    this.pages = []
+    this.slots = new Map()
     this.resident = device.createBuffer({
       size: offset * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
@@ -54,12 +54,52 @@ export class Posters {
     else this.loader.preloadFirstMediaLayerAllGridVersions()
   }
 
+  atlas({ width, height, layers }, count = layers) {
+    return this.device.createTexture({
+      size: [width, height, count],
+      format: this.device.features.has('texture-compression-etc2')
+        ? 'etc2-rgb8unorm'
+        : 'bc1-rgba-unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    })
+  }
+
+  highGroup(pipeline) {
+    // Unused bindings alias a valid view. Only published slots are sampled.
+    this.group ??= this.device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(1),
+      entries: Array.from({ length: PAGE_COUNT }, (_, binding) => ({
+        binding,
+        resource: (this.pages[binding] ?? this.textures[0]).createView({
+          dimension: '2d-array',
+        }),
+      })),
+    })
+    return this.group
+  }
+
   upload = ({ data: { versionIndex, layerIndex, bytes } }) => {
-    const texture = this.textures[versionIndex]
+    let texture = this.textures[versionIndex]
+    let slot = layerIndex
+    let slice = layerIndex
+    if (versionIndex === 2) {
+      slot = this.slots.get(layerIndex) ?? this.slots.size
+      this.slots.set(layerIndex, slot)
+      const page = Math.floor(slot / this.pageSize)
+      slice = slot % this.pageSize
+      if (!this.pages[page]) {
+        const remaining = this.high.layers - slot
+        this.pages.push(
+          this.atlas(this.high, Math.min(this.pageSize, remaining)),
+        )
+        this.group = null
+      }
+      texture = this.pages[page]
+    }
     if (!texture) return
     const { width, height } = texture
     this.device.queue.writeTexture(
-      { texture, origin: [0, 0, layerIndex] },
+      { texture, origin: [0, 0, slice] },
       bytes,
       { bytesPerRow: width * 2 },
       [width, height, 1],
@@ -68,7 +108,7 @@ export class Posters {
     this.device.queue.writeBuffer(
       this.resident,
       offset * 4,
-      new Uint32Array([1]),
+      new Uint32Array([slot + 1]),
     )
   }
 

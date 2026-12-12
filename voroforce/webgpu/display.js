@@ -440,6 +440,8 @@ class GpuDisplay {
         pass.setViewport(0, 0, frame.width, frame.height, 0, 1)
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
+      if (pipeline === render)
+        pass.setBindGroup(1, this.posters.highGroup(render))
       pass.draw(3)
       pass.end()
     }
