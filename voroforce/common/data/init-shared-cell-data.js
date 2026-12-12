@@ -1,5 +1,5 @@
 import { arrayBuffer } from '../../utils'
-import { SharedCell } from './shared-cell'
+import { CELL_ATTRIBUTE_COUNT, SharedCell } from './shared-cell'
 import { SharedCellCollection } from './shared-cell-collection'
 
 const getNumCellsFromOptions = (cellOptions) =>
@@ -146,9 +146,11 @@ const initSharedCellCoordsData = (cellOptions, config) => {
 export const initSharedCellData = (cellOptions, config) => {
   const numCells = getNumCellsFromOptions(cellOptions)
 
-  // vx, vy, fx, fy, targetFx, targetFy, ix, iy, row, col, targetMediaVersion
   const sharedCellAttributes = new Float32Array(
-    arrayBuffer(11 * numCells * 4, config.multiThreading?.enabled),
+    arrayBuffer(
+      CELL_ATTRIBUTE_COUNT * numCells * Float32Array.BYTES_PER_ELEMENT,
+      config.multiThreading?.enabled,
+    ),
   )
 
   // focused, selected, dragging
