@@ -853,6 +853,7 @@ class GpuDisplay {
       height,
       time,
       u.fRippleMod.value > 0.01,
+      this.cells.selectedIndex != null,
     )
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }

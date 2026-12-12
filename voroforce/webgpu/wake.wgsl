@@ -1,7 +1,7 @@
 // One 1/120 s step. Store height and vertical velocity in grid units.
 struct Stroke {
   center: vec2f, direction: vec2f, amplitude: f32, speed: f32,
-  echoCenter: vec2f, echoDirection: vec2f, echoAmplitude: f32,
+  echoCenter: vec2f, echoDirection: vec2f, echoAmplitude: f32, pulse: f32,
 }
 @group(0) @binding(0) var<uniform> stroke: Stroke;
 @group(0) @binding(1) var<storage, read> surface: array<vec2f>;
@@ -61,6 +61,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let lateral = across * 2.4;
   let trough = exp(-0.5 * (along * along + lateral * lateral));
   result.y -= 0.058 * stroke.amplitude * (1.0 - lateral * lateral) * trough;
+  // Start along a rounded poster outline. The signed velocity sends
+  // the same ridge outward on selection and inward on release.
+  if (stroke.pulse != 0.0) {
+    let q = abs(offset) - vec2f(10.0, 17.0);
+    let distance = length(max(q, vec2f(0))) + min(max(q.x, q.y), 0.0);
+    let radius = select(57.0, 25.0, stroke.pulse > 0.0);
+    let d = (distance - radius) / 6.0;
+    let bell = exp(-0.5 * d * d);
+    result += bell * vec2f(abs(stroke.pulse), stroke.pulse * d * (waveSpeed / 6.0));
+  }
   next[i] = result;
   textureStore(slopes, id.xy, vec4f(gradient, 0, 0));
 }

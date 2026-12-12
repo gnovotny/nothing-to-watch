@@ -942,6 +942,47 @@ for (const geometry of ['voronoi', 'mesh']) {
   }
 }
 
+test('Voronoi selection sends one outward pulse and a softer return after idle', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=depth&geometry=voronoi&cells=10000',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(() => window.instance.cells.focused)
+  await page.evaluate(() => {
+    const { display, controls, cells } = window.instance
+    const wake = display.wake
+    const encode = wake.encode.bind(wake)
+    window.pulses = []
+    wake.encode = (...args) => {
+      const before = wake.time
+      encode(...args)
+      if (wake.time !== before && wake.time != null)
+        window.pulses.push(wake.params[11])
+    }
+    controls.requestSelection({ index: cells.focusedIndex })
+  })
+  await page.waitForFunction(() => {
+    const { cells, display } = window.instance
+    return cells.selected && display.wake.time == null
+  })
+  await page.evaluate(() => window.instance.controls.deselect())
+  await page.waitForFunction(() => {
+    const wake = window.instance.display.wake
+    return !wake.selected && wake.time != null && wake.pulseTicks === 0
+  })
+  const pulses = await page.evaluate(() => window.pulses)
+  const outward = Math.max(...pulses)
+  const inward = -Math.min(...pulses)
+  expect(outward).toBeGreaterThan(0)
+  expect(inward).toBeGreaterThan(0)
+  expect(inward).toBeLessThan(outward)
+  expect(pulses.filter((p, i) => p > 0 && !(pulses[i - 1] > 0))).toHaveLength(1)
+  expect(pulses.filter((p, i) => p < 0 && !(pulses[i - 1] < 0))).toHaveLength(1)
+})
+
 test('Depth wake validates the surface and picks the drawn texels', async ({
   page,
 }) => {

@@ -10,9 +10,12 @@ export function wakeSampling(enabled) {
 const HZ = 120
 const MAX_STEPS = 6
 const ECHO_TICKS = 36
+const PULSE_TICKS = 12
 const STRIDE = 256
 
 export class Wake {
+  pulseTicks = 0
+
   constructor(device, pipeline, width, height) {
     this.device = device
     this.pipeline = pipeline
@@ -64,12 +67,22 @@ export class Wake {
     this.index = 0
   }
 
-  encode(encoder, cx, cy, width, height, time, enabled) {
+  encode(encoder, cx, cy, width, height, time, enabled, selected = false) {
     const x = (cx * this.size[0]) / width
     const y = (cy * this.size[1]) / height
+    // Track the mode even while Select has faded the simulation to zero.
+    // Initializing or resizing an already selected view is not a gesture.
+    const changed = this.selected != null && this.selected !== selected
+    this.selected = selected
+    if (changed) {
+      this.pulseTicks = PULSE_TICKS
+      this.echo.fill(0)
+    }
+    // Deselect can precede the first visible frame. Keep the pulse queued.
     if (!enabled && this.time == null) return
     const reset = this.time == null || time - this.time > 0.2 || !enabled
     if (reset) {
+      if (this.time != null && !changed) this.pulseTicks = 0
       for (const state of this.states) encoder.clearBuffer(state)
       this.x = x
       this.y = y
@@ -104,6 +117,15 @@ export class Wake {
       }
       this.echo[this.cursor + 4] *= gain
       this.cursor = (this.cursor + 5) % this.echo.length
+
+      // Ease the impulse in and out over 100 ms, independent of frame rate.
+      let pulse = 0
+      if (this.pulseTicks > 0 && enabled) {
+        const t = (this.pulseTicks - 0.5) / PULSE_TICKS
+        pulse = Math.sin(Math.PI * t) * (selected ? 0.95 : -0.45)
+        this.pulseTicks--
+      }
+      this.params[a + 11] = pulse
     }
     this.x = x
     this.y = y
