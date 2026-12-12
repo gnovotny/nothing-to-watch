@@ -518,6 +518,42 @@ test.describe('WebGPU resolution', () => {
     await checkGrid(2)
   })
 
+  test('4K picks resolve exact texel boundaries at two-thirds scale', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.addInitScript(() => {
+      if (!window.GPUDevice) return
+      const create = GPUDevice.prototype.createTexture
+      GPUDevice.prototype.createTexture = function (desc) {
+        if (desc.format === 'rgba16uint') desc.usage |= GPUTextureUsage.COPY_DST
+        return create.call(this, desc)
+      }
+    })
+    await page.goto('/?renderer=webgpu&preset=minimal&cells=10000')
+    await requirePosterSupport(page)
+    await initPreview(page)
+    await page.waitForFunction(() => window.instance.display.previousMotion)
+    const ids = await page.evaluate(async () => {
+      const { controls, display } = window.instance
+      controls.attach()
+      controls.options.freezeOnJolt = controls.options.freezeOnShake = false
+      controls.rawPosition = { x: 1840, y: 940 }
+      while (display.frame.width !== 2560)
+        await new Promise(requestAnimationFrame)
+      // Canvas pixel (2515, 1354) has its center exactly at (1677, 903)
+      // in the source. Mark that texel so its neighbors are distinguishable.
+      display.device.queue.writeTexture(
+        { texture: display.targets[display.index][0], origin: [1677, 903] },
+        new Uint16Array([1, 2, 3, 4]),
+        {},
+        [1, 1],
+      )
+      return display.getPositionCellIndices({ x: 2515 / 2, y: 1354 / 2 })
+    })
+    expect(ids).toEqual([0, 1, 2, 3])
+  })
+
   test('4K Depth waits out brief pauses before restoring native detail', async ({
     page,
   }) => {

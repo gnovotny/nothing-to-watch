@@ -11,9 +11,16 @@ struct Pick {
 
 @group(0) @binding(7) var<storage, read> sites: array<Site>;
 
+fn sourceTexel(pixel: vec2u) -> vec2u {
+  if (foveated) { return vec2u(sourcePixel(vec2f(pixel) + 0.5)); }
+  // Scale the pixel center exactly. At 2/3 scale a float reciprocal can
+  // round an integer boundary down to the preceding row or column.
+  return ((2u * pixel + 1u) * vec2u(view.frameSize)) / (2u * vec2u(canvasSize()));
+}
+
 @compute @workgroup_size(1) fn main() {
-  let source = sourcePixel(vec2f(request.xy) + 0.5);
-  let indices = readHistory(image, vec2i(pickPixel(vec2u(source))));
+  let source = sourceTexel(request.xy);
+  let indices = readHistory(image, vec2i(pickPixel(source)));
   result.indices = indices;
   for (var k = 0; k < 4; k++) {
     if (indices[k] < arrayLength(&states)) {
