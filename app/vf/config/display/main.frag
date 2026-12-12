@@ -157,9 +157,11 @@ in vec2 vUv;
 #ifdef MEDIA_BOUNDS_PASS
 layout(location = 0) out vec4 boundsColor;
 layout(location = 1) out vec4 siteColor;
+layout(location = 2) out vec4 tileColor;
 #else
 uniform highp sampler2D uMediaBoundsTexture;
 uniform highp sampler2D uCellSiteTexture;
+uniform highp sampler2D uMediaTileTexture;
 layout(location = 0) out vec4 voroIndexBufferColor;
 layout(location = 1) out vec4 outputColor;
 layout(location = 2) out vec4 voroEdgeBufferColor;
@@ -553,7 +555,7 @@ ivec2 cellCachePixel(uint index) {
     return ivec2(index % width, index / width);
 }
 
-// XY = position, Z = weight, W = packed poster ID and atlas version.
+// XY = position, Z = weight, W = packed layer and atlas version.
 vec4 cachedSite(uint index) {
     return texelFetch(uCellSiteTexture, cellCachePixel(index), 0);
 }
@@ -803,25 +805,9 @@ vec2 calcMediaUv(in vec4 mediaBbox, in uint index, in float mediaBulgeFactor) {
     return mediaUv;
 }
 
-void mediaColor(inout vec3 c, inout float a, in Plot plot) {
-    vec2 mediaUv = plot.mediaUv;
-    uint index = plot.indices.x;
-
-    #if MEDIA_BBOX_OVERFLOW_MODE == 0  // highlight bbox overflow (debug)
-        if (mediaUv.x < 0.01 || mediaUv.x > 0.99 || mediaUv.y < 0.01 || mediaUv.y > 0.99) {
-            c = vec3(1.,0.,0.);
-            return;
-        }
-    #endif
-
-    #if PRECOMPUTE_MEDIA_BOUNDS == 1 && !defined(MEDIA_BOUNDS_PASS)
-        uint media = uint(cachedSite(index).w);
-        int iMediaVersion = int(media & 3u);
-        int id = int(media >> 2u);
-    #else
-        int iMediaVersion = int(mediaVersionTexData(index).x);
-        int id = int(cellIdMapTexData(index));
-    #endif
+vec4 mediaTile(uint index, out int iMediaVersion, out int layer) {
+    iMediaVersion = int(mediaVersionTexData(index).x);
+    int id = int(cellIdMapTexData(index));
     int numLayers;
     int mediaCols;
     int mediaRows;
@@ -845,15 +831,39 @@ void mediaColor(inout vec3 c, inout float a, in Plot plot) {
     }
 
     int mediaCapacity = mediaCols * mediaRows;
-    int layer = id / mediaCapacity % numLayers;
+    layer = id / mediaCapacity % numLayers;
     int tileIndex = id % mediaCapacity;
     float tileRow = float(tileIndex / mediaCols);
     float tileCol = float(tileIndex % mediaCols);
-    float tileWidth = 1.0 / float(mediaCols);
-    float tileHeight = 1.0 / float(mediaRows);
-    vec2 tileOffset = vec2(tileCol * tileWidth, tileRow * tileHeight);
+    return vec4(tileCol, tileRow, float(mediaCols), float(mediaRows));
+}
 
-    vec2 tileSize = vec2(tileWidth, tileHeight);
+void mediaColor(inout vec3 c, inout float a, in Plot plot) {
+    vec2 mediaUv = plot.mediaUv;
+    uint index = plot.indices.x;
+
+    #if MEDIA_BBOX_OVERFLOW_MODE == 0  // highlight bbox overflow (debug)
+        if (mediaUv.x < 0.01 || mediaUv.x > 0.99 || mediaUv.y < 0.01 || mediaUv.y > 0.99) {
+            c = vec3(1.,0.,0.);
+            return;
+        }
+    #endif
+
+    #if PRECOMPUTE_MEDIA_BOUNDS == 1 && !defined(MEDIA_BOUNDS_PASS)
+        uint media = uint(cachedSite(index).w);
+        int iMediaVersion = int(media & 3u);
+        int layer = int(media >> 2u);
+        // The last lattice row may include empty cells during startup.
+        // Their previous packed ID was zero, the first tile of atlas zero.
+        vec4 tile = index < uint(iNumCells)
+            ? texelFetch(uMediaTileTexture, cellCachePixel(index), 0)
+            : vec4(0., 0., float(iStdMediaVersionNumCols.x), float(iStdMediaVersionNumRows.x));
+    #else
+        int iMediaVersion, layer;
+        vec4 tile = mediaTile(index, iMediaVersion, layer);
+    #endif
+    vec2 tileSize = 1.0 / tile.zw;
+    vec2 tileOffset = tile.xy * tileSize;
     vec2 mediaTexcoord = tileOffset + mediaUv * tileSize;
 
     if (iMediaVersion == 0) {
@@ -1041,12 +1051,14 @@ void renderMediaBounds() {
     if (index >= uint(iNumCells)) {
         boundsColor = vec4(0.);
         siteColor = vec4(0.);
+        tileColor = vec4(0.);
         return;
     }
     // Keep the original coordinates so distance calculations round as before.
     vec2 position = coordsTexData(int(index));
-    // Four atlas versions leave 22 exact bits for the cell ID in a float32.
-    uint media = (cellIdMapTexData(index) << 2u) | mediaVersionTexData(index).x;
+    int version, layer;
+    tileColor = mediaTile(index, version, layer);
+    uint media = (uint(layer) << 2u) | uint(version);
     siteColor = vec4(position, weightTexData(index), float(media));
     vec4 coords = cellCoordsFromRaw(rawCoords(position));
     #if BULGE == 1 && MEDIA_BULGE_MODE == 2

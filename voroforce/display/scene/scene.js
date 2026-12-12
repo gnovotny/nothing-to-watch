@@ -79,14 +79,15 @@ export default class Scene extends BaseScene {
     this.mediaBoundsTarget = new RenderTarget(gl, {
       width: main.defines.CELL_CACHE_WIDTH,
       height: Math.ceil(this.numCells / main.defines.CELL_CACHE_WIDTH),
-      color: 2,
+      color: 3,
       depth: false,
       internalFormat: gl.RGBA32F,
       type: gl.FLOAT,
       minFilter: gl.NEAREST,
     })
-    const [bounds, sites] = this.mediaBoundsTarget.textures
+    const [bounds, sites, tiles] = this.mediaBoundsTarget.textures
     this.mainUniforms.uMediaBoundsTexture = { value: bounds }
+    this.mainUniforms.uMediaTileTexture = { value: tiles }
     this.mainUniforms.uCellSiteTexture = { value: sites }
     this.mediaBoundsMesh = new Mesh(gl, {
       geometry: this.mainMesh.geometry,
