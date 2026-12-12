@@ -998,6 +998,23 @@ float getWeightOffsetScale() {
     return WEIGHT_OFFSET_SCALE * fWeightOffsetScaleMod * min(resolutionScale, 0.1);
 }
 
+// Both passes must match the simulation's row-major neighbor order.
+bool interiorNeighbors(uint center, out uint neighbors[8]) {
+    uint cols = uint(max(iLatticeCols, 1));
+    uint col = center % cols;
+    if (center < cols || center >= uint(iNumCells) || center + cols + 1u >= uint(iNumCells)
+        || col == 0u || col + 1u == cols) return false;
+
+    uint above = center - cols;
+    uint below = center + cols;
+    neighbors = uint[8](
+        above - 1u, above, above + 1u,
+        center - 1u, center + 1u,
+        below - 1u, below, below + 1u
+    );
+    return true;
+}
+
 // Only the center and uncompensated size are shared across a cell.
 vec4 cellMediaBounds(uint index, vec4 cellCoords) {
     vec4 mediaBbox = vec4(vec2(1.), vec2(-1.));
@@ -1007,11 +1024,14 @@ vec4 cellMediaBounds(uint index, vec4 cellCoords) {
         float mediaWeight = mediaWeightOffsetScale * weightTexData(index);
     #endif
 
-    uint neighborsPosition = neighborsTexData(index*2u);
-    uint neighborsLength = min(neighborsTexData(index*2u+1u), MAX_NEIGHBORS_LEVEL_1);
+    // Hardcoding eight iterations for interior cells changed midpoint rounding on AMD.
+    uint neighborsLength = min(neighborsTexData(index * 2u + 1u), MAX_NEIGHBORS_LEVEL_1);
+    uint neighbors[8];
+    bool interior = neighborsLength == 8u && interiorNeighbors(index, neighbors);
+    uint neighborsPosition = interior ? 0u : neighborsTexData(index * 2u);
 
     for (uint i = 0u; i < neighborsLength; i++) {
-        uint neighborIndex = neighborsTexData(neighborsPosition+i);
+        uint neighborIndex = interior ? neighbors[i] : neighborsTexData(neighborsPosition + i);
         vec4 neighborCoords = fetchCellCoords(neighborIndex);
 
         float neighborMediaBulgeFactor;
@@ -1351,19 +1371,9 @@ void calcIndices(inout uvec4 indices, inout uvec4 indices2, out uvec2 scaleNeigh
     // The first ring of an interior lattice cell is in row-major order.
     // Keep the original center even if sorting finds a closer cell.
     uint center = indices.x;
-    uint cols = uint(max(iLatticeCols, 1));
-    uint col = center % cols;
-    bool interior = center >= cols && center < uint(iNumCells)
-        && center + cols + 1u < uint(iNumCells) && col > 0u && col + 1u < cols;
-    if (maxNeighborIterations == 8u && interior) {
+    uint neighbors[8];
+    if (maxNeighborIterations == 8u && interiorNeighbors(center, neighbors)) {
         scaleNeighbors = uvec2(center - 1u, center + 1u);
-        uint above = center - cols;
-        uint below = center + cols;
-        uint neighbors[8] = uint[8](
-            above - 1u, above, above + 1u,
-            center - 1u, center + 1u,
-            below - 1u, below, below + 1u
-        );
         for (int i = 0; i < 8; i++) {
             sortClosest(distances, distances2, indices, indices2, neighbors[i], p, weightOffsetScale, prevMaxWeight);
         }
