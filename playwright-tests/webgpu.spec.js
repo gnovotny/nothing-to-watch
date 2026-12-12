@@ -223,7 +223,74 @@ test('WebGL handles a missing WebGPU adapter before acquiring the canvas', async
   await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
   await initPreview(page)
   await page.waitForFunction(
-    () => window.instance.display.gl && window.instance.displayWarmedUp,
+    () => window.instance.display.gl && window.instance.cells.focused,
   )
   await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(0)
+  const top = await page.evaluate(() =>
+    window.instance.display.getPositionCellIndices({ x: 100, y: 0 }),
+  )
+  expect(top?.[0]).toBeGreaterThanOrEqual(0)
+})
+
+test('a delayed pick selects the original poster, including cell zero', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const result = await page.evaluate(async () => {
+    const { default: Controls } = await import(
+      '/voroforce/controls/controls.js'
+    )
+    const pick = Promise.withResolvers()
+    const controls = Object.assign(Object.create(Controls.prototype), {
+      pointer: {},
+      cells: { focusedIndex: 0 },
+      frozenPosition: { x: 120, y: 150 },
+      avgSpeedTotal: 0,
+      options: { interactionMaxSpeed: 1 },
+      display: { getPositionCellIndices: () => pick.promise },
+      dispatchEvent: () => {},
+    })
+    controls.onPointerClick({ clientX: 120, clientY: 150 })
+    controls.cells.focusedIndex = 1
+    controls.avgSpeedTotal = 5
+    controls.updateRawPositionFromEvent({ clientX: 240, clientY: 200 })
+    controls.rawPosition.index = 1
+    pick.resolve([0, 1, 2, 3])
+    await pick.promise
+    return [controls.cells.selectedIndex, controls.rawPosition.index]
+  })
+  expect(result).toEqual([0, 1])
+})
+
+test('GPU picks preserve click order when readbacks finish out of order', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const order = await page.evaluate(async () => {
+    const { Picker } = await import('/voroforce/webgpu/picking.js')
+    const picker = new Picker(null, null, [])
+    const results = []
+    const clicks = [1, 2, 1].map((x) =>
+      picker.request({ x, y: 1 }).then((ids) => results.push(ids[0])),
+    )
+    const first = Promise.withResolvers()
+    picker.encoded = picker.requests.map((request, i) => ({
+      request,
+      staging: {
+        mapAsync: () => (i === 0 ? first.promise : Promise.resolve()),
+        getMappedRange: () => {
+          const data = new ArrayBuffer(112)
+          new Int32Array(data)[0] = request.x
+          return data
+        },
+        unmap: () => {},
+      },
+    }))
+    picker.submit()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    first.resolve()
+    await Promise.all(clicks)
+    return results
+  })
+  expect(order).toEqual([1, 2, 1])
 })

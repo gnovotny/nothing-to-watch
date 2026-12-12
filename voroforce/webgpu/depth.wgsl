@@ -12,11 +12,15 @@ fn sampleSurface(p: vec2f) -> vec4f {
   return textureSampleLevel(surface, filtering, p * 0.5 * camera.size.y / camera.size + 0.5, 0);
 }
 
-fn height(p: vec2f) -> f32 {
-  let h = max(sampleSurface(p).a, 0.0) * 51.5;
+fn profile(edge: f32) -> f32 {
+  let h = max(edge, 0.0) * 51.5;
   let rim = 1.0 - exp(-h * 8.0);
   let dip = smoothstep(0.845, 1.345, h) * (1.0 - exp(-max(0.0, h - 0.845) * 2.0));
   return 0.65 * (rim - dip);
+}
+
+fn height(p: vec2f) -> f32 {
+  return profile(sampleSurface(p).a);
 }
 
 struct Fragment { @location(0) color: vec4f, @location(1) ids: vec4u }
@@ -39,12 +43,18 @@ struct Fragment { @location(0) color: vec4f, @location(1) ids: vec4u }
   let slope = vec2f(height(p.xy - dx) - height(p.xy + dx),
                     height(p.xy - dx.yx) - height(p.xy + dx.yx));
   let normal = normalize(vec3f(slope * relief, -0.005));
-  let light = normalize(origin - p);
-  let spec = pow(max(dot(normal, normalize(light - ray)), 0.0), 16.0);
   let sample = sampleSurface(p.xy);
-  let color = mix(vec3f(0.05), sample.rgb, smoothstep(0.02, 0.0225, sample.a));
-  let shade = mix(0.25 + height(p.xy), 1.0, smoothstep(0.02, 0.0225, sample.a));
-  let lit = color * (0.65 + 0.35 * max(dot(normal, light), 0.0)) * shade + 0.12 * spec;
+  let blend = smoothstep(0.02, 0.0225, sample.a);
+  let color = mix(vec3f(0.05), sample.rgb, blend);
+  // Keep the center of each poster readable. Tint only the sloped rims.
+  let facing = clamp(dot(normal, -ray), 0.0, 1.0);
+  let fresnel = pow(1.0 - facing, 4.0);
+  let back = max(dot(normal.xy, ray.xy), 0.0);
+  let rim = relief * (vec3f(0, 1.5, 5) * fresnel + vec3f(24, 1.5, 1) * back);
+  let shadow = min(1.6 * pow(profile(sample.a) + 0.02, 0.8), 1.0);
+  let shine = pow(facing, 8.0) * (1.0 + normal.z);
+  let ambient = length(sin(normal * 2.0) * 0.5 + 0.5) * 0.866 * smoothstep(-1.0, 1.0, -normal.z);
+  let lit = (color * (1.0 + rim) + 0.4 * shine) * mix(shadow, 1.0, blend) * ambient;
   let uv = p.xy * 0.5 * camera.size.y / camera.size + 0.5;
   let coord = clamp(vec2i(uv * size), vec2i(0), vec2i(size) - 1);
   return Fragment(vec4f(pow(lit, vec3f(0.77)), 1), textureLoad(indices, coord, 0));

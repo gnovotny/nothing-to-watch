@@ -235,7 +235,7 @@ export default class BaseControls extends CustomEventTarget {
 
   requestSelection() {
     let selectedCellIndex
-    if (!this.cells.selectedIndex) {
+    if (!this.hasSelection()) {
       if (this.pointer.index === this.cells.focusedIndex) {
         selectedCellIndex = this.cells.focusedIndex
       }
@@ -247,7 +247,7 @@ export default class BaseControls extends CustomEventTarget {
       }
     }
 
-    if (selectedCellIndex) {
+    if (selectedCellIndex != null) {
       this.cells.selectedIndex = selectedCellIndex
       this.dispatchEvent(new CellSelectedEvent(this.cells.selected))
       this.logger?.debug('select cell', this.cells.selectedIndex)

@@ -20,18 +20,17 @@ export const handleControls = () => {
 
   const { controls } = voroforce
 
-  controls.listen('focused', (async ({ cell }: { cell: VoroforceCell }) => {
-    if (cell) setFilm(await getCellFilm(cell, filmBatches))
-  }) as unknown as EventListener)
-
-  controls.listen('selected', (async ({ cell }: { cell: VoroforceCell }) => {
-    if (cell) {
-      setFilm(await getCellFilm(cell, filmBatches))
-      // controls.pinPointer()
-    } else {
-      // controls.unpinPointer()
-    }
-  }) as unknown as EventListener)
+  // A previous poster's metadata can arrive after a newer focus or selection.
+  let latestRequest = 0
+  const updateFilm = async ({ cell }: { cell?: VoroforceCell }) => {
+    const request = ++latestRequest
+    if (!cell) return
+    const film = await getCellFilm(cell, filmBatches)
+    if (request === latestRequest && store.getState().voroforce === voroforce)
+      setFilm(film)
+  }
+  controls.listen('focused', updateFilm as EventListener)
+  controls.listen('selected', updateFilm as EventListener)
 
   controls.listen('pointerFrozenChange', (async ({
     frozen,

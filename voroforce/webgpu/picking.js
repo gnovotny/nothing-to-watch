@@ -2,6 +2,7 @@ const BYTES = 16 + 5 * 16 + 16
 
 export class Picker {
   slots = []
+  encoded = []
   requests = []
   generation = 0
 
@@ -12,9 +13,9 @@ export class Picker {
   }
 
   request({ x, y }) {
-    // Several controls can query the same pointer during one frame.
-    const existing = this.requests.find((r) => r.x === x && r.y === y)
-    if (existing) return existing.result
+    // Only coalesce adjacent reads. A click sequence A, B, A must stay ordered.
+    const last = this.requests.at(-1)
+    if (last && last.x === x && last.y === y) return last.result
     const request = { x, y }
     request.result = new Promise((resolve) => {
       request.resolve = resolve
@@ -25,6 +26,7 @@ export class Picker {
 
   reset() {
     this.generation++
+    this.lastRead = undefined
     for (const request of this.requests) request.resolve(null)
     this.requests = []
   }
@@ -44,6 +46,7 @@ export class Picker {
     const { device, pipeline } = this
     for (const request of this.requests) {
       const slot = this.slots.find((s) => !s.request) ?? this.createSlot()
+      this.encoded.push(slot)
       slot.request = request
       request.pinned = pinned
       const coord = (v, extent, size) =>
@@ -81,18 +84,22 @@ export class Picker {
   }
 
   submit() {
-    for (const slot of this.slots) {
-      if (slot.request && !slot.mapping) void this.read(slot)
-    }
+    // Map in parallel, then apply motion and resolve clicks in submission order.
+    for (const slot of this.encoded)
+      this.lastRead = this.read(slot, this.lastRead)
+    this.encoded.length = 0
   }
 
-  async read(slot) {
+  async read(slot, previous) {
     const generation = this.generation
     const { staging, request } = slot
-    slot.mapping = true
     try {
-      await staging.mapAsync(GPUMapMode.READ)
-      if (generation !== this.generation) return request.resolve(null)
+      const [, mapped] = await Promise.allSettled([
+        previous,
+        staging.mapAsync(GPUMapMode.READ),
+      ])
+      if (generation !== this.generation || mapped.status === 'rejected')
+        return request.resolve(null)
       const data = staging.getMappedRange()
       const indices = Array.from(new Int32Array(data, 0, 4))
       const values = new Float32Array(data, 16)
@@ -113,7 +120,6 @@ export class Picker {
       request.resolve(null)
     } finally {
       staging.unmap()
-      slot.mapping = false
       slot.request = null
     }
   }

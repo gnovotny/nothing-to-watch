@@ -14,6 +14,8 @@ export default class BaseScene {
   postRenderTargets = null
   activeMainRenderTarget = null
   activePostRenderTarget = null
+  mainReady = false
+  postReady = false
 
   constructor(app) {
     this.init(app)
@@ -60,7 +62,9 @@ export default class BaseScene {
     // Offscreen post-processing reads the previous frame. Finish it before
     // the main pass overwrites the shared color and edge textures.
     this.updatePost()
+    this.postReady = this.mainReady
     this.updateMain()
+    this.mainReady = true
     this.updateDev()
 
     this.afterUpdate()
@@ -96,6 +100,7 @@ export default class BaseScene {
 
   resize(dimensions = this.dimensions) {
     this.refreshResolutionUniform(dimensions)
+    this.mainReady = this.postReady = false
     this.resizeMain()
     this.resizePost()
     this.resizeDev()
@@ -627,6 +632,9 @@ export default class BaseScene {
   async getPositionCellIndices(position) {
     const rt = this.getPositionRenderTarget()
     if (!rt) return
+    // Depth reads the previous main pass. Its first frame after resize has no IDs.
+    if (rt === this.activePostRenderTarget ? !this.postReady : !this.mainReady)
+      return null
 
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, rt.buffer)
 
@@ -637,10 +645,13 @@ export default class BaseScene {
       )
     }
     const data = new Uint32Array(4) // Float32Array texture but packed as uint
+    // Convert to the same pixel as WebGPU before flipping the WebGL row.
+    const x = Math.floor((position.x * rt.width) / this.dimensions.width)
+    const y = Math.floor((position.y * rt.height) / this.dimensions.height)
     await readPixelsAsync(
       this.gl,
-      position.x * (rt.width / this.dimensions.width),
-      rt.height - position.y * (rt.height / this.dimensions.height),
+      Math.max(0, Math.min(x, rt.width - 1)),
+      rt.height - 1 - Math.max(0, Math.min(y, rt.height - 1)),
       1,
       1,
       data,

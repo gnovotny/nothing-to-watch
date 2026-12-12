@@ -112,8 +112,9 @@ export default class Controls extends BaseControls {
           distance(this.rawPosition, this.frozenPosition) < 50
         ) {
           // only check pixels if in select mode or no frozen position or the raw position is close to the frozen position
+          const { x, y } = this.rawPosition
           this.getCellIndices(this.rawPosition, (index, indices) => {
-            if (!this.rawPosition) return
+            if (this.rawPosition?.x !== x || this.rawPosition?.y !== y) return
             Object.assign(this.rawPosition, {
               index,
               indices,
@@ -364,19 +365,19 @@ export default class Controls extends BaseControls {
     this.logger?.debug('onPointerClick')
     this.updateRawPositionFromEvent(e)
 
-    this.getCellIndices(this.rawPosition, (index, indices) => {
-      if (!this.rawPosition) return
-      Object.assign(this.rawPosition, {
-        index,
-        indices,
-      })
-      if (
-        !this.isTouching &&
-        (this.frozenPosition || (this.pinnedPosition && !this.rawIsPinned()))
-      ) {
-        this.navigateToCell(this.rawPosition.index)
+    // Readback may finish after another pointer move or a change of focus.
+    const { x, y } = this.rawPosition
+    const selectable = this.selectableIndex()
+    const detached = !this.isTouching && this.isDetached()
+    const target = this.isFrozen() ? selectable : this.pinnedPosition?.index
+    this.getCellIndices({ x, y }, (index, indices) => {
+      if (this.rawPosition?.x === x && this.rawPosition.y === y) {
+        Object.assign(this.rawPosition, { index, indices })
+      }
+      if (detached && index !== target) {
+        this.navigateToCell(index)
       } else {
-        this.requestSelection(this.rawPosition)
+        this.requestSelection({ index }, selectable)
       }
     })
   }
@@ -443,17 +444,18 @@ export default class Controls extends BaseControls {
     this.debugMarker?.updateColor('red')
   }
 
-  requestSelection(pointer) {
+  selectableIndex() {
+    return this.avgSpeedTotal < this.options.interactionMaxSpeed
+      ? (this.cells.focusedIndex ?? null)
+      : null
+  }
+
+  requestSelection(pointer, selectable = this.selectableIndex()) {
     this.logger?.debug('handleSelectRequest')
     let selectCellIndex
     const hasPreviousSelection = this.hasSelection()
     if (!hasPreviousSelection) {
-      if (
-        this.avgSpeedTotal < this.options.interactionMaxSpeed &&
-        pointer.index === this.cells.focusedIndex
-      ) {
-        selectCellIndex = this.cells.focusedIndex
-      }
+      if (pointer.index === selectable) selectCellIndex = selectable
     } else {
       if (pointer.index !== this.cells.selectedIndex) {
         selectCellIndex = pointer.index
@@ -462,13 +464,11 @@ export default class Controls extends BaseControls {
       }
     }
 
-    if (selectCellIndex) {
+    if (selectCellIndex != null) {
       this.selectCell(selectCellIndex)
-      if (hasPreviousSelection) {
+      if (hasPreviousSelection || this.isFrozen())
         this.pinPointer(this.cells.selected)
-      } else {
-        this.resetZoom()
-      }
+      if (!hasPreviousSelection) this.resetZoom()
       return selectCellIndex
     }
   }

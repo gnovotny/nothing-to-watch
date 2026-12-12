@@ -146,7 +146,7 @@ class GpuDisplay {
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     this.ids = this.device.createBuffer({ size: n * 4, usage: storage })
     this.cache = this.device.createBuffer({ size: n * 32, usage: storage })
-    this.uniforms = new Float32Array(44)
+    this.uniforms = new Float32Array(52)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -243,26 +243,35 @@ class GpuDisplay {
       Math.hypot(this.canvas.width, this.canvas.height) / 1500,
     )
     const count = this.cells.length
+    const cellScale = Math.sqrt(50000 / count)
+    const weightScale = 0.025 * u.fWeightOffsetScaleMod.value
     const x = this.shared.centerForceX || width / 2
     const y = this.shared.centerForceY || height / 2
-    this.center ??= [x, y, x, y]
+    this.center ??= [x, y, x, y, strength, strength]
     this.center[0] += (x - this.center[0]) * 0.125
     this.center[1] += (y - this.center[1]) * 0.125
     this.center[2] += (x - this.center[2]) * 0.075
     this.center[3] += (y - this.center[3]) * 0.075
+    this.center[4] += (strength - this.center[4]) * 0.125
+    this.center[5] += (strength - this.center[5]) * 0.075
+    const radius = u.fCenterForceBulgeRadius.value * scale
+    const zoom = 0.5 * u.fCenterForceBulgeStrength.value
     this.uniforms.set([
       width,
       height,
       lattice.cols,
       count,
-      ...this.center,
+      this.center[0],
+      this.center[1],
+      this.center[2],
+      this.center[3],
       x,
       y,
-      u.fCenterForceBulgeRadius.value * strength * scale,
-      Math.min(0.9, 0.5 * u.fCenterForceBulgeStrength.value * strength),
+      radius * strength,
+      zoom * strength,
       this.cells.focusedIndex ?? -1,
       this.cells.focused?.weight ?? 0,
-      0.025 * u.fWeightOffsetScaleMod.value * scale * scale,
+      weightScale * scale * scale,
       u.fBaseXDistScale.value || 1.5,
       ...u.fBaseColor.value,
       u.fUnweightedEffectMod.value,
@@ -272,16 +281,12 @@ class GpuDisplay {
         resolution *
         scale *
         u.fBorderThicknessMod.value *
-        (0.5 + 0.5 * Math.sqrt(50000 / count)),
+        (0.5 + 0.5 * cellScale),
       0.155 * resolution * u.fBorderRoundnessMod.value * Math.sqrt(scale / 2),
       ...this.posters.layout,
       Math.max(
         1,
-        (16 *
-          resolution *
-          Math.sqrt(50000 / count) *
-          u.fPixelSearchRadiusMod.value) /
-          1.208,
+        (16 * resolution * cellScale * u.fPixelSearchRadiusMod.value) / 1.208,
       ),
       performance.now() / 1000,
       u.fRippleMod.value,
@@ -290,6 +295,14 @@ class GpuDisplay {
       display.scene.post.uniforms.fGrayscaleMod?.value ?? 0,
       scale,
       this.posters.feedback ? 1 : 0,
+      u.fMediaBboxScale.value,
+      9.25 * weightScale * u.fWeightOffsetScaleMediaMod.value,
+      (0.95 * u.fBorderSmoothnessMod.value) / (0.875 + 0.125 * cellScale),
+      strength,
+      radius * this.center[4],
+      zoom * this.center[4],
+      radius * this.center[5],
+      zoom * this.center[5],
     ])
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }

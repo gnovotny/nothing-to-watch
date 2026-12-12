@@ -9,6 +9,8 @@ struct View {
   low: vec4f, mid: vec4f, high: vec4f,
   probe: f32, time: f32, ripple: f32, debug: f32,
   detailId: f32, grayscale: f32, scale: f32, feedback: f32,
+  posterScale: f32, mediaWeight: f32, softness: f32, force: f32,
+  smoothBulge: vec2f, slowBulge: vec2f,
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> motion: array<Cell>;
@@ -60,7 +62,10 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   }
   let span = max(hi - lo, vec2f(1));
   let width = max(max(span.x, span.y / 1.5), sqrt(view.power * weight) * 1.5);
-  cache[i] = Site(p, weight, ids[i], vec4f(sum / max(n, 1.0), width, width * 1.5));
+  // Keep poster framing independent of the geometry used for edges and picks.
+  let inset = (1.0 - view.softness) * view.border;
+  let posterWidth = max(1.0, width * (1.0 + 2.0 * view.mediaWeight * weight) - 2.0 * inset) * view.posterScale;
+  cache[i] = Site(p, weight, ids[i], sum / max(n, 1.0), width, posterWidth);
 }
 
 @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -181,35 +186,52 @@ fn chaosColor(media: vec3f, edge: f32, width: f32) -> vec3f {
   let warm = max(dot(normal, normalize(vec3f(1,1,2))), 0.0);
   let light = vec3f(0.5,0.7,1) * cool + vec3f(1,0.7,0.5) * warm;
   let shine = pow(cool, 12.0) + pow(warm, 12.0);
-  let frame = (0.025 + 0.07 * relief) * light + 0.12 * shine;
+  let frame = (0.045 + 0.13 * relief) * light + 0.22 * shine;
   let color = mix(frame, media, smoothstep(0.8, 1.2, t));
+  return duotone(color, view.grayscale);
+}
+
+fn duotone(color: vec3f, amount: f32) -> vec3f {
   let gamma = sqrt(max(color, vec3f(0)));
   let grey = dot(gamma, vec3f(0.2125,0.7154,0.0721));
   let tone = mix(vec3f(0.125,0.125,0.133), vec3f(0.769,0.729,0.69), grey);
-  let result = mix(gamma, tone, view.grayscale);
+  let result = mix(gamma, tone, amount);
   return result * result;
 }
 
 struct Fragment { @location(0) color: vec4f, @location(1) indices: vec4u }
-fn falloff(v: vec2f) -> f32 {
-  let t = clamp(dot(v, v) / max(view.radius * view.radius, 0.001), 0.0, 1.0);
+fn falloff(v: vec2f, radius: f32) -> f32 {
+  let t = clamp(dot(v, v) / max(radius * radius, 0.001), 0.0, 1.0);
   if (t > 0.5) { return t*t*t / (3.0*t*t - 3.0*t + 1.0); }
   return t*t*t*(t*(6.0*t - 15.0) + 10.0);
+}
+
+// Blend the trailing lenses smoothly, keeping the untouched grid stationary.
+fn blendZoom(a: f32, b: f32) -> f32 {
+  let k = min(min(a, b), 0.1);
+  let h = max(k - abs(a - b), 0.0);
+  return max(a, b) + 0.25 * h * h / max(k, 0.00001);
 }
 
 @fragment fn fragment(@builtin(position) pixel: vec4f) -> Fragment {
   let screen = pixel.xy / view.pixelRatio;
   let delta = screen - view.center;
-  let r = length(delta);
-
-  let wave = sin(30.0 * r / max(view.radius, 1.0) - view.time * 2.0);
-  let blend = min(falloff(delta), min(falloff(screen - view.smoothCenter), falloff(screen - view.slowCenter)));
-  let zoom = (1.0 - blend) * view.strength;
-  let p = screen - delta * zoom * (1.0 + view.ripple * wave * 0.02);
+  var zoom = 0.0;
+  if (view.radius > 0.0 && view.strength > 0.0) {
+    let main = (1.0 - falloff(delta, view.radius)) * view.strength;
+    let trailing = (1.0 - falloff(screen - view.smoothCenter, view.smoothBulge.x)) * view.smoothBulge.y;
+    let slow = (1.0 - falloff(screen - view.slowCenter, view.slowBulge.x)) * view.slowBulge.y;
+    zoom = min(0.9, blendZoom(blendZoom(main, trailing), slow));
+    let r = length(delta) / view.scale;
+    let envelope = max(2.0 - r, 0.0);
+    let wave = sin(30.0 * r - view.time * 2.0) * envelope * envelope;
+    zoom -= (1.0 - zoom) * wave * 0.01 * view.strength * view.force * view.ripple;
+  }
+  let p = screen - delta * zoom;
   let pool = search(vec2i(pixel.xy), p);
   let site = sites[pool.indices.x];
   var edge = 1e10;
-  let rounding = max(0.5 * view.roundness * sqrt(site.bounds.z), 0.001);
+  let rounding = max(0.5 * view.roundness * sqrt(site.width), 0.001);
   for (var k = 1; k < 4; k++) {
     let j = pool.indices[k];
     if (j >= u32(view.count)) { break; }
@@ -222,14 +244,19 @@ fn falloff(v: vec2f) -> f32 {
     let h = max(rounding - abs(edge - d), 0.0);
     edge = min(edge, d) - 0.25 * h*h / rounding;
   }
-  let uv = 1.0 - abs(fract((p - site.bounds.xy) / site.bounds.zw * 0.5 + 0.25) * 2.0 - 1.0);
-  var color = poster(site.id, uv, site.bounds.z * view.pixelRatio.x / (1.0 - zoom), vec2u(pixel.xy));
+  let width = site.posterWidth;
+  let local = (p - site.posterCenter) / vec2f(width, width * 1.5);
+  let uv = 0.005 + 0.99 * (1.0 - abs(fract(local * 0.5 + 0.25) * 2.0 - 1.0));
+  var color = poster(site.id, uv, width * view.pixelRatio.x / (1.0 - zoom), vec2u(pixel.xy));
+  let fade = view.fade * (1.0 - site.weight);
+  if (chaos) {
+    color = mix(color, view.background, 0.5 * fade);
+    return Fragment(vec4f(chaosColor(color, edge, site.width), 1), pool.indices + 1u);
+  }
+  color = duotone(color, 0.75 * fade);
   if (depth) { return Fragment(vec4f(color, edge / view.scale), pool.indices + 1u); }
-  if (chaos) { return Fragment(vec4f(chaosColor(color, edge, site.bounds.z), 1), pool.indices + 1u); }
-  let grey = dot(color, vec3f(0.299, 0.587, 0.114));
-  color = mix(color, vec3f(grey), 0.75 * view.fade * (1.0 - site.weight));
-  let border = view.border;
-  color = mix(view.background, color, smoothstep(0.05 * border, max(0.01, border), edge));
+  let inset = (1.0 - view.softness) * view.border;
+  color = mix(view.background, color, smoothstep(inset, max(inset + 0.01, view.border), edge));
   if (view.debug > 0.0 && length(p - site.center) < 1.5) { color = vec3f(1, 0, 0); }
   return Fragment(vec4f(color, 1), pool.indices + 1u);
 }
