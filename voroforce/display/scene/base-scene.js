@@ -81,7 +81,7 @@ export default class BaseScene {
         this.baseUniforms.iFocusedIndex.value = this.cells.focused.index
 
       this.baseUniforms.iTime.value = this.ticker.elapsed / 1000
-      this.baseUniforms.fPointer.value = this.getPointer()
+      this.readPointer(this.baseUniforms.fPointer.value)
       this.updateCenterForceUniforms()
     }
 
@@ -411,24 +411,16 @@ export default class BaseScene {
     }
   }
 
-  getPointer() {
-    return [
-      this.pointer?.x ?? this.cells?.focused?.x ?? 0,
-      this.pointer?.y ?? this.cells?.focused?.y ?? 0,
-    ]
+  readPointer(out = [0, 0]) {
+    out[0] = this.pointer?.x ?? this.cells?.focused?.x ?? 0
+    out[1] = this.pointer?.y ?? this.cells?.focused?.y ?? 0
+    return out
   }
 
-  getCenterForce() {
-    return [
-      !Number.isNaN(this.sharedData?.centerForceX) &&
-      this.sharedData?.centerForceX
-        ? this.sharedData.centerForceX
-        : this.dimensions.width / 2,
-      !Number.isNaN(this.sharedData?.centerForceY) &&
-      this.sharedData?.centerForceY
-        ? this.sharedData.centerForceY
-        : this.dimensions.height / 2,
-    ]
+  readCenterForce(out = [0, 0]) {
+    out[0] = this.sharedData?.centerForceX || this.dimensions.width / 2
+    out[1] = this.sharedData?.centerForceY || this.dimensions.height / 2
+    return out
   }
 
   getCenterForceStrengthMod() {
@@ -436,18 +428,18 @@ export default class BaseScene {
   }
 
   initCenterForceUniforms() {
-    const centerForce = this.getCenterForce()
+    const centerForce = this.readCenterForce()
     const centerForceStrengthMod = this.getCenterForceStrengthMod()
     return {
       fCenterForce: { value: centerForce },
       fCenterForceStrengthMod: {
         value: centerForceStrengthMod,
       },
-      fCenterForce2: { value: centerForce },
+      fCenterForce2: { value: centerForce.slice() },
       fCenterForceStrengthMod2: {
         value: centerForceStrengthMod,
       },
-      fCenterForce3: { value: centerForce },
+      fCenterForce3: { value: centerForce.slice() },
       fCenterForceStrengthMod3: {
         value: centerForceStrengthMod,
       },
@@ -455,26 +447,24 @@ export default class BaseScene {
   }
 
   updateCenterForceUniforms() {
-    const centerForce = this.getCenterForce()
+    const centerForce = this.readCenterForce(
+      this.baseUniforms.fCenterForce.value,
+    )
     const centerForceStrengthMod = this.getCenterForceStrengthMod()
-
-    this.baseUniforms.fCenterForce.value = centerForce
     this.baseUniforms.fCenterForceStrengthMod.value = centerForceStrengthMod
 
-    this.baseUniforms.fCenterForce2.value = [
-      lerp(this.baseUniforms.fCenterForce2.value[0], centerForce[0], 0.125),
-      lerp(this.baseUniforms.fCenterForce2.value[1], centerForce[1], 0.125),
-    ]
+    const center2 = this.baseUniforms.fCenterForce2.value
+    center2[0] = lerp(center2[0], centerForce[0], 0.125)
+    center2[1] = lerp(center2[1], centerForce[1], 0.125)
     this.baseUniforms.fCenterForceStrengthMod2.value = lerp(
       this.baseUniforms.fCenterForceStrengthMod2.value,
       centerForceStrengthMod,
       0.125,
     )
 
-    this.baseUniforms.fCenterForce3.value = [
-      lerp(this.baseUniforms.fCenterForce3.value[0], centerForce[0], 0.075),
-      lerp(this.baseUniforms.fCenterForce3.value[1], centerForce[1], 0.075),
-    ]
+    const center3 = this.baseUniforms.fCenterForce3.value
+    center3[0] = lerp(center3[0], centerForce[0], 0.075)
+    center3[1] = lerp(center3[1], centerForce[1], 0.075)
     this.baseUniforms.fCenterForceStrengthMod3.value = lerp(
       this.baseUniforms.fCenterForceStrengthMod3.value,
       centerForceStrengthMod,
@@ -483,14 +473,14 @@ export default class BaseScene {
   }
 
   resetCenterForceUniforms() {
-    const centerForce = this.getCenterForce()
+    const centerForce = this.readCenterForce(
+      this.baseUniforms.fCenterForce.value,
+    )
     const centerForceStrengthMod = this.getCenterForceStrengthMod()
-
-    this.baseUniforms.fCenterForce.value = centerForce
     this.baseUniforms.fCenterForceStrengthMod.value = centerForceStrengthMod
-    this.baseUniforms.fCenterForce2.value = centerForce
+    this.baseUniforms.fCenterForce2.value = centerForce.slice()
     this.baseUniforms.fCenterForceStrengthMod2.value = centerForceStrengthMod
-    this.baseUniforms.fCenterForce3.value = centerForce
+    this.baseUniforms.fCenterForce3.value = centerForce.slice()
     this.baseUniforms.fCenterForceStrengthMod3.value = centerForceStrengthMod
   }
 
@@ -506,7 +496,7 @@ export default class BaseScene {
           value: this.cells.length,
         },
         iTime: { value: 0 },
-        fPointer: { value: this.getPointer() },
+        fPointer: { value: this.readPointer() },
         ...this.initCenterForceUniforms(),
       }
     }
