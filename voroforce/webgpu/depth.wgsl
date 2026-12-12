@@ -12,10 +12,13 @@
                     height(hit.uv - dy, limit) - height(hit.uv + dy, limit));
   let normal = normalize(vec3f(slope * relief, -0.005));
   let uv = hitUV(hit);
-  let sample = textureSampleLevel(colors, filtering, uv, 0);
   let edge = textureSampleLevel(edges, filtering, uv, 0).r;
   let blend = smoothstep(0.02, 0.0225, edge);
-  let color = mix(vec3f(0.05), sample.rgb, blend);
+  var color = vec3f(0.05);
+  if (blend > 0.0) {
+    let sample = textureSampleLevel(colors, filtering, uv, 0);
+    color = mix(color, sample.rgb, blend);
+  }
   // Keep the center of each poster readable. Tint only the sloped rims.
   let facing = clamp(dot(normal, -ray), 0.0, 1.0);
   let fresnel = pow(1.0 - facing, 4.0);

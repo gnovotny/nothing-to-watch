@@ -216,13 +216,10 @@ fn lookup(grid: vec4f, layer: u32, report: bool, trackUsage: bool) -> u32 {
   return slot;
 }
 
-fn poster(id: u32, uv: vec2f, width: f32, pixel: vec2u) -> vec3f {
+fn poster(id: u32, uv: vec2f, width: f32, report: bool) -> vec3f {
   if (view.detailId == f32(id) && width > 80.0) {
     return textureSampleLevel(detail, filtering, uv, 0).rgb;
   }
-  // Sample demand once per 4x4 block. Keep drawing the best resident level
-  // until the queue has received the higher resolution texture.
-  let report = view.feedback > 0.0 && all((pixel & vec2u(3)) == vec2u(0));
   let h = atlasLayer(id, view.high);
   let m = atlasLayer(id, view.mid);
   let l = atlasLayer(id, view.low);
@@ -237,9 +234,7 @@ fn poster(id: u32, uv: vec2f, width: f32, pixel: vec2u) -> vec3f {
 
 // Shade the web in the same pass as the posters. Derivatives provide the
 // surface normal without additional neighbor searches or texture reads.
-fn chaosColor(screen: vec2f, media: vec3f, edge: f32, width: f32) -> vec3f {
-  let radius = max(1.0, sqrt(width * view.scale) * 0.044);
-  let t = max(edge, 0.0) / radius;
+fn chaosColor(screen: vec2f, media: vec3f, t: f32, blend: f32) -> vec3f {
   let relief = sin(min(t, 1.0) * 3.14159);
   var slope = vec2f(dpdx(relief), dpdy(relief));
   if (foveated) {
@@ -252,7 +247,7 @@ fn chaosColor(screen: vec2f, media: vec3f, edge: f32, width: f32) -> vec3f {
   let light = vec3f(0.5,0.7,1) * cool + vec3f(1,0.7,0.5) * warm;
   let shine = pow(cool, 12.0) + pow(warm, 12.0);
   let frame = (0.045 + 0.13 * relief) * light + 0.22 * shine;
-  let color = mix(frame, media, smoothstep(0.8, 1.2, t));
+  let color = mix(frame, media, blend);
   return duotone(color, view.grayscale);
 }
 
@@ -363,19 +358,28 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
     let h = max(rounding - abs(edge - d), 0.0);
     edge = min(edge, d) - 0.25 * h*h / rounding;
   }
-  let width = site.posterWidth;
-  let local = (p - site.posterCenter) / vec2f(width, width * 1.5);
-  let uv = 0.005 + 0.99 * (1.0 - abs(fract(local * 0.5 + 0.25) * 2.0 - 1.0));
-  var color = poster(site.id, uv, width * view.pixelRatio.x / (1.0 - zoom), vec2u(pixel.xy));
+  let inset = (1.0 - view.softness) * view.border;
+  let t = max(edge, 0.0) / max(1.0, sqrt(site.width * view.scale) * 0.044);
+  let blend = select(smoothstep(inset, max(inset + 0.01, view.border), edge),
+                     smoothstep(0.8, 1.2, t), chaos);
+  // Covered pixels still report texture demand once per 4x4 block.
+  // Depth needs the complete color surface for filtering after displacement.
+  let report = view.feedback > 0.0 && all((vec2u(pixel) & vec2u(3)) == vec2u(0));
+  var color = view.background;
+  if (depth || blend > 0.0 || report) {
+    let width = site.posterWidth;
+    let local = (p - site.posterCenter) / vec2f(width, width * 1.5);
+    let uv = 0.005 + 0.99 * (1.0 - abs(fract(local * 0.5 + 0.25) * 2.0 - 1.0));
+    color = poster(site.id, uv, width * view.pixelRatio.x / (1.0 - zoom), report);
+  }
   let fade = view.fade * (1.0 - site.weight);
   if (chaos) {
     color = mix(color, view.background, 0.5 * fade);
-    return scenePixel(chaosColor(screen, color, edge, site.width), pool.indices, 0);
+    return scenePixel(chaosColor(screen, color, t, blend), pool.indices, 0);
   }
   color = duotone(color, 0.75 * fade);
   if (depth) { return scenePixel(color, pool.indices, edge / view.scale); }
-  let inset = (1.0 - view.softness) * view.border;
-  color = mix(view.background, color, smoothstep(inset, max(inset + 0.01, view.border), edge));
+  color = mix(view.background, color, blend);
   if (view.debug > 0.0 && length(p - site.center) < 1.5) { color = vec3f(1, 0, 0); }
   return scenePixel(color, pool.indices, 0);
 }
