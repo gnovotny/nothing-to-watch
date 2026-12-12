@@ -93,7 +93,7 @@ export default class BaseControls extends CustomEventTarget {
     if (this.isResizing) return
     if (Number.isNaN(position.x) || Number.isNaN(position.y)) return
     this.display.getPositionCellIndices(position).then((indices) => {
-      if (this.isResizing) return
+      if (this.isResizing || indices === null) return
       const primaryIndex = indices?.[0]
       if (primaryIndex === undefined) {
         console.warn('No cell found at position', {

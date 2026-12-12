@@ -28,9 +28,10 @@ export class Voroforce extends CustomEventTarget {
   simulationWarmedUp = false
   displayWarmedUp = false
 
-  constructor(container, config = {}) {
+  constructor(container, config, backend) {
     super()
-    this.config = mergeConfigs(defaultConfig, config)
+    this.backend = backend
+    this.config = mergeConfigs(defaultConfig, config ?? {})
     this.container = container
     this.init()
   }
@@ -55,6 +56,7 @@ export class Voroforce extends CustomEventTarget {
 
   handleMultiThreadingConfig() {
     this.multiThreading =
+      !this.backend &&
       this.config.multiThreading?.enabled &&
       typeof SharedArrayBuffer !== 'undefined'
 
@@ -100,8 +102,10 @@ export class Voroforce extends CustomEventTarget {
       this.multiThreading ? MultiThreadedSimulation : Simulation
     )(this.store, {
       onUpdated: this.onSimulationUpdated.bind(this),
+      gpu: this.backend?.gpu,
     })
-    this.display = new Display(this.store)
+    this.display =
+      this.backend?.createDisplay(this.store) ?? new Display(this.store)
     this.controls = new Controls(this.store, this.display)
   }
 
@@ -274,7 +278,43 @@ export class Voroforce extends CustomEventTarget {
     this.pendingResize = true
   }
 
+  recoverWebGL() {
+    console.warn(
+      'Returning to WebGL after WebGPU failure',
+      this.backend.gpu.failure,
+    )
+    this.display.dispose()
+    this.backend = undefined
+
+    // A canvas can only have one context type. Keep the container and its listeners.
+    const replacement = this.canvas.cloneNode(false)
+    delete replacement.dataset.renderer
+    this.canvas.replaceWith(replacement)
+    this.canvas = replacement
+    this.store.set('canvas', replacement)
+
+    // The GPU owned the full motion state. Restart at the grid, retaining IDs
+    // and selection. Resident layers must be uploaded to the new context.
+    for (const cell of this.cells) {
+      cell.x = cell.ix
+      cell.y = cell.iy
+      cell.vx = cell.vy = cell.initialVx = cell.initialVy = 0
+      cell.weight = 0
+    }
+    for (const layer of this.store.get('sharedLoadedMediaVersionLayersData')) {
+      for (let i = 0; i < layer.data.length; i++) {
+        if (layer.data[i] === 2) layer.data[i] = 0
+      }
+    }
+    this.simulation.forceStep.gpu = undefined
+    this.simulation.resize(this.dimensions)
+    this.display = new Display(this.store)
+    this.controls.display = this.display
+    this.displayWarmedUp = false
+  }
+
   update() {
+    if (this.backend?.gpu.failure) this.recoverWebGL()
     this.updateControls()
     this.updateSimulation()
     if (this.parallelDisplay) this.updateDisplay()
@@ -385,6 +425,6 @@ export class Voroforce extends CustomEventTarget {
   }
 }
 
-export default function voroforce(container, config) {
-  return new Voroforce(container, config).start()
+export default function voroforce(container, config, backend) {
+  return new Voroforce(container, config, backend).start()
 }

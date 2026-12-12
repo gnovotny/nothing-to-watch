@@ -96,6 +96,12 @@ export const getVoroforceConfig = (state: StoreState) => {
     config.multiThreading.webgpu = true
   }
 
+  if (
+    preset === VOROFORCE_PRESET.minimal &&
+    urlParams.get('renderer') === 'webgpu'
+  ) {
+    config.display.renderer = { ...config.display.renderer, webgpu: true }
+  }
   return config
 }
 

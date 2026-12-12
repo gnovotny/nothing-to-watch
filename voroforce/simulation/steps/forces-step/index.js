@@ -51,7 +51,7 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
   }
 
   handleForcesConfig() {
-    this.gpu?.reset()
+    this.gpu?.reset(this.latticeNeedsRefresh, this.globalConfig.lattice)
     const forcesConfig = this.config.forces
     this.isReusableSingleForceConfig = !Array.isArray(forcesConfig)
 
@@ -84,6 +84,18 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
       this.forces = [force]
       this.latticeNeedsRefresh = false
     } else {
+      if (
+        this.gpu?.originStep &&
+        forcesConfig.length === 1 &&
+        forcesConfig[0].type === 'origin'
+      ) {
+        this.forces = [
+          (alpha, decay) =>
+            this.gpu.originStep(this.cells, forcesConfig[0], alpha, decay),
+        ]
+        this.latticeNeedsRefresh = false
+        return
+      }
       this.reusableSingleForceBlueprint = undefined
       this.forces = []
       forcesConfig.forEach((forceConfig, index) => {

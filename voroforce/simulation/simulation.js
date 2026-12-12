@@ -5,8 +5,8 @@ import { updateNeighbors } from './steps/neighbors-step'
 export default class Simulation extends BaseSimulation {
   constructor(store, options) {
     super(store, options)
-    this.forceStep = new ForcesSimulationStep(this.store)
-    updateNeighbors(this.store)
+    this.forceStep = new ForcesSimulationStep(this.store, options)
+    if (!this.forceStep.gpu) updateNeighbors(this.store)
   }
 
   update() {
@@ -21,7 +21,7 @@ export default class Simulation extends BaseSimulation {
 
   resize(dimensions, onResize) {
     this.forceStep.resize(dimensions)
-    updateNeighbors(this.store)
+    if (!this.forceStep.gpu) updateNeighbors(this.store)
     onResize?.()
   }
 

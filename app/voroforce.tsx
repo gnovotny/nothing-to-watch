@@ -6,9 +6,9 @@ export function Voroforce() {
   const [error, setError] = useState<Error | null>(null)
 
   useEffect(() => {
-    const tryInit = () => {
+    const tryInit = async () => {
       try {
-        initVoroforce()
+        await initVoroforce()
       } catch (e) {
         setError(e as Error)
       }

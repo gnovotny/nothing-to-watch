@@ -380,7 +380,9 @@ export const omniForce = () => {
           pushAlignmentMaxLevelsX,
           alignmentPushYModMod,
         ])
-        return gpu.step(cells, frame, publishGpuCell).then(updateSharedData)
+        const pending = gpu.step(cells, frame, publishGpuCell)
+        if (pending) return pending.then(updateSharedData)
+        return updateSharedData()
       }
       latticeForcePass(alpha) // lattice pass must run in isolation (for reasons)
       mainForcePass(alpha)

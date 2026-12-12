@@ -1,3 +1,4 @@
+import cell from './cell.wgsl?raw'
 import {
   createComputePipeline,
   createFloatBuffer,
@@ -8,15 +9,16 @@ import shader from './lattice.wgsl?raw'
 const STRIDE = 5
 
 export class GpuLattice {
-  static async create() {
-    const device = await requestDevice()
+  static async create(requiredFeatures = []) {
+    const device = await requestDevice(requiredFeatures)
     try {
       const pipeline = await createComputePipeline(
         device,
         'Lattice forces',
-        shader,
+        cell + shader,
       )
-      return new GpuLattice(device, pipeline)
+      // biome-ignore lint/complexity/noThisInStatic: DirectLattice shares this factory.
+      return new this(device, pipeline)
     } catch (error) {
       device.destroy()
       throw error
@@ -42,8 +44,9 @@ export class GpuLattice {
   reset() {
     if (!this.states) return
     for (const buffer of [...this.states, this.origins, this.readback])
-      buffer.destroy()
+      buffer?.destroy()
     this.states = null
+    this.readback = null
   }
 
   seed(cells) {
@@ -51,19 +54,19 @@ export class GpuLattice {
     const origins = new Float32Array(cells.length * 2)
     for (let i = 0; i < cells.length; i++) {
       const cell = cells[i]
-      state[i * STRIDE] = cell.localX
-      state[i * STRIDE + 1] = cell.localY
+      state[i * STRIDE] = cell.x
+      state[i * STRIDE + 1] = cell.y
       state[i * STRIDE + 2] = cell.vx
       state[i * STRIDE + 3] = cell.vy
-      origins[i * 2] = cell.localIx
-      origins[i * 2 + 1] = cell.localIy
+      origins[i * 2] = cell.ix
+      origins[i * 2 + 1] = cell.iy
     }
     const { device, pipeline } = this
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
     this.origins = createFloatBuffer(
       device,
       'Lattice origins',
-      GPUBufferUsage.STORAGE,
+      GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       origins,
     )
     this.states = [
@@ -74,11 +77,6 @@ export class GpuLattice {
         size: state.byteLength,
       }),
     ]
-    this.readback = device.createBuffer({
-      label: 'WebGL motion bridge',
-      size: state.byteLength,
-      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-    })
     this.index = 0
     this.groups = this.states.map((input, i) =>
       device.createBindGroup({
@@ -90,25 +88,31 @@ export class GpuLattice {
     )
   }
 
-  async step(cells, frame, publish) {
+  encode(encoder, cells, frame) {
     if (this.failure) throw this.failure
     if (!this.states) this.seed(cells)
-    const { device, pipeline, readback } = this
+    const { device, pipeline } = this
     device.queue.writeBuffer(this.frame, 0, frame)
-    const encoder = device.createCommandEncoder()
     const pass = encoder.beginComputePass()
     pass.setPipeline(pipeline)
     pass.setBindGroup(0, this.groups[this.index])
     pass.dispatchWorkgroups(Math.ceil(cells.length / 128))
     pass.end()
     this.index = 1 - this.index
-    encoder.copyBufferToBuffer(
-      this.states[this.index],
-      0,
-      readback,
-      0,
-      readback.size,
-    )
+    return this.states[this.index]
+  }
+
+  async step(cells, frame, publish) {
+    const { device } = this
+    const encoder = device.createCommandEncoder()
+    const output = this.encode(encoder, cells, frame)
+    this.readback ??= device.createBuffer({
+      label: 'WebGL motion bridge',
+      size: output.size,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    })
+    const { readback } = this
+    encoder.copyBufferToBuffer(output, 0, readback, 0, readback.size)
     device.queue.submit([encoder.finish()])
     await readback.mapAsync(GPUMapMode.READ)
     try {

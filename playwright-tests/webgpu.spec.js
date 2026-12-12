@@ -110,3 +110,62 @@ test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async
   expect(metrics.worst).toBeLessThan(1)
   expect(metrics.mediaDifferences).toBe(0)
 })
+
+test('Minimal renders and picks from GPU motion, then recovers from device loss', async ({
+  page,
+}) => {
+  await page.goto('/?renderer=webgpu&preset=minimal&cells=10000')
+  const supported = await page.evaluate(async () => {
+    const adapter = await navigator.gpu?.requestAdapter()
+    return adapter?.features.has('texture-compression-bc')
+  })
+  test.skip(!supported, 'Requires WebGPU with BC textures')
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.evaluate(async () => {
+    const { store } = await import('/app/store/index.ts')
+    const { initVoroforce } = await import('/app/vf/init-voroforce.ts')
+    store.getState().setMode(0)
+    await initVoroforce({ force: true })
+    window.instance = store.getState().voroforce
+  })
+  await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(1)
+  await page.waitForFunction(
+    () =>
+      window.instance.cells.focused && window.instance.loader.loadedIndex > 0,
+  )
+  const check = async () =>
+    page.evaluate(async () => {
+      const { display, dimensions, cells } = window.instance
+      const position = { x: dimensions.width / 2, y: dimensions.height / 2 }
+      const ids = await display.getPositionCellIndices(position)
+      return {
+        valid:
+          ids.length === 4 &&
+          new Set(ids).size === 4 &&
+          ids.every(
+            (i) => !!cells[i] && Number.isFinite(cells[i].x + cells[i].y),
+          ),
+        direct:
+          !display.gpu.readback &&
+          display.gpu.states.includes(display.previousMotion),
+        failed: !!display.gpu.failure,
+      }
+    })
+  expect(await check()).toEqual({ valid: true, direct: true, failed: false })
+  await page.setViewportSize({ width: 855, height: 725 })
+  await page.waitForFunction(
+    () =>
+      window.instance.canvas.width ===
+      Math.round(855 * window.instance.dimensions.pixelRatio),
+  )
+  expect(await check()).toEqual({ valid: true, direct: true, failed: false })
+  await page.evaluate(() => window.instance.display.device.destroy())
+  await page.waitForFunction(
+    () => window.instance.display.gl && window.instance.displayWarmedUp,
+  )
+  expect(await page.evaluate(() => window.instance.display.gl.getError())).toBe(
+    0,
+  )
+  expect(errors).toEqual([])
+})

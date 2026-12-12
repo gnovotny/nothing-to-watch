@@ -5,7 +5,9 @@ import { initVoroforceIntegrations } from './integrations'
 import type { VoroforceInstance } from './types'
 import { getVoroforceConfig, getVoroforceConfigUniforms } from './utils'
 
-export const initVoroforce = ({
+let generation = 0
+
+export const initVoroforce = async ({
   // biome-ignore lint/style/noNonNullAssertion: exists
   container = document.getElementById('voroforce')!,
   force,
@@ -18,9 +20,25 @@ export const initVoroforce = ({
   if (!force && !state.preset) return
 
   const config = getVoroforceConfig(state)
+  const request = ++generation
+  let backend:
+    | Awaited<ReturnType<typeof import('√/webgpu/minimal').prepareMinimal>>
+    | undefined
+  if (config.display.renderer?.webgpu) {
+    try {
+      const { prepareMinimal } = await import('√/webgpu/minimal')
+      backend = await prepareMinimal()
+    } catch (error) {
+      console.warn('Using WebGL renderer', error)
+    }
+    if (request !== generation || store.getState().preset !== state.preset) {
+      backend?.gpu.dispose()
+      return
+    }
+  }
   store.setState({
     container,
-    voroforce: voroforce(container, config) as VoroforceInstance,
+    voroforce: voroforce(container, config, backend) as VoroforceInstance,
     config,
     configUniforms: getVoroforceConfigUniforms(config, state.mode, state.theme),
   })

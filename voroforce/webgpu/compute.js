@@ -1,8 +1,8 @@
 // Keep device ownership with the caller so compute and rendering can share it.
-export async function requestDevice() {
+export async function requestDevice(requiredFeatures = []) {
   const adapter = await navigator.gpu?.requestAdapter()
   if (!adapter) throw new Error('No WebGPU adapter available')
-  return adapter.requestDevice()
+  return adapter.requestDevice({ requiredFeatures })
 }
 
 export function createFloatBuffer(device, label, usage, data) {

@@ -1,0 +1,162 @@
+// All geometry is in CSS pixels, with the origin at the top left.
+struct View {
+  size: vec2f, cols: f32, count: f32,
+  smoothCenter: vec2f, slowCenter: vec2f,
+  center: vec2f, radius: f32, strength: f32,
+  focus: f32, weight: f32, power: f32, aspect: f32,
+  background: vec3f, fade: f32,
+  pixelRatio: vec2f, border: f32, roundness: f32,
+  low: vec4f, mid: vec4f, high: vec4f,
+  probe: f32, time: f32, ripple: f32, debug: f32,
+}
+@group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var<storage, read> motion: array<Cell>;
+@group(0) @binding(2) var<storage, read> ids: array<u32>;
+@group(0) @binding(3) var<storage, read_write> cache: array<Site>;
+@group(0) @binding(4) var<storage, read> sites: array<Site>;
+@group(0) @binding(5) var history: texture_2d<u32>;
+@group(0) @binding(6) var filtering: sampler;
+@group(0) @binding(7) var low: texture_2d_array<f32>;
+@group(0) @binding(8) var mid: texture_2d_array<f32>;
+@group(0) @binding(9) var high: texture_2d_array<f32>;
+@group(0) @binding(10) var<storage, read> resident: array<u32>;
+
+fn neighbor(i: u32, x: i32, y: i32) -> u32 {
+  let cols = i32(view.cols);
+  let col = i32(i) % cols + x;
+  let j = u32(i32(i) + y * cols + x);
+  return select(u32(view.count), j, col >= 0 && col < cols && j < u32(view.count));
+}
+
+@compute @workgroup_size(128)
+fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
+  let i = invocation.x;
+  if (i >= u32(view.count)) { return; }
+  let p = vec2f(motion[i].x, motion[i].y);
+  var weight = cache[i].weight * 0.9;
+  if (weight < 0.001) { weight = 0.0; }
+  if (f32(i) == view.focus) { weight = view.weight; }
+  var lo = vec2f(1e10);
+  var hi = vec2f(-1e10);
+  var sum = vec2f(0);
+  var n = 0.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let j = neighbor(i, x, y);
+      if (j == i || j >= u32(view.count)) { continue; }
+      let midpoint = (p + vec2f(motion[j].x, motion[j].y)) * 0.5;
+      sum += midpoint;
+      lo = min(lo, midpoint);
+      hi = max(hi, midpoint);
+      n += 1.0;
+    }
+  }
+  let span = max(hi - lo, vec2f(1));
+  let width = max(max(span.x, span.y / 1.5), sqrt(view.power * weight) * 1.5);
+  cache[i] = Site(p, weight, ids[i], vec4f(sum / max(n, 1.0), width, width * 1.5));
+}
+
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0, 1);
+}
+
+struct Pool { d: vec4f, indices: vec4u }
+fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
+  if (i >= u32(view.count) || any((*pool).indices == vec4u(i))) { return; }
+  let site = sites[i];
+  let delta = (p - site.center) * vec2f(view.aspect, 1);
+  let d = dot(delta, delta) - site.weight * view.power;
+  let old = (*pool).d;
+  if (d >= old.w) { return; }
+  let before = vec4f(d) < old;
+  let shift = vec4<bool>(false, before.xyz);
+  (*pool).d = select(select(old, vec4f(d), before), old.xxyz, shift);
+  let indices = (*pool).indices;
+  (*pool).indices = select(select(indices, vec4u(i), before), indices.xxyz, shift);
+}
+
+fn probe(pool: ptr<function, Pool>, pixel: vec2i, p: vec2f) {
+  let samplePixel = clamp(pixel, vec2i(0), vec2i(textureDimensions(history)) - 1);
+  let candidates = textureLoad(history, samplePixel, 0) - 1u;
+  for (var k = 0; k < 4; k++) { consider(pool, candidates[k], p); }
+}
+
+fn search(pixel: vec2i, p: vec2f) -> Pool {
+  var pool = Pool(vec4f(1e30), vec4u(0xffffffffu));
+  let radius = i32(view.probe);
+  probe(&pool, pixel, p);
+  probe(&pool, pixel + vec2i(radius, 0), p);
+  probe(&pool, pixel - vec2i(radius, 0), p);
+  probe(&pool, pixel + vec2i(0, radius), p);
+  probe(&pool, pixel - vec2i(0, radius), p);
+  if (pool.indices.x == 0xffffffffu || view.radius == 0.0) {
+    // During the intro the whole grid contracts. Seed from its current extent.
+    let last = sites[u32(view.count) - 1u].center;
+    let start = sites[0].center;
+    let rows = ceil(view.count / view.cols);
+    let dx = (sites[u32(view.cols) - 1u].center.x - start.x) / max(1.0, view.cols - 1.0);
+    let dy = (last.y - start.y) / max(1.0, rows - 1.0);
+    let cell = max(round((p - start) / max(vec2f(dx,dy), vec2f(0.01))), vec2f(0));
+    let i = cell.y * view.cols + min(view.cols - 1.0, cell.x);
+    consider(&pool, u32(min(i, view.count - 1.0)), p);
+  }
+  let center = pool.indices.x;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      consider(&pool, neighbor(center, x, y), p);
+    }
+  }
+  return pool;
+}
+
+fn atlas(tex: texture_2d_array<f32>, grid: vec4f, id: u32, uv: vec2f, layer: u32) -> vec3f {
+  let tile = vec2u(id % u32(grid.x), (id / u32(grid.x)) % u32(grid.y));
+  let pad = 0.5 * grid.xy / vec2f(textureDimensions(tex));
+  let coord = (vec2f(tile) + clamp(uv, pad, 1.0 - pad)) / grid.xy;
+  return textureSampleLevel(tex, filtering, coord, i32(layer), 0).rgb;
+}
+fn poster(id: u32, uv: vec2f, width: f32) -> vec3f {
+  let h = id / u32(view.high.x * view.high.y) % u32(view.high.z);
+  let m = id / u32(view.mid.x * view.mid.y) % u32(view.mid.z);
+  if (width > 16.0 && resident[u32(view.high.w) + h] != 0u) { return atlas(high, view.high, id, uv, h); }
+  if (width > 5.0 && resident[u32(view.mid.w) + m] != 0u) { return atlas(mid, view.mid, id, uv, m); }
+  return atlas(low, view.low, id, uv, id / u32(view.low.x * view.low.y) % u32(view.low.z));
+}
+
+struct Fragment { @location(0) color: vec4f, @location(1) indices: vec4u }
+fn falloff(v: vec2f) -> f32 {
+  let t = clamp(dot(v, v) / max(view.radius * view.radius, 0.001), 0.0, 1.0);
+  if (t > 0.5) { return t*t*t / (3.0*t*t - 3.0*t + 1.0); }
+  return t*t*t*(t*(6.0*t - 15.0) + 10.0);
+}
+
+@fragment fn fragment(@builtin(position) pixel: vec4f) -> Fragment {
+  let screen = pixel.xy / view.pixelRatio;
+  let delta = screen - view.center;
+  let r = length(delta);
+
+  let wave = sin(30.0 * r / max(view.radius, 1.0) - view.time * 2.0);
+  let blend = min(falloff(delta), min(falloff(screen - view.smoothCenter), falloff(screen - view.slowCenter)));
+  let zoom = (1.0 - blend) * view.strength;
+  let p = screen - delta * zoom * (1.0 + view.ripple * wave * 0.02);
+  let pool = search(vec2i(pixel.xy), p);
+  let site = sites[pool.indices.x];
+  var edge = 1e10;
+  let rounding = max(0.5 * view.roundness * sqrt(site.bounds.z), 0.001);
+  for (var k = 1; k < 4; k++) {
+    let j = pool.indices[k];
+    if (j >= u32(view.count)) { break; }
+    let diff = (sites[j].center - site.center) * vec2f(view.aspect*view.aspect, 1.0);
+    let d = (pool.d[k] - pool.d.x) / max(2.0 * length(diff), 0.001);
+    let h = max(rounding - abs(edge - d), 0.0);
+    edge = min(edge, d) - 0.25 * h*h / rounding;
+  }
+  let uv = 1.0 - abs(fract((p - site.bounds.xy) / site.bounds.zw * 0.5 + 0.25) * 2.0 - 1.0);
+  var color = poster(site.id, uv, site.bounds.z * view.pixelRatio.x / (1.0 - zoom));
+  let grey = dot(color, vec3f(0.299, 0.587, 0.114));
+  color = mix(color, vec3f(grey), 0.75 * view.fade * (1.0 - site.weight));
+  let border = view.border;
+  color = mix(view.background, color, smoothstep(0.05 * border, max(0.01, border), edge));
+  if (view.debug > 0.0 && length(p - site.center) < 1.5) { color = vec3f(1, 0, 0); }
+  return Fragment(vec4f(color, 1), pool.indices + 1u);
+}

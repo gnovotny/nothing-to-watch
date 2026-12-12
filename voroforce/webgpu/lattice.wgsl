@@ -1,8 +1,3 @@
-// Scalar fields keep the temporary WebGL readback tightly packed (20 bytes).
-struct Cell {
-  x: f32, y: f32, vx: f32, vy: f32, pushed: f32,
-}
-
 struct Frame {
   cols: f32, focus: f32, levels: f32, spring: f32,
   linkSize: vec2f, springAxes: vec2f,
