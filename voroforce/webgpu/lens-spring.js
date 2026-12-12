@@ -49,7 +49,8 @@ export class LensSpring {
     this.pointerY = y
     // Mouse events can arrive several ticks apart. Smooth signed velocity
     // before normalizing so one event cannot open and close the whole lens.
-    if (!pointer || dx * dx + dy * dy > (0.35 * scale) ** 2) {
+    const tracking = pointer && dx * dx + dy * dy <= (0.35 * scale) ** 2
+    if (!tracking) {
       this.speedX = this.speedY = 0
     } else {
       // Follow sustained movement more closely through reversals.
@@ -66,10 +67,22 @@ export class LensSpring {
     this.travel =
       (available * speed2) / (speed2 + 0.001 ** 2) / (1 + speed2 / 0.025 ** 2)
     const gain = (available * Math.sqrt(speed2)) / (speed2 + 0.007 ** 2)
-    this.previousLeadX = this.leadX
-    this.previousLeadY = this.leadY
+    const lx = this.leadX
+    const ly = this.leadY
+    this.previousLeadX = lx
+    this.previousLeadY = ly
     this.leadX += 0.32 * (this.speedX * gain - this.leadX)
     this.leadY += 0.32 * (this.speedY * gain - this.leadY)
+
+    // Stretch alone cannot distinguish a reversal from steady travel.
+    // Braking compresses the old axis and releases the sides. The squared
+    // lead keeps small corrections quiet, including near a focused poster.
+    if (tracking) {
+      const braking = lx * (lx - this.leadX) + ly * (ly - this.leadY)
+      const impulse = 0.09 * available * Math.max(0, braking)
+      this.vx -= impulse * (lx * lx - ly * ly)
+      this.vy -= impulse * 2 * lx * ly
+    }
   }
 
   step(dx, dy, scale) {

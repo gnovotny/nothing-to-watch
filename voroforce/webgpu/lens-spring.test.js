@@ -115,3 +115,51 @@ test('moving inside a strongly focused poster leaves the lens settled', () => {
     expect([lens.leadY, lens.handoff]).toEqual([0, 0])
   }
 })
+
+function sweep(dx, dy) {
+  const lens = new LensSpring()
+  let x = 0
+  let y = 0
+  const advance = (vx, vy, steps) => {
+    for (let i = 0; i < steps; i++) {
+      x += vx
+      y += vy
+      lens.approach({ x, y }, 300)
+      lens.step(vx, vy, 300)
+    }
+  }
+  advance(dx, dy, 35)
+  return { lens, advance }
+}
+
+test('a reversal briefly squeezes the previous stretch axis, then recovers', () => {
+  const { lens, advance } = sweep(10, 0)
+  const cruising = lens.x
+  advance(-10, 0, 4)
+  expect(lens.x).toBeLessThan(cruising / 2)
+  expect(lens.y).toBe(0)
+  advance(-10, 0, 30)
+  expect(lens.x).toBeCloseTo(cruising, 3)
+})
+
+test('a diagonal stop releases sideways and settles without residual motion', () => {
+  const { lens, advance } = sweep(7, 7)
+  advance(0, 0, 7)
+  expect(lens.x).toBe(0)
+  expect(lens.y).toBeLessThan(-0.02)
+  advance(0, 0, 50)
+  expect(lens.y).toBeCloseTo(0, 4)
+})
+
+test('settled focus, selection and pointer jumps add no braking impulse', () => {
+  for (const [pointer, weight] of [
+    [{ x: 351, y: 0 }, 0.7],
+    [null, 0],
+    [{ x: 800, y: 0 }, 0],
+  ]) {
+    const { lens } = sweep(10, 0)
+    const before = [lens.vx, lens.vy]
+    lens.approach(pointer, 300, weight)
+    expect([lens.vx, lens.vy]).toEqual(before)
+  }
+})
