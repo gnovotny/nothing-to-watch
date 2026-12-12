@@ -208,6 +208,7 @@ export default class BaseScene {
       this.app.renderer.instance.render({
         scene: this.mainMesh,
         sort: false,
+        update: false,
         camera: this.camera,
         target: this.activeMainRenderTarget,
       })
@@ -229,6 +230,7 @@ export default class BaseScene {
       this.app.renderer.instance.render({
         scene: this.postMesh,
         sort: false,
+        update: false,
         camera: this.camera,
         target: this.activePostRenderTarget,
       })
@@ -251,6 +253,7 @@ export default class BaseScene {
       this.app.renderer.instance.render({
         scene: this.devPointsMesh,
         sort: false,
+        update: false,
         camera: this.camera,
         target: this.activeMainRenderTarget,
         clear: false,

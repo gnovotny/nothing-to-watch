@@ -114,6 +114,7 @@ export default class Scene extends BaseScene {
       this.app.renderer.instance.render({
         scene: this.mediaBoundsMesh,
         sort: false,
+        update: false,
         target: this.mediaBoundsTarget,
         clear: false,
       })

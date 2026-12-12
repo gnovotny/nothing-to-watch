@@ -97,6 +97,8 @@ export default class Renderer {
     if (scene.children.length === 0) return
     this.instance.render({
       scene,
+      // Screen-space meshes use fixed identity transforms.
+      update: false,
       sort: scene.children.length > 1 || scene.children[0].children.length > 0,
       camera: this.app.controls?.camera,
     })
