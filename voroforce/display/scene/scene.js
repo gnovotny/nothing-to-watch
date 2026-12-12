@@ -108,6 +108,7 @@ export default class Scene extends BaseScene {
   }
 
   updateMain() {
+    this.updateCellWeightsTexture()
     if (this.mediaBoundsMesh) {
       this.app.renderer.instance.render({
         scene: this.mediaBoundsMesh,
@@ -139,7 +140,6 @@ export default class Scene extends BaseScene {
 
   beforeUpdateCustom() {
     this.cellCoordsTexture.needsUpdate = true
-    this.cellWeightsTexture.needsUpdate = true
     const revision = Atomics.load(this.mediaVersionRevision, 0)
     if (revision !== this.lastMediaVersionRevision) {
       this.cellMediaVersionsTexture.needsUpdate = true
@@ -250,7 +250,39 @@ export default class Scene extends BaseScene {
     })
   }
 
+  updateCellWeightsTexture() {
+    const texture = this.cellWeightsTexture
+    // OGL uploads the full image the first time the shader samples it.
+    if (!texture.store.image) return
+
+    const rows = this.dirtyWeightRows
+    const gl = this.gl
+    for (let row = 0; row < rows.length; row++) {
+      if (!Atomics.load(rows, row)) continue
+      // Clear before reading so a concurrent write schedules another upload.
+      Atomics.store(rows, row, 0)
+      texture.bind()
+      if (texture.glState.flipY) {
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+        texture.glState.flipY = false
+      }
+      gl.texSubImage2D(
+        texture.target,
+        0,
+        0,
+        row,
+        texture.width,
+        1,
+        texture.format,
+        texture.type,
+        texture.image,
+        row * texture.width,
+      )
+    }
+  }
+
   initCellWeightsTexture() {
+    this.dirtyWeightRows = this.store.get('sharedDirtyWeightRows')
     this.cellWeightsTexture = new Texture(this.gl, {
       width: this.store.get('sharedCellWeightsTextureWidth'),
       height: this.store.get('sharedCellWeightsTextureHeight'),

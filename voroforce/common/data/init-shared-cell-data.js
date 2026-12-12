@@ -70,6 +70,12 @@ const initSharedCellWeightsData = (cellOptions, config) => {
   const sharedCellWeights = new Float32Array(sharedCellWeightsBuffer)
 
   return {
+    sharedDirtyWeightRows: new Uint8Array(
+      arrayBuffer(
+        sharedCellWeightsTextureHeight,
+        config.multiThreading?.enabled,
+      ),
+    ),
     sharedCellWeightsBuffer,
     sharedCellWeights,
     sharedCellWeightsTextureWidth,
@@ -171,6 +177,7 @@ export const initSharedCellData = (cellOptions, config) => {
           cellCoordsData.sharedCellCoords,
           sharedCellAttributes,
           cellWeightsData.sharedCellWeights,
+          cellWeightsData.sharedDirtyWeightRows,
           cellMediaVersionsData.sharedCellMediaVersions,
           cellIdsData.sharedCellIds,
         ),

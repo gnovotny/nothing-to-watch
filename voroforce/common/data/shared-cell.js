@@ -14,12 +14,14 @@ export class SharedCell {
     cellCoordsArray,
     cellAttributesArray,
     cellWeightsArray,
+    dirtyWeightRows,
     cellMediaVersionsArray,
     cellIdsArray,
   ) {
     this.cellCoordsArray = cellCoordsArray
     this.cellAttributesArray = cellAttributesArray
     this.cellWeightsArray = cellWeightsArray
+    this.dirtyWeightRows = dirtyWeightRows
     this.cellMediaVersionsArray = cellMediaVersionsArray
     this.cellIdsArray = cellIdsArray
 
@@ -185,7 +187,12 @@ export class SharedCell {
   }
 
   set weight(v) {
-    this.cellWeightsArray[this.weightIndex] = v
+    const weight = Math.fround(v)
+    if (this.cellWeightsArray[this.weightIndex] === weight) return
+    this.cellWeightsArray[this.weightIndex] = weight
+    // The weights texture is square, with one flag per row.
+    const row = Math.floor(this.weightIndex / this.dirtyWeightRows.length)
+    Atomics.store(this.dirtyWeightRows, row, 1)
   }
 
   get weight() {
