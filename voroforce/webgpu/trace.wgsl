@@ -47,7 +47,19 @@ fn trace(pixel: vec2f) -> Hit {
   let scale = halfFrame * view.size.y / view.size;
   let direction = vec3f(ray.xy * scale, ray.z);
   var p = vec3f(origin.xy * scale + halfFrame, origin.z) + direction * (1.0 - strength);
-  let steps = 40.0 * strength;
+  var steps = 40.0 * strength;
+  if (!foveated && view.frameSize.x < canvasSize().x) {
+    // During reduced-resolution motion, approximate the first few steps
+    // away from focus with a flat surface midway through the relief range.
+    // Each step leaves (1 - stride * ray.z) of the vertical gap.
+    let skip = 6.0 * (1.0 - smoothstep(0.55, 0.78, strength));
+    if (skip > 0.0) {
+      let remaining = pow(1.0 - 0.28 * strength * ray.z, skip);
+      let gap = (1.0 - 0.5 * 0.65) * relief - p.z;
+      p += direction * (gap * (1.0 - remaining) / ray.z);
+      steps -= skip;
+    }
+  }
   for (var i = 1.0; i < steps; i += 1.0) {
     let distance = (1.0 - height(p.xy, limit)) * relief - p.z;
     if (abs(distance) < 0.01) { break; }
