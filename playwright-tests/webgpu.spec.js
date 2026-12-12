@@ -902,8 +902,12 @@ test.describe('WebGPU resolution', () => {
     const ids = await page.evaluate(async () => {
       const { controls, display } = window.instance
       controls.attach()
-      controls.options.freezeOnJolt = controls.options.freezeOnShake = false
-      controls.rawPosition = { x: 1840, y: 940 }
+      // Keep the initial motion scale for the boundary check even if a
+      // slow browser frame would otherwise outlast a single gesture.
+      controls.update = () => {
+        controls.pointer.speedScale = 1
+      }
+      display.quality.sample = () => {}
       while (display.frame.width !== 2560)
         await new Promise(requestAnimationFrame)
       // Canvas pixel (2515, 1354) has its center exactly at (1677, 903)
