@@ -9,6 +9,7 @@ export function wakeSampling(enabled) {
 
 const HZ = 120
 const MAX_STEPS = 6
+const ECHO_TICKS = 36
 const STRIDE = 256
 
 export class Wake {
@@ -32,6 +33,9 @@ export class Wake {
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       }),
     )
+    // Delay the original path in simulation ticks so turns survive a reversal.
+    this.echo = new Float32Array(ECHO_TICKS * 5)
+    this.cursor = 0
     this.params = new Float32Array((MAX_STEPS * STRIDE) / 4)
     this.buffer = device.createBuffer({
       size: this.params.byteLength,
@@ -47,7 +51,7 @@ export class Wake {
               resource: {
                 buffer: this.buffer,
                 offset: step * STRIDE,
-                size: 24,
+                size: 48,
               },
             },
             { binding: 1, resource: { buffer: state } },
@@ -70,6 +74,7 @@ export class Wake {
       this.x = x
       this.y = y
       this.vx = this.vy = 0
+      this.echo.fill(0)
     }
     const ticks = reset ? 1 : Math.floor((time - this.time) * HZ)
     if (ticks < 1) return
@@ -90,6 +95,15 @@ export class Wake {
       this.params[a + 4] =
         Math.min(1.8, Math.max(0, speed - 0.05)) * (0.65 - 0.24 * resonance)
       this.params[a + 5] = speed
+
+      // Replay only the leading crest. Slow movement and breathing stay quiet.
+      const gain = 0.3 * Math.min(1, Math.max(0, (speed - 0.75) / 0.85))
+      for (let k = 0; k < 5; k++) {
+        this.params[a + 6 + k] = this.echo[this.cursor + k]
+        this.echo[this.cursor + k] = this.params[a + k]
+      }
+      this.echo[this.cursor + 4] *= gain
+      this.cursor = (this.cursor + 5) % this.echo.length
     }
     this.x = x
     this.y = y

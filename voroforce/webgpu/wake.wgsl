@@ -1,11 +1,20 @@
 // One 1/120 s step. Store height and vertical velocity in grid units.
 struct Stroke {
   center: vec2f, direction: vec2f, amplitude: f32, speed: f32,
+  echoCenter: vec2f, echoDirection: vec2f, echoAmplitude: f32,
 }
 @group(0) @binding(0) var<uniform> stroke: Stroke;
 @group(0) @binding(1) var<storage, read> surface: array<vec2f>;
 @group(0) @binding(2) var<storage, read_write> next: array<vec2f>;
 @group(0) @binding(3) var slopes: texture_storage_2d<rgba16float, write>;
+
+// Height and velocity of a crest moving along the stroke. Velocity is
+// minus the wave speed times the directional derivative of the height.
+const waveSpeed = 0.54;
+fn crest(along: f32, across: f32, width: f32, amplitude: f32) -> vec2f {
+  let impulse = amplitude * exp(-0.5 * (along * along + across * across));
+  return impulse * vec2f(along, -(waveSpeed / width) * (1.0 - along * along));
+}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -28,30 +37,30 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // Strong fronts carry farther. Use local motion so a new gesture
   // cannot change the viscosity of a wake across the screen.
   let gradient = 0.5 * vec2f(right.x - left.x, bottom.x - top.x);
-  let speed = 0.54; // Wave propagation in grid cells per step.
-  let energy = dot(gradient, gradient) + state.y * state.y / (speed * speed);
+  let energy = dot(gradient, gradient) + state.y * state.y / (waveSpeed * waveSpeed);
   let flow = smoothstep(0.012, 0.20, energy);
   let viscosity = mix(0.075, 0.025, flow);
   let retention = mix(0.967, 0.986, flow);
   let damping = mix(0.78, retention, smoothstep(0.0, 16.0, min(edge.x, edge.y)));
-  var velocity = damping * state.y + dot(laplacian, vec2f(speed * speed, viscosity));
-  var height = state.x + velocity;
-  // Inject a broad crest across the stroke, with a trough behind it.
-  // The initial velocity is -speed * directional derivative of the height
-  // impulse, favouring propagation along the gesture even after release.
+  let velocity = damping * state.y + dot(laplacian, vec2f(waveSpeed * waveSpeed, viscosity));
+  var result = vec2f(state.x + velocity, velocity);
   let offset = p - stroke.center;
   let fast = smoothstep(0.2, 1.8, stroke.speed);
   let width = mix(8.0, 5.0, fast);
   let along = dot(offset, stroke.direction) / width;
   let across = dot(offset, vec2f(-stroke.direction.y, stroke.direction.x)) / mix(19.0, 15.0, fast);
-  let impulse = stroke.amplitude * exp(-0.5 * (along * along + across * across));
-  height += impulse * along;
-  velocity -= impulse * (speed / width) * (1.0 - along * along);
+  result += crest(along, across, width, stroke.amplitude);
+  if (stroke.echoAmplitude > 0.0) {
+    let delta = p - stroke.echoCenter;
+    let dir = stroke.echoDirection;
+    result += crest(dot(delta, dir) / 4.0, dot(delta, vec2f(-dir.y, dir.x)) / 12.0,
+                    4.0, stroke.echoAmplitude);
+  }
   // Push fluid out to either side of the path. The balanced cross section
   // leaves two trailing ridges without raising the mean surface level.
   let lateral = across * 2.4;
   let trough = exp(-0.5 * (along * along + lateral * lateral));
-  velocity -= 0.058 * stroke.amplitude * (1.0 - lateral * lateral) * trough;
-  next[i] = vec2f(height, velocity);
+  result.y -= 0.058 * stroke.amplitude * (1.0 - lateral * lateral) * trough;
+  next[i] = result;
   textureStore(slopes, id.xy, vec4f(gradient, 0, 0));
 }
