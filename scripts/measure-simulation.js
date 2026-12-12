@@ -14,13 +14,14 @@ export async function measureSimulation({
   const engine = store.getState().voroforce
   const { display, controls } = engine
   const { device, gpu, pipelines } = display
+  const profiler = window.frameProfiler
   if (
     !device ||
     engine.cells.length !== cells ||
     pipelines.mesh !== (geometry === 'mesh') ||
     !!display.edges !== (preset === 'depth') ||
-    display.frame.width !== width ||
-    display.frame.height !== height
+    display.canvas.width !== width ||
+    display.canvas.height !== height
   )
     throw new Error('Unexpected simulation or renderer')
 
@@ -33,6 +34,7 @@ export async function measureSimulation({
     [pipelines.coarse, 'coarse'],
     [pipelines.refine, 'refine'],
     [pipelines.post, 'depth'],
+    [pipelines.present, 'present'],
   ])
   const queries = device.createQuerySet({ type: 'timestamp', count: 32 })
   const stride = 256
@@ -49,6 +51,7 @@ export async function measureSimulation({
   const nextFrame = () =>
     new Promise((resolve) => requestAnimationFrame(resolve))
   const results = {}
+  const startupUploads = profiler?.attach(display)
   for (const mode of ['breathing', 'slow', 'fast', 'selected']) {
     if (mode === 'breathing') controls.freezePointer()
     if (mode === 'slow') {
@@ -57,7 +60,12 @@ export async function measureSimulation({
     }
     if (mode === 'selected') {
       controls.freezePointer()
-      controls.selectCell(engine.cells.focusedIndex)
+      if (profiler) {
+        // Let the fast sweep settle before requesting a normal selection.
+        for (let i = 0; i < 120 && controls.selectableIndex() == null; i++)
+          await nextFrame()
+        controls.requestSelection({ index: engine.cells.focusedIndex })
+      } else controls.selectCell(engine.cells.focusedIndex)
       await new Promise((resolve) => setTimeout(resolve, 1800))
       if (!engine.cells.selected) throw new Error('Selection failed')
     }
@@ -70,11 +78,21 @@ export async function measureSimulation({
         y: height / 2 + offset * 0.6,
       }
     }
+    let previous
     for (let i = 0; i < 30; i++) {
       move(i)
-      await nextFrame()
+      previous = await nextFrame()
     }
+    const intervals = []
+    profiler?.start()
     const submissions = []
+    const timer = display.timer
+    const resolveTimer = timer?.resolve
+    // Our per-pass timestamps replace the adaptive timer's writes. Feed
+    // the same prepare-to-present interval back to the quality controller.
+    const feedback = new WeakMap()
+    if (timer)
+      timer.resolve = (encoder, staging) => feedback.set(encoder, staging)
     device.createCommandEncoder = (...args) => {
       const encoder = create(...args)
       const passes = []
@@ -109,7 +127,25 @@ export async function measureSimulation({
             data,
             stride * submissions.length,
           )
-          submissions.push(passes)
+          const staging = feedback.get(encoder)
+          if (staging) {
+            const offset = stride * submissions.length
+            encoder.copyBufferToBuffer(
+              data,
+              offset + 16 * passes.indexOf('prepare'),
+              staging,
+              0,
+              8,
+            )
+            encoder.copyBufferToBuffer(
+              data,
+              offset + 16 * passes.length - 8,
+              staging,
+              8,
+              8,
+            )
+          }
+          submissions.push({ passes, frame: intervals.length })
         }
         return finish(...args)
       }
@@ -118,9 +154,13 @@ export async function measureSimulation({
     let speed = 0
     for (let i = 30; i < 120; i++) {
       move(i)
-      await nextFrame()
+      const now = await nextFrame()
+      intervals.push(now - previous)
+      previous = now
       speed += controls.pointer.speedScale
     }
+    const report = profiler?.stop(intervals)
+    if (timer) timer.resolve = resolveTimer
     device.createCommandEncoder = create
     const encoder = create()
     encoder.copyBufferToBuffer(data, 0, read, 0, stride * submissions.length)
@@ -128,14 +168,17 @@ export async function measureSimulation({
     await read.mapAsync(GPUMapMode.READ)
     const t = new BigUint64Array(read.getMappedRange())
     const samples = { physics: [], prepare: [], pick: [], render: [] }
-    submissions.forEach((passes, slot) => {
+    const gpuFrames = intervals.map(() => 0)
+    submissions.forEach(({ passes, frame }, slot) => {
       const start = (slot * stride) / 8
       let firstRender
       passes.forEach((pass, i) => {
         if (!pass) throw new Error('Unknown GPU pass')
         const k = start + 2 * i
         samples[pass] ??= []
-        samples[pass].push(Number(t[k + 1] - t[k]))
+        const ns = Number(t[k + 1] - t[k])
+        samples[pass].push(ns)
+        gpuFrames[frame] += ns / 1e6
         if (['scene', 'coarse', 'refine'].includes(pass)) firstRender ??= k
       })
       if (firstRender !== undefined)
@@ -155,6 +198,7 @@ export async function measureSimulation({
     // increment. Include zero-duration samples in the arithmetic mean.
     const mean = (a) => a.reduce((sum, v) => sum + v, 0) / a.length
     results[mode] = {
+      ...report?.(gpuFrames),
       frames: samples.render.length,
       ticks: samples.physics.length,
       picks: samples.pick.length,
@@ -167,5 +211,5 @@ export async function measureSimulation({
       ),
     }
   }
-  return { results }
+  return { startupUploads, results }
 }

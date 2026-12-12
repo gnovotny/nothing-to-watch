@@ -1,8 +1,10 @@
 // Start Vite first. Run with node scripts/benchmark-geometry.js.
 // Each comma-separated case gives preset, geometry, cells, height and optional search mode.
 // Add --simulation to report per-pass GPU timings for four interaction states.
+// Use --profile for CPU, GPU, frame pacing, picks and uploads at automatic resolution.
 import { chromium } from '@playwright/test'
 import { measureSimulation } from './measure-simulation.js'
+import { installFrameProfiler } from './profile-frames.js'
 
 // Keep instrumentation out of the production renderer. At full resolution
 // Depth is the last render pass, even when Voronoi uses a coarse pass.
@@ -119,11 +121,12 @@ async function measure({ preset, geometry, width, height }) {
 }
 
 const cases = process.argv.slice(2)
-const simulation = cases[0] === '--simulation'
+const profile = cases[0] === '--profile'
+const simulation = profile || cases[0] === '--simulation'
 if (simulation) cases.shift()
 if (!cases.length) {
   for (const cells of simulation ? [10000, 50000, 100000] : [50000, 100000])
-    for (const height of simulation ? [1080] : [1080, 2160])
+    for (const height of simulation && !profile ? [1080] : [1080, 2160])
       for (const preset of ['minimal', 'depth'])
         for (const geometry of ['voronoi', 'mesh'])
           cases.push([preset, geometry, cells, height].join(','))
@@ -139,6 +142,7 @@ try {
       width = Math.round((height * 16) / 9)
     const page = await browser.newPage({ viewport: { width, height } })
     await page.addInitScript(enableTimestamps)
+    if (profile) await page.addInitScript(installFrameProfiler)
     const url = new URL(process.env.BASE_URL ?? 'http://localhost:3000/')
     url.search = new URLSearchParams({
       preset,
@@ -146,7 +150,7 @@ try {
       cells,
       search,
       renderer: 'webgpu',
-      resolution: 'full',
+      ...(profile ? {} : { resolution: 'full' }),
       noLoaderUI: '1',
       disableUI: '1',
     })
