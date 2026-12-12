@@ -64,6 +64,7 @@ export default {
       post: {
         enabled: true,
         fragmentShader: postFrag,
+        edgeBufferChannels: 1,
         voroIndexBuffer: true,
       },
       main: {

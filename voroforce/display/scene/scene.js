@@ -6,6 +6,7 @@ export default class Scene extends BaseScene {
   initCustom() {
     this.initCustomDataTextures()
 
+    const singleChannelEdge = this.config.post?.edgeBufferChannels === 1
     this.mainRenderTargets = this.initRenderTargets(2, {
       attachments: [
         {
@@ -25,8 +26,10 @@ export default class Scene extends BaseScene {
               {
                 name: 'voroEdgeBuffer',
                 textureOptions: {
-                  format: this.gl.RGBA,
-                  internalFormat: this.gl.RGBA32F,
+                  format: singleChannelEdge ? this.gl.RED : this.gl.RGBA,
+                  internalFormat: singleChannelEdge
+                    ? this.gl.R32F
+                    : this.gl.RGBA32F,
                   type: this.gl.FLOAT,
                   // minFilter: this.gl.NEAREST,
                 },

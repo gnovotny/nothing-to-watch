@@ -95,9 +95,7 @@ vec3 eMap(vec3 rd, vec3 sn){
 
 float hm(vec2 uv){
 
-    vec3 edges = texture(uVoroEdgeBufferTexture, uv).rgb;
-
-    float h = edges.x; // rounded
+    float h = texture(uVoroEdgeBufferTexture, uv).r; // rounded edge
 
     objID = smoothstep(0.02, 0.0225, h);
 
