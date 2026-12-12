@@ -10,8 +10,7 @@ struct Stroke {
 
 // Height and velocity of a crest moving along the stroke. Velocity is
 // minus the wave speed times the directional derivative of the height.
-const waveSpeed = 0.54;
-fn crest(along: f32, across: f32, width: f32, amplitude: f32) -> vec2f {
+fn crest(along: f32, across: f32, width: f32, amplitude: f32, waveSpeed: f32) -> vec2f {
   let impulse = amplitude * exp(-0.5 * (along * along + across * across));
   return impulse * vec2f(along, -(waveSpeed / width) * (1.0 - along * along));
 }
@@ -34,14 +33,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let bottom = surface[i + size.x];
   let state = surface[i];
   let laplacian = left + right + top + bottom - 4.0 * state;
+  // Three broad, fixed bands bend the wavefront without animating still
+  // water. Fade the variation out in the absorbing boundary layer.
+  let interior = smoothstep(0.0, 16.0, min(edge.x, edge.y));
+  let phase = vec3f(dot(p, vec2f(0.049, 0.021)),
+                    dot(p, vec2f(-0.024, 0.077)),
+                    dot(p, vec2f(0.091, -0.056)));
+  let material = interior * dot(sin(phase), vec3f(0.5, 0.3, 0.2));
+  let waveSpeed = 0.54 * (1.0 + 0.06 * material);
   // Strong fronts carry farther. Use local motion so a new gesture
   // cannot change the viscosity of a wake across the screen.
   let gradient = 0.5 * vec2f(right.x - left.x, bottom.x - top.x);
   let energy = dot(gradient, gradient) + state.y * state.y / (waveSpeed * waveSpeed);
   let flow = smoothstep(0.012, 0.20, energy);
   let viscosity = mix(0.075, 0.025, flow);
-  let retention = mix(0.967, 0.986, flow);
-  let damping = mix(0.78, retention, smoothstep(0.0, 16.0, min(edge.x, edge.y)));
+  let loss = mix(0.033, 0.014, flow) * (1.0 - 0.12 * material);
+  let damping = mix(0.78, 1.0 - loss, interior);
   let velocity = damping * state.y + dot(laplacian, vec2f(waveSpeed * waveSpeed, viscosity));
   var result = vec2f(state.x + velocity, velocity);
   let offset = p - stroke.center;
@@ -49,12 +56,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let width = mix(8.0, 5.0, fast);
   let along = dot(offset, stroke.direction) / width;
   let across = dot(offset, vec2f(-stroke.direction.y, stroke.direction.x)) / mix(19.0, 15.0, fast);
-  result += crest(along, across, width, stroke.amplitude);
+  result += crest(along, across, width, stroke.amplitude, waveSpeed);
   if (stroke.echoAmplitude > 0.0) {
     let delta = p - stroke.echoCenter;
     let dir = stroke.echoDirection;
     result += crest(dot(delta, dir) / 4.0, dot(delta, vec2f(-dir.y, dir.x)) / 12.0,
-                    4.0, stroke.echoAmplitude);
+                    4.0, stroke.echoAmplitude, waveSpeed);
   }
   // Push fluid out to either side of the path. The balanced cross section
   // leaves two trailing ridges without raising the mean surface level.
