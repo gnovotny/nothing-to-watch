@@ -106,10 +106,15 @@ export async function prepareDisplay(config) {
   const { automatic, search, preset, resolution } = config.display.renderer
   const mesh = config.display.renderer.geometry === 'mesh'
   const depth = preset === 'depth'
-  const blockHistory = !mesh && search === 'blocks'
   const adaptiveFocus = resolution === 'adaptive-foveated' && (!mesh || depth)
   const fixedFocus = !mesh && resolution === 'foveated'
   const foveated = adaptiveFocus || fixedFocus
+  // Resize still decides whether the viewport supports two-pass search.
+  // Foveated Minimal keeps its per-pixel history across strip changes.
+  const blockHistory =
+    !mesh &&
+    (search === 'blocks' ||
+      (search === 'auto' && preset === 'minimal' && !foveated))
   // Adaptive mode can use shared search if its compact viewport is large enough.
   const sharedSearch =
     !mesh &&

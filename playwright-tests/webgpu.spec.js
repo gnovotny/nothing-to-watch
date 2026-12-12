@@ -1265,8 +1265,8 @@ test('GPU picks preserve click order when readbacks finish out of order', async 
 test.describe('WebGPU resolution', () => {
   test.use({ viewport: { width: 1291, height: 727 }, deviceScaleFactor: 2 })
 
-  for (const [preset, query, shared, count = 50000] of [
-    ['minimal', '', true],
+  for (const [preset, query, shared, count = 50000, compact = false] of [
+    ['minimal', '', true, 50000, true],
     ['chaos', '', true],
     ['minimal', '', false, 110000],
     ['depth', '', false],
@@ -1304,13 +1304,21 @@ test.describe('WebGPU resolution', () => {
           })
           return [
             !!display.blocks,
+            !!display.blockFrames,
             display.targets.length,
             display.warmup,
             new Set(ids).size,
             !!display.gpu.failure,
           ]
         })
-        expect(state).toEqual([expected, expected ? 1 : 2, 0, 4, false])
+        expect(state).toEqual([
+          expected,
+          expected && compact,
+          expected && !compact ? 1 : 2,
+          0,
+          4,
+          false,
+        ])
       }
       await check(2582, shared)
       if (shared) {
@@ -1505,13 +1513,18 @@ test.describe('WebGPU resolution', () => {
     await checkGrid(2)
   })
 
-  for (const search of ['auto', 'blocks']) {
-    test(`4K Depth ${search} keeps selection through resize and history changes`, async ({
+  for (const [preset, search] of [
+    ['depth', 'auto'],
+    ['depth', 'blocks'],
+    ['minimal', 'auto'],
+  ]) {
+    const compact = search === 'blocks' || preset === 'minimal'
+    test(`4K ${preset} ${search} keeps selection through resize and history changes`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: 1920, height: 1080 })
       await page.goto(
-        `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=100000&search=${search}`,
+        `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=100000&search=${search}`,
       )
       await requirePosterSupport(page)
       await waitForPreview(page)
@@ -1554,8 +1567,8 @@ test.describe('WebGPU resolution', () => {
         valid: true,
       }
       expect(await check()).toEqual({
-        histories: search === 'auto' ? 1 : 2,
-        compact: search === 'blocks',
+        histories: compact ? 2 : 1,
+        compact,
         ...expected,
       })
       await page.setViewportSize({ width: 1280, height: 720 })
@@ -1569,7 +1582,7 @@ test.describe('WebGPU resolution', () => {
       })
       expect(await check()).toEqual({
         histories: 2,
-        compact: search === 'blocks',
+        compact,
         ...expected,
       })
     })
@@ -1587,7 +1600,10 @@ test.describe('WebGPU resolution', () => {
         return create.call(this, desc)
       }
     })
-    await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=10000')
+    // This test writes a marker directly into per-pixel history.
+    await page.goto(
+      '/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=10000&search=shared',
+    )
     await requirePosterSupport(page)
     await waitForPreview(page)
     await page.waitForFunction(() => window.instance.display.previousMotion)
