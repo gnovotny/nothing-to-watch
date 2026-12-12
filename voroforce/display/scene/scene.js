@@ -70,14 +70,15 @@ export default class Scene extends BaseScene {
     this.mediaBoundsTarget = new RenderTarget(gl, {
       width: this.cellCoordsTexture.width,
       height: this.cellCoordsTexture.height,
+      color: 2,
       depth: false,
       internalFormat: gl.RGBA32F,
       type: gl.FLOAT,
       minFilter: gl.NEAREST,
     })
-    this.mainUniforms.uMediaBoundsTexture = {
-      value: this.mediaBoundsTarget.texture,
-    }
+    const [bounds, sites] = this.mediaBoundsTarget.textures
+    this.mainUniforms.uMediaBoundsTexture = { value: bounds }
+    this.mainUniforms.uCellSiteTexture = { value: sites }
     this.mediaBoundsMesh = new Mesh(gl, {
       geometry: this.mainMesh.geometry,
       program: this.initProgram(
@@ -101,7 +102,9 @@ export default class Scene extends BaseScene {
   dispose() {
     if (this.mediaBoundsTarget) {
       this.mediaBoundsMesh.program.remove()
-      this.gl.deleteTexture(this.mediaBoundsTarget.texture.texture)
+      for (const texture of this.mediaBoundsTarget.textures) {
+        this.gl.deleteTexture(texture.texture)
+      }
       this.gl.deleteFramebuffer(this.mediaBoundsTarget.buffer)
     }
     super.dispose()

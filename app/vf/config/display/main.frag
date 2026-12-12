@@ -155,8 +155,10 @@ in vec2 vUv;
 
 #ifdef MEDIA_BOUNDS_PASS
 layout(location = 0) out vec4 boundsColor;
+layout(location = 1) out vec4 siteColor;
 #else
 uniform highp sampler2D uMediaBoundsTexture;
+uniform highp sampler2D uCellSiteTexture;
 layout(location = 0) out vec4 voroIndexBufferColor;
 layout(location = 1) out vec4 outputColor;
 layout(location = 2) out vec4 voroEdgeBufferColor;
@@ -599,9 +601,12 @@ vec2 fetchNormalizedCellCoords(uint i) {
     return normalizeCoords(fetchRawCellCoords(i));
 }
 
+vec4 cellCoordsFromRaw(vec2 position) {
+    return vec4(aspectCoords(position), normalizeCoords(position));
+}
+
 vec4 fetchCellCoords(uint i) {
-    vec2 rawCoords = fetchRawCellCoords(i);
-    return vec4(aspectCoords(rawCoords), normalizeCoords(rawCoords));
+    return cellCoordsFromRaw(fetchRawCellCoords(i));
 }
 
 vec2 fragCoords() {
@@ -1009,9 +1014,13 @@ void renderMediaBounds() {
     uint index = uint(pixel.y * textureSize(uCellCoordsTexture, 0).x + pixel.x);
     if (index >= uint(iNumCells)) {
         boundsColor = vec4(0.);
+        siteColor = vec4(0.);
         return;
     }
-    vec4 coords = fetchCellCoords(index);
+    // Keep the original coordinates so distance calculations round as before.
+    vec2 position = texelFetch(uCellCoordsTexture, pixel, 0).xy;
+    siteColor = vec4(position, weightTexData(index), 0.);
+    vec4 coords = cellCoordsFromRaw(rawCoords(position));
     #if BULGE == 1 && MEDIA_BULGE_MODE == 2
         float factor = 1.;
         applyMediaBboxBulge(coords, factor, 1.);
@@ -1062,16 +1071,27 @@ vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inou
     return mediaBbox;
 }
 
+vec3 fetchCellSite(uint index) {
+    #if PRECOMPUTE_MEDIA_BOUNDS == 1
+        int width = textureSize(uCellSiteTexture, 0).x;
+        ivec2 pixel = ivec2(int(index) % width, int(index) / width);
+        vec3 site = texelFetch(uCellSiteTexture, pixel, 0).xyz;
+        return vec3(aspectCoords(rawCoords(site.xy)), site.z);
+    #else
+        return vec3(fetchAspectCellCoords(index), weightTexData(index));
+    #endif
+}
 
 void processNeighborEdge(in uint neighborIndex, in vec2 cellCoords, in vec2 p, inout vec2 edge, in float weight, in float weightOffset, in float weightOffsetScale, in float borderRoundness, in float bulgeFactor) {
-    vec2 neighborCellCoords = fetchAspectCellCoords(neighborIndex);
+    vec3 neighbor = fetchCellSite(neighborIndex);
+    vec2 neighborCellCoords = neighbor.xy;
 
     #if WEIGHTED_DIST == 1 || X_DIST_SCALING == 1
 
         float closeWeight = 0.;
         float closeWeightOffset;
         #if WEIGHTED_DIST == 1
-            closeWeight = weightTexData(neighborIndex);
+            closeWeight = neighbor.z;
             closeWeightOffset = weightOffsetScale * closeWeight;
         #endif
 
@@ -1170,16 +1190,17 @@ void sortClosest(
         if (any(equal(indices2, uvec4(index)))) return;
     #endif
 
+    vec3 site = fetchCellSite(index);
     float weight;
     float weightOffset;
 
     #if WEIGHTED_DIST == 1
-        weight = weightTexData(index);
+        weight = site.z;
         weightOffset = weightOffsetScale * weight;
         weight = weight > 0. ? weight : prevMaxWeight;
     #endif
 
-    float d = dist(p, fetchAspectCellCoords(index), weight, weightOffset);
+    float d = dist(p, site.xy, weight, weightOffset);
 
     if (d < distances.x) {
         distances = vec4(d, distances.xyz);
