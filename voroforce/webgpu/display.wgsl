@@ -78,13 +78,16 @@ fn distanceToSite(i: u32, p: vec2f) -> f32 {
 }
 
 fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
-  // Chaos uses powers, so reject duplicates before computing its distance.
-  // For squared distances, let the GPU start the site load independently
-  // of the previous insertion and check duplicates only for contenders.
-  if (i >= u32(view.count) || (chaos && any((*pool).indices == vec4u(i)))) { return; }
+  // In the broad search, start cheap site loads independently of the
+  // previous insertion. Avoid computing Chaos powers for duplicates.
+  considerSite(pool, i, p, chaos);
+}
+
+fn considerSite(pool: ptr<function, Pool>, i: u32, p: vec2f, checkFirst: bool) {
+  if (i >= u32(view.count) || (checkFirst && any((*pool).indices == vec4u(i)))) { return; }
   let d = distanceToSite(i, p);
   let old = (*pool).d;
-  if (d >= old.w || (!chaos && any((*pool).indices == vec4u(i)))) { return; }
+  if (d >= old.w || (!checkFirst && any((*pool).indices == vec4u(i)))) { return; }
   let before = vec4f(d) < old;
   let shift = vec4<bool>(false, before.xyz);
   (*pool).d = select(select(old, vec4f(d), before), old.xxyz, shift);
@@ -314,11 +317,15 @@ fn project(pixel: vec2f) -> Projection {
   return search(q.priorPixel, q.point).indices + 1u;
 }
 
-fn mergeBlock(pool: ptr<function, Pool>, block: vec2i, p: vec2f) {
+fn blockPair(block: vec2i) -> vec2u {
   let limit = vec2i(view.blockCount) - 1;
-  let ids = textureLoad(history, clamp(block, vec2i(0), limit), 0) - 1u;
-  consider(pool, ids.x, p);
-  consider(pool, ids.y, p);
+  return textureLoad(history, clamp(block, vec2i(0), limit), 0).xy - 1u;
+}
+
+fn mergePair(pool: ptr<function, Pool>, ids: vec2u, p: vec2f) {
+  // Adjacent blocks often share sites. Reject repeats before loading them.
+  considerSite(pool, ids.x, p, true);
+  considerSite(pool, ids.y, p, true);
 }
 
 @fragment fn refine(@builtin(position) pixel: vec4f) -> Fragment {
@@ -329,9 +336,12 @@ fn mergeBlock(pool: ptr<function, Pool>, block: vec2i, p: vec2f) {
   // Each pixel faces three adjacent blocks. Recheck their two nearest
   // sites at the actual pixel position to resolve boundaries at full detail.
   let offset = select(vec2i(-1), vec2i(1), fract(position) >= vec2f(0.5));
-  mergeBlock(&pool, block + vec2i(offset.x, 0), q.point);
-  mergeBlock(&pool, block + vec2i(0, offset.y), q.point);
-  mergeBlock(&pool, block + offset, q.point);
+  let horizontal = blockPair(block + vec2i(offset.x, 0));
+  let vertical = blockPair(block + vec2i(0, offset.y));
+  let diagonal = blockPair(block + offset);
+  mergePair(&pool, horizontal, q.point);
+  mergePair(&pool, vertical, q.point);
+  mergePair(&pool, diagonal, q.point);
   return shade(pixel.xy, q, pool);
 }
 
