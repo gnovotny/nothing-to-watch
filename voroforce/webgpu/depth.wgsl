@@ -11,7 +11,7 @@
   let slope = vec2f(height(hit.uv - dx, limit) - height(hit.uv + dx, limit),
                     height(hit.uv - dy, limit) - height(hit.uv + dy, limit));
   let screen = hit.uv * (0.5 * view.size.y) / scale;
-  let wave = rippleSlope(screen);
+  let wave = sampleWake(screen).xy;
   let tilt = wave * 0.0008;
   let normal = normalize(vec3f(slope * relief + tilt, -0.005));
   let uv = hitUV(hit);

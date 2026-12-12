@@ -4,7 +4,7 @@ import sampling from './wake-sampling.wgsl?raw'
 export function wakeSampling(enabled) {
   return enabled
     ? sampling
-    : 'fn rippleSlope(screen: vec2f) -> vec2f { return vec2f(0); }'
+    : 'fn sampleWake(screen: vec2f) -> vec3f { return vec3f(0); }'
 }
 
 const HZ = 120

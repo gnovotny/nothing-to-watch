@@ -117,7 +117,7 @@ fn checkNeighbors(seed: Pool, p: vec2f) -> Pool {
 
 // Keep one optical center. The radius varies by direction, so a turn can
 // stretch the trailing side without a second lens folding the grid over.
-fn lensFalloff(delta: vec2f) -> f32 {
+fn lensFalloff(delta: vec2f, lift: f32) -> f32 {
   let lengthSquared = max(dot(delta, delta), 0.0001);
   let direction = delta * inverseSqrt(lengthSquared);
   let axes = direction * direction;
@@ -134,7 +134,10 @@ fn lensFalloff(delta: vec2f) -> f32 {
   let lead = max(0.0, dot(direction, view.lead));
   let trail = 0.17 * behind * behind - 0.12 * forward;
   let stretch = 1.0 + elastic + min(0.32, trail + 0.26 * lead * lead);
-  let r = sqrt(lengthSquared) / max(0.001, view.lensRadius * shape * stretch);
+  let radius = sqrt(lengthSquared) / max(0.001, view.lensRadius * shape * stretch);
+  // Crests open the shoulder and troughs draw it inward. Leave the
+  // central magnification alone, including during a tight reversal.
+  let r = radius * (1.0 - 0.065 * lift * smoothstep(0.32, 0.68, radius));
   // Blend a broad outer shoulder into the existing profile. Both have
   // the same flat core and reach the untouched grid with zero slope.
   let t = clamp((r - 0.20) / vec2f(0.94, 1.36), vec2f(0), vec2f(1));
@@ -156,8 +159,9 @@ fn project(pixel: vec2f) -> Projection {
   }
   let delta = screen - view.center;
   if (view.radius > 0.0 && view.strength > 0.0) {
-    let zoom = view.lensZoom * lensFalloff(delta);
-    let wake = rippleSlope(screen) * (0.019 * view.scale * (1.0 - zoom));
+    let wave = sampleWake(screen);
+    let zoom = view.lensZoom * lensFalloff(delta, wave.z);
+    let wake = wave.xy * (0.019 * view.scale * (1.0 - zoom));
     return Projection(screen, priorPixel, screen - delta * zoom + wake, zoom);
   }
   return Projection(screen, priorPixel, screen, 0.0);

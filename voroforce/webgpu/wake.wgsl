@@ -79,5 +79,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     result += bell * vec2f(abs(stroke.pulse), stroke.pulse * d * (waveSpeed / 6.0));
   }
   next[i] = result;
-  textureStore(slopes, id.xy, vec4f(gradient, 0, 0));
+  // Use the same time step as the gradient. Bound the height here so
+  // the lens can read both with one filtered sample, even on collisions.
+  let lift = state.x * inverseSqrt(36.0 + state.x * state.x);
+  textureStore(slopes, id.xy, vec4f(gradient, lift, 0));
 }
