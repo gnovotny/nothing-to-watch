@@ -41,7 +41,11 @@ fn trace(pixel: vec2f) -> Hit {
   let u = (point * (2.0 / size) - 1.0) * view.size / view.size.y;
   let focus = (view.center * 2.0 - view.size) * 0.85 / view.size.y;
   let radius = length(u - focus);
-  let strength = 1.0 - (min(1.0, radius) + 0.3) * (0.45 / 1.3);
+  // Round the distance cap so projection has no sudden change of slope
+  // at one half-screen height, even when the lattice is nearly flat.
+  let shoulder = max(0.32 - abs(radius - 1.0), 0.0);
+  let capped = min(1.0, radius) - shoulder * shoulder / 1.28;
+  let strength = 1.0 - (capped + 0.3) * (0.45 / 1.3);
   let relief = strength * strength * strength;
   // Raise the whole lens under the local bevels. Translating the ray by
   // its lateral travel through this height keeps the march interval intact.
@@ -61,7 +65,10 @@ fn trace(pixel: vec2f) -> Hit {
   let limit = (extent - 0.5) / textureSize;
   let halfFrame = size * 0.5 / textureSize;
   let scale = halfFrame * view.size.y / view.size;
-  let outer = smoothstep(0.78, 1.0, radius);
+  // A narrow transition makes unrelated tiles darken in a visible circle.
+  // Keep more bevel contrast than ray travel in the periphery.
+  let outer = smoothstep(0.38, 1.2, radius);
+  let lightingRelief = relief * mix(1.0, 0.58, outer);
   let compression = mix(1.0, 0.32, outer);
   if (analyticDepth) {
     // Project onto the poster floor near focus and the rim farther out.
@@ -70,7 +77,7 @@ fn trace(pixel: vec2f) -> Hit {
     let plane = mix(0.98, 0.4, smoothstep(0.0, 0.75, radius));
     let travel = strength + plane * relief;
     let uv = halfFrame + scale * (origin.xy + (u - focus) * 0.5 * travel);
-    return Hit(uv, limit, scale, relief * compression * 0.7, ray, sampleSurface(uv, limit), lift);
+    return Hit(uv, limit, scale, lightingRelief * 0.7, ray, sampleSurface(uv, limit), lift);
   }
   let direction = vec3f(ray.xy * scale, ray.z);
   var p = vec3f(origin.xy * scale + halfFrame, origin.z) + direction * (1.0 - strength);
@@ -82,11 +89,10 @@ fn trace(pixel: vec2f) -> Hit {
   p += direction * (peripheral * gap / ray.z);
   // Beyond the focus neighborhood, compress relief below the crest.
   // Shorter lateral travel lets oblique rays converge in fewer steps
-  // without jumping across narrow rims. Match the lighting to that depth.
+  // without jumping across narrow rims.
   let march = vec3f(direction.xy * compression, direction.z);
-  // Only shorten rays once the outer relief is fully compressed. Fade
-  // from eleven advances to eight, with a 35% longer stride to cover
-  // roughly the same depth as the remaining distance shrinks each step.
+  // Trade three peripheral advances for a longer stride as the
+  // remaining depth shrinks.
   let far = smoothstep(1.0, 1.1, radius);
   let stride = mix(0.28, mix(0.16, 0.25, outer), peripheral) * strength * (1.0 + 0.35 * far);
   let steps = mix(40.0 * strength, mix(28.0, 12.0, outer), peripheral) - 3.0 * far;
@@ -100,7 +106,7 @@ fn trace(pixel: vec2f) -> Hit {
     if (abs(distance) < 0.01) { break; }
     p += march * (distance * stride * min(1.0, steps - i));
   }
-  return Hit(p.xy, limit, scale, relief * compression, ray, edge, lift);
+  return Hit(p.xy, limit, scale, lightingRelief, ray, edge, lift);
 }
 
 fn hitUV(hit: Hit) -> vec2f {

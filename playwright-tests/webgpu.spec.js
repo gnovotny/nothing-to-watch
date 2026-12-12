@@ -1143,6 +1143,15 @@ async function checkDepthSurface(page, geometry, mode) {
       @fragment fn draw(@builtin(position) p:vec4f) -> @location(0) vec2u {
         let hit = trace(p.xy);
         let uv = hitUV(hit);
+        // A steep drop in bevel lighting draws a ring across unrelated
+        // posters. Limit relative relief change to 6% per 1% of half-height.
+        let point = select(p.xy, expand(p.xy), foveated);
+        let height = select(view.frameSize.y, canvasSize().y, foveated);
+        let slope = vec2f(dpdx(hit.relief), dpdy(hit.relief)) /
+                    vec2f(dpdx(point.x), dpdy(point.y));
+        if (length(slope) * (0.5 * height) > 6.0 * hit.relief) {
+          atomicAdd(&errors[3], 1u);
+        }
         // Lighting must receive the signed surface at the final texel,
         // including rays that used the entire step budget.
         if (hit.edge != textureSampleLevel(edges, filtering, uv, 0).r) {
@@ -1151,7 +1160,7 @@ async function checkDepthSurface(page, geometry, mode) {
         return vec2u(uv * vec2f(textureDimensions(edges)));
       }
       @group(0) @binding(3) var drawn:texture_2d<u32>;
-      @group(0) @binding(4) var<storage,read_write> errors:array<atomic<u32>,3>;
+      @group(0) @binding(4) var<storage,read_write> errors:array<atomic<u32>,4>;
       @group(0) @binding(5) var ids:texture_2d<u32>;
       // Invert the signed profile over its visible range to keep checking
       // continuity in CSS pixels. The flat bottom saturates in R16F.
@@ -1214,11 +1223,11 @@ async function checkDepthSurface(page, geometry, mode) {
       })
       .createView()
     const errors = device.createBuffer({
-      size: 12,
+      size: 16,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
     })
     const read = device.createBuffer({
-      size: 12,
+      size: 16,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     })
     const inputs = [
@@ -1250,7 +1259,7 @@ async function checkDepthSurface(page, geometry, mode) {
     )
     compare.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8))
     compare.end()
-    encoder.copyBufferToBuffer(errors, 0, read, 0, 12)
+    encoder.copyBufferToBuffer(errors, 0, read, 0, 16)
     device.queue.submit([encoder.finish()])
     await read.mapAsync(GPUMapMode.READ)
     const error = await device.popErrorScope()
@@ -1260,11 +1269,12 @@ async function checkDepthSurface(page, geometry, mode) {
       display.pipelines.analyticDepth,
     ]
   })
-  const [mismatches, cracks, sampleErrors, analytic] = result
+  const [mismatches, cracks, sampleErrors, steepRelief, analytic] = result
   expect(analytic).toBe(mode === 'analytic')
   expect(mismatches).toBe(0)
   expect(cracks).toBe(0)
   expect(sampleErrors).toBe(0)
+  expect(steepRelief).toBe(0)
 }
 
 for (const [preset, moving] of [
