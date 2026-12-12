@@ -529,6 +529,98 @@ test('a delayed pick selects the original poster, including cell zero', async ({
   expect(result).toEqual([0, 1])
 })
 
+test('Depth drawing and picking trace the same texel across the frame', async ({
+  page,
+}) => {
+  await page.goto('/?renderer=webgpu&preset=depth&cells=10000&resolution=full')
+  await requirePosterSupport(page)
+  await initPreview(page)
+  await page.waitForFunction(() => window.instance.cells.focused)
+  const mismatches = await page.evaluate(async () => {
+    const { default: view } = await import('/voroforce/webgpu/view.wgsl?raw')
+    const { default: trace } = await import('/voroforce/webgpu/trace.wgsl?raw')
+    const { display } = window.instance
+    const { device } = display
+    device.pushErrorScope('validation')
+    // Exercise both shader stages. A CPU reference misses stage-specific rounding.
+    const module = device.createShaderModule({
+      code: `
+      const foveated=false;
+      ${view}
+      ${trace}
+      @vertex fn vertex(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
+        return vec4f(f32((i << 1u) & 2u)*2-1, f32(i & 2u)*2-1, 0, 1);
+      }
+      @fragment fn draw(@builtin(position) p:vec4f) -> @location(0) vec2u {
+        return vec2u(hitUV(trace(p.xy))*vec2f(textureDimensions(edges)));
+      }
+      @group(0) @binding(3) var drawn:texture_2d<u32>;
+      @group(0) @binding(4) var<storage,read_write> errors:atomic<u32>;
+      @compute @workgroup_size(8,8) fn check(@builtin(global_invocation_id) i:vec3u) {
+        if(any(i.xy>=textureDimensions(drawn))){return;}
+        if(any(textureLoad(drawn,vec2i(i.xy),0).xy!=pickPixel(i.xy))){
+          atomicAdd(&errors,1u);
+        }
+      }`,
+    })
+    const format = 'rg32uint'
+    const draw = await device.createRenderPipelineAsync({
+      layout: 'auto',
+      vertex: { module },
+      fragment: { module, targets: [{ format }] },
+    })
+    const check = await device.createComputePipelineAsync({
+      layout: 'auto',
+      compute: { module },
+    })
+    const { width, height } = display.frame
+    const drawn = device
+      .createTexture({
+        size: [width, height],
+        format,
+        usage:
+          GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      })
+      .createView()
+    const errors = device.createBuffer({
+      size: 4,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    })
+    const read = device.createBuffer({
+      size: 4,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    })
+    const inputs = [
+      [0, { buffer: display.view }],
+      [1, display.edges.createView()],
+      [2, display.sampler],
+    ]
+    const encoder = device.createCommandEncoder()
+    const render = encoder.beginRenderPass({
+      colorAttachments: [{ view: drawn, loadOp: 'clear', storeOp: 'store' }],
+    })
+    render.setPipeline(draw)
+    render.setBindGroup(0, display.group(draw, inputs))
+    render.draw(3)
+    render.end()
+    const compare = encoder.beginComputePass()
+    compare.setPipeline(check)
+    compare.setBindGroup(
+      0,
+      display.group(check, [...inputs, [3, drawn], [4, { buffer: errors }]]),
+    )
+    compare.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8))
+    compare.end()
+    encoder.copyBufferToBuffer(errors, 0, read, 0, 4)
+    device.queue.submit([encoder.finish()])
+    await read.mapAsync(GPUMapMode.READ)
+    const error = await device.popErrorScope()
+    if (error) throw error
+    return new Uint32Array(read.getMappedRange())[0]
+  })
+  expect(mismatches).toBe(0)
+})
+
 test('WebGPU picks the displayed frame without waiting for another draw', async ({
   page,
 }) => {

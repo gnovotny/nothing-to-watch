@@ -38,7 +38,9 @@ fn trace(pixel: vec2f) -> Hit {
     size = canvasSize();
     point = expand(pixel);
   }
-  let u = (point / size * 2.0 - 1.0) * view.size / view.size.y;
+  // Apply the same uniform scale in both shader stages. Dividing fragment
+  // coordinates directly can round differently from the compute picker.
+  let u = (point * (2.0 / size) - 1.0) * view.size / view.size.y;
   let focus = (view.center * 2.0 - view.size) * 0.85 / view.size.y;
   let strength = 1.0 - (min(1.0, length(u - focus)) + 0.3) * (0.45 / 1.3);
   let relief = strength * strength * strength;
