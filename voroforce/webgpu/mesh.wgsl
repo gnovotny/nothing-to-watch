@@ -97,8 +97,14 @@ struct MeshPixel {
   let site = sites[v.index];
   let uv = v.uvq.xy / v.uvq.z;
   let width = v.width;
-  let q = (abs(uv - 0.5) - 0.5) * vec2f(1, 1.5) + 0.16;
-  let edge = 0.16 - length(max(q, vec2f(0))) - min(max(q.x, q.y), 0.0);
+  // Follow the poster's perspective. A rectangular tile has weight 0.5
+  // and radius 0.21. The wider end of a tapered tile gets rounder corners.
+  let radius = 0.37 - 0.32 / v.uvq.z;
+  // Bow the sides gently toward the corners without warping the poster.
+  let offset = abs(uv - 0.5);
+  let curved = offset + 0.08 * offset.yx * offset.yx;
+  let q = (curved - 0.5) * vec2f(1, 1.5) + radius;
+  let edge = radius - length(max(q, vec2f(0))) - min(max(q.x, q.y), 0.0);
   let aa = max(0.001, 0.6 * fwidth(edge));
   let inset = 0.043 + 0.07 * (1.0 - smoothstep(6, 35, width));
   let mask = smoothstep(inset - aa, inset + aa, edge);
