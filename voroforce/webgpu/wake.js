@@ -85,7 +85,11 @@ export class Wake {
       this.params[a + 1] = this.y + dy * (i + 1)
       this.params[a + 2] = this.vx / Math.max(speed, 0.01)
       this.params[a + 3] = this.vy / Math.max(speed, 0.01)
-      this.params[a + 4] = Math.min(1.8, Math.max(0, speed - 0.05)) * 0.65
+      // Limit the pile-up when the pointer travels with the crest (0.54 cells/tick).
+      const resonance = Math.max(0, 1 - Math.abs(speed - 0.54) / 0.45)
+      this.params[a + 4] =
+        Math.min(1.8, Math.max(0, speed - 0.05)) * (0.65 - 0.24 * resonance)
+      this.params[a + 5] = speed
     }
     this.x = x
     this.y = y

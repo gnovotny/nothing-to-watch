@@ -11,7 +11,8 @@
   let slope = vec2f(height(hit.uv - dx, limit) - height(hit.uv + dx, limit),
                     height(hit.uv - dy, limit) - height(hit.uv + dy, limit));
   let screen = hit.uv * (0.5 * view.size.y) / scale;
-  let tilt = rippleSlope(screen) * 0.0008;
+  let wave = rippleSlope(screen);
+  let tilt = wave * 0.0008;
   let normal = normalize(vec3f(slope * relief + tilt, -0.005));
   let uv = hitUV(hit);
   let edge = hit.edge;
@@ -42,7 +43,11 @@
   let lighting = mix(shadow, 1.0, blend) * ambient;
   // Catch the light on the curved frame without washing out the artwork.
   let glint = max(0.0, 0.8 * key - 0.6 * normal.z);
-  let frameLight = 0.08 * pow(glint, 12.0) * relief * (1.0 - blend) * shadow;
+  // A passing crest catches the rim facing it. Keep the glint off the
+  // artwork and let it vanish with the local wave slope.
+  let catchLight = max(0.0, dot(normal.xy, wave));
+  let travelling = 0.36 * catchLight * catchLight * (-normal.z);
+  let frameLight = (0.08 * pow(glint, 12.0) + travelling) * relief * (1.0 - blend) * shadow;
   let lit = (color * (1.0 + rim) + 0.4 * shine) * lighting + vec3f(0.75, 0.86, 1.0) * frameLight;
   // Ease bright reflections toward white without dimming the poster underneath.
   let knee = max(color * lighting, vec3f(0.75));
