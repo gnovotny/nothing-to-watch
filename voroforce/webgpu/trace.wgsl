@@ -71,8 +71,12 @@ fn trace(pixel: vec2f) -> Hit {
   // Shorter lateral travel lets oblique rays converge in fewer steps
   // without jumping across narrow rims. Match the lighting to that depth.
   let march = vec3f(direction.xy * compression, direction.z);
-  let stride = mix(0.28, mix(0.16, 0.25, outer), peripheral) * strength;
-  let steps = mix(40.0 * strength, mix(28.0, 12.0, outer), peripheral);
+  // Only shorten rays once the outer relief is fully compressed. Fade
+  // from eleven advances to eight, with a 35% longer stride to cover
+  // roughly the same depth as the remaining distance shrinks each step.
+  let far = smoothstep(1.0, 1.1, radius);
+  let stride = mix(0.28, mix(0.16, 0.25, outer), peripheral) * strength * (1.0 + 0.35 * far);
+  let steps = mix(40.0 * strength, mix(28.0, 12.0, outer), peripheral) - 3.0 * far;
   for (var i = 1.0; i < steps; i += 1.0) {
     let distance = (1.0 - height(p.xy, limit)) * relief - p.z;
     if (abs(distance) < 0.01) { break; }
