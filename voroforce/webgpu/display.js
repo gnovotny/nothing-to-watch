@@ -155,7 +155,11 @@ export async function prepareDisplay(config) {
       await Promise.all([
         device.createComputePipelineAsync({
           layout: 'auto',
-          compute: { module, entryPoint: 'prepare' },
+          compute: {
+            module,
+            entryPoint: 'prepare',
+            constants: { depth: Number(depth) },
+          },
         }),
         scenePipeline('fragment'),
         sharedSearch && scenePipeline('coarse'),

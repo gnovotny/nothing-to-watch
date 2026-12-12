@@ -36,6 +36,10 @@ fn positionAt(i: u32) -> vec2f {
   return vec2f(cell.x, cell.y) - view.ahead * vec2f(cell.vx, cell.vy);
 }
 
+fn borderRadius(width: f32) -> f32 {
+  return max(0.5 * view.roundness * sqrt(width), 0.001);
+}
+
 @compute @workgroup_size(128)
 fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   let i = invocation.x;
@@ -44,6 +48,7 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   var weight = cache[i].weight * view.weightDecay;
   if (weight < 0.001) { weight = 0.0; }
   if (f32(i) == view.focus) { weight = view.weight; }
+  var nearFocus = f32(i) == view.focus;
   var lo = vec2f(1e10);
   var hi = vec2f(-1e10);
   var sum = vec2f(0);
@@ -52,6 +57,7 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
     for (var x = -1; x <= 1; x++) {
       let j = neighbor(i, x, y);
       if (j == i || j >= u32(view.count)) { continue; }
+      nearFocus = nearFocus || f32(j) == view.focus;
       let midpoint = (p + positionAt(j)) * 0.5;
       sum += midpoint;
       lo = min(lo, midpoint);
@@ -64,7 +70,14 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   // Keep poster framing independent of the geometry used for edges and picks.
   let inset = (1.0 - view.softness) * view.border;
   let posterWidth = max(1.0, width * (1.0 + 2.0 * view.mediaWeight * weight) - 2.0 * inset) * view.posterScale;
-  cache[i] = Site(p, weight, ids[i], sum / max(n, 1.0), width, posterWidth);
+  var border = width;
+  if (depth) {
+    // Reuse the neighborhood walk above. The radius is strictly positive,
+    // so its sign can flag cells needing a complete border in shade().
+    let radius = borderRadius(width);
+    border = select(radius, -radius, nearFocus);
+  }
+  cache[i] = Site(p, weight, ids[i], sum / max(n, 1.0), border, posterWidth);
 }
 
 @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -363,18 +376,14 @@ fn roundedEdge(edge: f32, rounding: f32, diff: vec2f, gap: f32) -> f32 {
   return min(edge, d) - 0.25 * h*h / rounding;
 }
 
-fn gridPosition(i: u32) -> vec2i {
-  let cols = u32(view.cols);
-  return vec2i(vec2u(i % cols, i / cols));
-}
-
 fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
   let screen = q.screen;
   let p = q.point;
   let zoom = q.zoom;
   let site = sites[pool.indices.x];
   var edge = 1e10;
-  let rounding = max(0.5 * view.roundness * sqrt(site.width), 0.001);
+  let border = abs(site.border);
+  let rounding = select(borderRadius(border), border, depth);
   for (var k = 1; k < 4; k++) {
     let j = pool.indices[k];
     if (j >= u32(view.count)) { break; }
@@ -384,8 +393,7 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
   // fourth closest site changes. Depth turns that height jump into a crack.
   // Complete the local border without changing the four IDs used for picks.
   let winner = pool.indices.x;
-  if (depth && view.focus >= 0.0 &&
-      all(abs(gridPosition(winner) - gridPosition(u32(view.focus))) <= vec2i(1))) {
+  if (depth && site.border < 0.0) {
     for (var y = -1; y <= 1; y++) {
       for (var x = -1; x <= 1; x++) {
         let j = neighbor(winner, x, y);
@@ -396,7 +404,7 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
     }
   }
   let inset = (1.0 - view.softness) * view.border;
-  let t = max(edge, 0.0) / max(1.0, sqrt(site.width * view.scale) * 0.044);
+  let t = max(edge, 0.0) / max(1.0, sqrt(border * view.scale) * 0.044);
   let blend = select(smoothstep(inset, max(inset + 0.01, view.border), edge),
                      smoothstep(0.8, 1.2, t), chaos);
   // Covered pixels still report texture demand once per 4x4 block.
