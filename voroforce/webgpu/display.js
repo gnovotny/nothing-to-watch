@@ -14,6 +14,7 @@ import { Picker } from './picking'
 import { Posters } from './posters'
 import presentShader from './present.wgsl?raw'
 import profileShader from './profile.wgsl?raw'
+import refinement from './refinement.wgsl?raw'
 import sceneShader from './scene.wgsl?raw'
 import site from './site.wgsl?raw'
 import traceShader from './trace.wgsl?raw'
@@ -105,13 +106,15 @@ export async function prepareDisplay(config) {
   const { automatic, search, preset, resolution } = config.display.renderer
   const mesh = config.display.renderer.geometry === 'mesh'
   const depth = preset === 'depth'
+  const blockHistory = !mesh && search === 'blocks'
   const adaptiveFocus = resolution === 'adaptive-foveated' && (!mesh || depth)
   const fixedFocus = !mesh && resolution === 'foveated'
   const foveated = adaptiveFocus || fixedFocus
   // Adaptive mode can use shared search if its compact viewport is large enough.
   const sharedSearch =
     !mesh &&
-    (search === 'shared' ||
+    (blockHistory ||
+      search === 'shared' ||
       (search === 'auto' &&
         !fixedFocus &&
         (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
@@ -149,7 +152,9 @@ export async function prepareDisplay(config) {
         view +
         sceneShader +
         profileShader +
-        (mesh ? meshShader : history + shader),
+        (mesh
+          ? meshShader
+          : `const blockHistory = ${blockHistory};\n${history}${refinement}${shader}`),
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const coordinates = depth
@@ -173,78 +178,102 @@ export async function prepareDisplay(config) {
               ? [{ format: blockFormat }]
               : [
                   { format: depth ? DEPTH_COLOR : format },
-                  ...formats.map((format) => ({ format })),
+                  ...(entryPoint === 'drawBlocks'
+                    ? []
+                    : formats.map((format) => ({ format }))),
                   ...(depth ? [{ format: DEPTH_EDGE }] : []),
                 ],
         },
       })
-    const [prepare, render, coarse, refine, picking, post, present] =
-      await Promise.all([
-        device.createComputePipelineAsync({
-          layout: 'auto',
-          compute: {
-            module,
-            entryPoint: mesh ? 'prepareMesh' : 'prepare',
-            constants: mesh ? {} : { depth: Number(depth) },
-          },
-        }),
-        mesh
-          ? device.createRenderPipelineAsync({
-              layout: 'auto',
-              vertex: {
-                module,
-                entryPoint: 'meshVertex',
-                constants: { depth: Number(depth) },
-              },
-              primitive: { topology: 'triangle-strip' },
-              fragment: {
-                module,
-                entryPoint: 'meshFragment',
-                constants: {
-                  depth: Number(depth),
-                  meshRounding:
-                    (config.display.renderer.meshRounding ?? 100) / 100,
-                },
-                targets: [
-                  { format: depth ? DEPTH_COLOR : format },
-                  { format: formats[0] },
-                  ...(depth ? [{ format: DEPTH_EDGE }] : []),
-                ],
-              },
-            })
-          : scenePipeline('fragment'),
-        sharedSearch && scenePipeline('coarse'),
-        sharedSearch && scenePipeline('refine'),
-        createComputePipeline(
-          device,
-          'Pick cells',
-          cell + site + coordinates + (mesh ? meshPick : history) + pick,
-        ),
-        depth &&
-          device.createRenderPipelineAsync({
+    const [
+      prepare,
+      render,
+      coarse,
+      refine,
+      picking,
+      post,
+      present,
+      blockPicking,
+    ] = await Promise.all([
+      device.createComputePipelineAsync({
+        layout: 'auto',
+        compute: {
+          module,
+          entryPoint: mesh ? 'prepareMesh' : 'prepare',
+          constants: mesh ? {} : { depth: Number(depth) },
+        },
+      }),
+      mesh
+        ? device.createRenderPipelineAsync({
             layout: 'auto',
-            vertex: { module, entryPoint: 'vertex' },
-            fragment: {
-              module: device.createShaderModule({
-                code: coordinates + depthShader,
-              }),
-              entryPoint: 'fragment',
-              targets: [{ format }],
+            vertex: {
+              module,
+              entryPoint: 'meshVertex',
+              constants: { depth: Number(depth) },
             },
-          }),
+            primitive: { topology: 'triangle-strip' },
+            fragment: {
+              module,
+              entryPoint: 'meshFragment',
+              constants: {
+                depth: Number(depth),
+                meshRounding:
+                  (config.display.renderer.meshRounding ?? 100) / 100,
+              },
+              targets: [
+                { format: depth ? DEPTH_COLOR : format },
+                { format: formats[0] },
+                ...(depth ? [{ format: DEPTH_EDGE }] : []),
+              ],
+            },
+          })
+        : scenePipeline('fragment'),
+      sharedSearch && scenePipeline('coarse'),
+      sharedSearch && scenePipeline(blockHistory ? 'drawBlocks' : 'refine'),
+      createComputePipeline(
+        device,
+        'Pick cells',
+        cell + site + coordinates + (mesh ? meshPick : history) + pick,
+      ),
+      depth &&
         device.createRenderPipelineAsync({
           layout: 'auto',
           vertex: { module, entryPoint: 'vertex' },
           fragment: {
             module: device.createShaderModule({
-              code: view + presentShader,
+              code: coordinates + depthShader,
             }),
-            entryPoint: 'present',
-            constants: { sharpenFocus: Number(depth && !foveated) },
+            entryPoint: 'fragment',
             targets: [{ format }],
           },
         }),
-      ])
+      device.createRenderPipelineAsync({
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vertex' },
+        fragment: {
+          module: device.createShaderModule({
+            code: view + presentShader,
+          }),
+          entryPoint: 'present',
+          constants: { sharpenFocus: Number(depth && !foveated) },
+          targets: [{ format }],
+        },
+      }),
+      blockHistory &&
+        createComputePipeline(
+          device,
+          'Pick cells from blocks',
+          `${cell}${site}${coordinates}
+        const depth = ${depth};
+        const chaos = ${preset === 'chaos'};
+        ${refinement}
+        fn readHistory(imageIds: texture_2d<u32>, pixel: vec2i) -> vec4u {
+          let center = vec2f(pixel) + 0.5;
+          return refinePool(imageIds, center, project(center)).indices;
+        }
+        ${pick}`,
+        ),
+    ])
     if (gpu.failure) throw gpu.failure
     media.compressionFormat = device.features.has('texture-compression-bc')
       ? 'dds'
@@ -262,6 +291,7 @@ export async function prepareDisplay(config) {
           coarse,
           refine,
           blockFormat,
+          blockPicking,
           picking,
           format,
           historyFormats: formats,
@@ -312,7 +342,7 @@ class GpuDisplay {
     })
     this.previousCenter = new Float64Array(9)
     this.renderCenter = new Float64Array(9)
-    this.uniforms = new Float32Array(72)
+    this.uniforms = new Float32Array(76)
     this.uniforms.fill(-1, 68)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
@@ -397,7 +427,10 @@ class GpuDisplay {
     for (let i = 0; i < this.cells.length; i++) state[2 * i] = this.cells[i].id
     this.device.queue.writeBuffer(this.siteState, 0, state)
     this.posters.refresh()
-    this.blocks?.destroy()
+    this.picker.pipeline = this.pipelines.picking
+    // In block mode both grids belong to targets and are released below.
+    if (!this.blockFrames) this.blocks?.destroy()
+    this.blockFrames = null
     this.blocks = this.coarseGroup = this.refineGroup = null
     this.grids = new Map()
     this.grid = null
@@ -416,9 +449,10 @@ class GpuDisplay {
     // viewport above 1080p and 20 pixels per poster on average.
     const enoughPixels = ({ width, height }) =>
       width * height >= Math.max(1920 * 1080, 20 * this.cells.length)
+    const forced = search === 'shared' || search === 'blocks'
     const shared =
       coarse &&
-      (search === 'shared' ||
+      (forced ||
         // Depth needs a wider refinement search that pays off at 4K.
         ((!this.pipelines.post || large) &&
           enoughPixels(this.motionFrame ?? this.sceneSize)))
@@ -426,8 +460,7 @@ class GpuDisplay {
     if (adaptive) {
       frames.push(this.motionFrame)
       const lower = adaptiveFocus ? compact(0.24) : scaled(scale * 0.75)
-      if (!shared || search === 'shared' || enoughPixels(lower))
-        frames.push(lower)
+      if (!shared || forced || enoughPixels(lower)) frames.push(lower)
       this.quality = new MotionQuality(frames)
       if (this.device.features.has('timestamp-query'))
         this.timer ??= new MotionTimer(this.device)
@@ -504,6 +537,26 @@ class GpuDisplay {
     })
     this.coarseGroup = this.sceneGroup(coarse, this.targets[0])
     this.refineGroup = this.sceneGroup(refine, [this.blocks])
+  }
+
+  // The first coarse draw uses the populated full-resolution history.
+  // Thereafter alternate two small grids and reconstruct IDs only for picks.
+  useBlockHistory() {
+    const { coarse, refine, blockFormat, blockPicking, historyFormats } =
+      this.pipelines
+    for (const texture of this.targets[0]) texture.destroy()
+    this.targets = [[this.blocks], [this.target(blockFormat, this.blocks)]]
+    this.blockFrames = this.targets.map(([texture]) => ({
+      // Packed warmup history needs binding 9. The block path reads only
+      // binding 5, so both can point at the same read-only texture now.
+      coarse: this.sceneGroup(
+        coarse,
+        historyFormats.length === 2 ? [texture, texture] : [texture],
+      ),
+      refine: this.sceneGroup(refine, [texture]),
+    }))
+    this.picker.pipeline = blockPicking
+    this.coarseGroup = this.refineGroup = null
   }
 
   target(format, size = this.sceneSize) {
@@ -634,6 +687,7 @@ class GpuDisplay {
         ),
       ]
     }
+    const previousBlockSize = this.blockFrames ? this.grid.size : 1
     this.grid = this.grids.get(frame)
     const blockSize = this.grid?.size ?? 1
     this.uniforms.set([
@@ -702,6 +756,7 @@ class GpuDisplay {
       0.9 ** steps,
     ])
     this.uniforms.set(this.posters.extraDetailIds, 68)
+    this.uniforms[72] = 1 / previousBlockSize
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
 
@@ -735,9 +790,10 @@ class GpuDisplay {
     compute.setBindGroup(0, this.prepareGroups.get(motion))
     compute.dispatchWorkgroups(Math.ceil(this.cells.length / 128))
     compute.end()
-    const shared = !!this.coarseGroup
+    const shared = !!this.blocks
     const next = this.targets.length === 1 ? 0 : 1 - this.index
-    const output = this.targets[next]
+    const compact = shared && !!this.pipelines.blockPicking
+    const output = compact ? [] : this.targets[next]
     const canvas = this.context.getCurrentTexture()
     const color = frame === this.canvas ? canvas : this.reduced
     const draw = (pipeline, group, ...targets) => {
@@ -768,9 +824,16 @@ class GpuDisplay {
       else pass.draw(3)
       pass.end()
     }
-    if (shared) draw(coarse, this.coarseGroup, this.blocks)
+    if (shared)
+      draw(
+        coarse,
+        this.blockFrames?.[this.index].coarse ?? this.coarseGroup,
+        this.blockFrames ? this.targets[next][0] : this.blocks,
+      )
     const scene = shared ? refine : render
-    const group = shared ? this.refineGroup : this.renderGroups[this.index]
+    const group = shared
+      ? (this.blockFrames?.[next].refine ?? this.refineGroup)
+      : this.renderGroups[this.index]
     if (this.pipelines.post) {
       draw(scene, group, this.colors, ...output, this.edges)
       draw(this.pipelines.post, this.postGroup, color)
@@ -792,6 +855,7 @@ class GpuDisplay {
     )
     this.frame = frame
     this.index = next
+    if (compact && !this.blockFrames) this.useBlockHistory()
     if (this.warmup > 0 && --this.warmup === 0) this.startSharedSearch()
     // Requests made before the first draw have no earlier frame to sample.
     if (this.picker.requests.length) this.flushPicks()

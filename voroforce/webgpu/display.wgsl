@@ -50,68 +50,16 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   cache[i] = Site(p, weight, siteState[i].id, sum / max(n, 1.0), border, posterWidth);
 }
 
-struct Pool { d: vec4f, indices: vec4u }
-fn distanceToSite(i: u32, p: vec2f) -> f32 {
-  let site = sites[i];
-  let delta = (p - site.center) * vec2f(view.aspect, 1);
-  var metric = dot(delta, delta);
-  if (chaos) {
-    // The nonlinear distance is defined in normalized scene coordinates.
-    let a = pow(abs(delta) / view.scale, vec2f(1.75));
-    metric = pow(a.x + a.y, 1.3) * view.scale * view.scale;
-  }
-  return metric - site.weight * view.power;
-}
-
-fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
-  // In the broad search, start cheap site loads independently of the
-  // previous insertion. Avoid computing Chaos powers for duplicates.
-  considerSite(pool, i, p, chaos);
-}
-
-fn considerSite(pool: ptr<function, Pool>, i: u32, p: vec2f, checkFirst: bool) {
-  if (i >= u32(view.count) || (checkFirst && any((*pool).indices == vec4u(i)))) { return; }
-  let d = distanceToSite(i, p);
-  let old = (*pool).d;
-  if (d >= old.w || (!checkFirst && any((*pool).indices == vec4u(i)))) { return; }
-  let before = vec4f(d) < old;
-  let shift = vec4<bool>(false, before.xyz);
-  (*pool).d = select(select(old, vec4f(d), before), old.xxyz, shift);
-  let indices = (*pool).indices;
-  (*pool).indices = select(select(indices, vec4u(i), before), indices.xxyz, shift);
-}
-
 fn historyAt(pixel: vec2i) -> vec4u {
   var coord = pixel;
   if (foveated) {
     coord = vec2i(floor(compress(vec2f(pixel) + 0.5, view.previousStrip, view.historySize)));
   }
   let samplePixel = clamp(coord, vec2i(0), vec2i(view.historySize) - 1);
+  if (blockHistory && view.previousBlockScale < 1.0) {
+    return textureLoad(history, vec2i((vec2f(samplePixel) + 0.5) * view.previousBlockScale), 0) - 1u;
+  }
   return readHistory(history, samplePixel);
-}
-
-fn initialDistance(i: u32, p: vec2f) -> f32 {
-  // Cleared history decodes to UINT_MAX. Keep its distance at the back.
-  let count = u32(view.count);
-  return select(1e30, distanceToSite(min(i, count - 1u), p), i < count);
-}
-
-// Compare adjacent pairs, then the middle two. Two rounds sort four
-// candidates. Strict comparisons preserve the original order on ties.
-fn sortRound(pool: Pool) -> Pool {
-  let swap = (pool.d.xz > pool.d.yw).xxyy;
-  let d = select(pool.d, pool.d.yxwz, swap);
-  let ids = select(pool.indices, pool.indices.yxwz, swap);
-  let middle = d.y > d.z;
-  return Pool(select(d, d.xzyw, middle), select(ids, ids.xzyw, middle));
-}
-
-// The local history already contains distinct IDs, so evaluate all four
-// distances independently before merging candidates from nearby pixels.
-fn initialPool(ids: vec4u, p: vec2f) -> Pool {
-  let d = vec4f(initialDistance(ids.x, p), initialDistance(ids.y, p),
-                initialDistance(ids.z, p), initialDistance(ids.w, p));
-  return sortRound(sortRound(Pool(d, ids)));
 }
 
 // Fast search propagates only the nearest two from each surrounding sample.
@@ -150,28 +98,6 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
   return checkNeighbors(pool, p);
 }
 
-fn checkNeighbors(seed: Pool, p: vec2f) -> Pool {
-  var pool = seed;
-  let center = pool.indices.x;
-  // Walk the eight neighbors in row order. Unsigned row underflow and
-  // indices past the last cell are rejected by consider's count check.
-  let cols = u32(view.cols);
-  let col = center % cols;
-  let left = col > 0u;
-  let right = col + 1u < cols;
-  let above = center - cols;
-  let below = center + cols;
-  if (left) { consider(&pool, above - 1u, p); }
-  consider(&pool, above, p);
-  if (right) { consider(&pool, above + 1u, p); }
-  if (left) { consider(&pool, center - 1u, p); }
-  if (right) { consider(&pool, center + 1u, p); }
-  if (left) { consider(&pool, below - 1u, p); }
-  consider(&pool, below, p);
-  if (right) { consider(&pool, below + 1u, p); }
-  return pool;
-}
-
 // Shade the web in the same pass as the posters. Derivatives provide the
 // surface normal without additional neighbor searches or texture reads.
 fn chaosColor(screen: vec2f, media: vec3f, t: f32, blend: f32) -> vec3f {
@@ -191,46 +117,6 @@ fn chaosColor(screen: vec2f, media: vec3f, t: f32, blend: f32) -> vec3f {
   return duotone(color, view.grayscale);
 }
 
-fn falloff(v: vec2f, radius: f32) -> f32 {
-  let t = clamp(dot(v, v) / max(radius * radius, 0.001), 0.0, 1.0);
-  if (t > 0.5) { return t*t*t / (3.0*t*t - 3.0*t + 1.0); }
-  return t*t*t*(t*(6.0*t - 15.0) + 10.0);
-}
-
-// Blend the trailing lenses smoothly, keeping the untouched grid stationary.
-fn blendZoom(a: f32, b: f32) -> f32 {
-  let k = min(min(a, b), 0.1);
-  let h = max(k - abs(a - b), 0.0);
-  return max(a, b) + 0.25 * h * h / max(k, 0.00001);
-}
-
-struct Projection {
-  screen: vec2f, priorPixel: vec2i, point: vec2f, zoom: f32,
-}
-
-fn project(pixel: vec2f) -> Projection {
-  var screen = pixel.xy * (view.size / view.frameSize);
-  var priorPixel = vec2i(pixel.xy * (view.historySize / view.frameSize));
-  if (foveated) {
-    let native = expand(pixel.xy);
-    screen = native * (view.size / canvasSize());
-    priorPixel = vec2i(native);
-  }
-  let delta = screen - view.center;
-  var zoom = 0.0;
-  if (view.radius > 0.0 && view.strength > 0.0) {
-    let main = (1.0 - falloff(delta, view.radius)) * view.strength;
-    let trailing = (1.0 - falloff(screen - view.smoothCenter, view.smoothBulge.x)) * view.smoothBulge.y;
-    let slow = (1.0 - falloff(screen - view.slowCenter, view.slowBulge.x)) * view.slowBulge.y;
-    zoom = min(0.9, blendZoom(blendZoom(main, trailing), slow));
-    let r = length(delta) / view.scale;
-    let envelope = max(2.0 - r, 0.0);
-    let wave = sin(30.0 * r - view.time * 2.0) * envelope * envelope;
-    zoom -= (1.0 - zoom) * wave * 0.01 * view.strength * view.force * view.ripple;
-  }
-  return Projection(screen, priorPixel, screen - delta * zoom, zoom);
-}
-
 @fragment fn fragment(@builtin(position) pixel: vec4f) -> Fragment {
   let q = project(pixel.xy);
   return shade(pixel.xy, q, search(q.priorPixel, q.point));
@@ -243,37 +129,22 @@ fn project(pixel: vec2f) -> Projection {
   return search(q.priorPixel, q.point).indices + 1u;
 }
 
-fn blockCandidates(block: vec2i) -> vec4u {
-  let limit = vec2i(view.blockCount) - 1;
-  return textureLoad(history, clamp(block, vec2i(0), limit), 0) - 1u;
-}
-
-fn mergeBlock(pool: ptr<function, Pool>, ids: vec4u, p: vec2f) {
-  // Adjacent blocks often share sites. Reject repeats before loading them.
-  considerSite(pool, ids.x, p, true);
-  considerSite(pool, ids.y, p, true);
-  // Depth turns small border errors into visible changes in the surface normal.
-  if (depth) {
-    considerSite(pool, ids.z, p, true);
-    considerSite(pool, ids.w, p, true);
-  }
-}
-
 @fragment fn refine(@builtin(position) pixel: vec4f) -> Fragment {
   let q = project(pixel.xy);
-  let position = pixel.xy * view.inverseBlockSize;
-  let block = vec2i(position);
-  var pool = initialPool(textureLoad(history, block, 0) - 1u, q.point);
-  // Score candidates from the three facing blocks at the actual pixel.
-  let offset = select(vec2i(-1), vec2i(1), fract(position) >= vec2f(0.5));
-  let horizontal = blockCandidates(block + vec2i(offset.x, 0));
-  let vertical = blockCandidates(block + vec2i(0, offset.y));
-  let diagonal = blockCandidates(block + offset);
-  mergeBlock(&pool, horizontal, q.point);
-  mergeBlock(&pool, vertical, q.point);
-  mergeBlock(&pool, diagonal, q.point);
-  if (depth) { pool = checkNeighbors(pool, q.point); }
-  return shade(pixel.xy, q, pool);
+  return shade(pixel.xy, q, refinePool(history, pixel.xy, q));
+}
+
+// Block history stores the candidates already. Write only the visible
+// scene and optional Depth surface, without a full-size ID attachment.
+struct BlockPixel {
+  @location(0) color: vec4f,
+  @location(1) edge: f32,
+}
+
+@fragment fn drawBlocks(@builtin(position) pixel: vec4f) -> BlockPixel {
+  let q = project(pixel.xy);
+  let frame = shade(pixel.xy, q, refinePool(history, pixel.xy, q));
+  return BlockPixel(frame.color, frame.edge);
 }
 
 fn roundedEdge(edge: f32, rounding: f32, diff: vec2f, gap: f32) -> f32 {

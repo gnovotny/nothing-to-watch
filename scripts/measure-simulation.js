@@ -28,6 +28,7 @@ export async function measureSimulation({
     [gpu.pipeline, 'physics'],
     [pipelines.prepare, 'prepare'],
     [pipelines.picking, 'pick'],
+    [pipelines.blockPicking, 'pick'],
     [pipelines.render, 'scene'],
     [pipelines.coarse, 'coarse'],
     [pipelines.refine, 'refine'],

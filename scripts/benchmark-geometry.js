@@ -1,5 +1,5 @@
 // Start Vite first. Run with node scripts/benchmark-geometry.js.
-// Optional arguments are preset, geometry, cells and height, separated by commas.
+// Each comma-separated case gives preset, geometry, cells, height and optional search mode.
 // Add --simulation to report per-pass GPU timings for four interaction states.
 import { chromium } from '@playwright/test'
 import { measureSimulation } from './measure-simulation.js'
@@ -134,7 +134,7 @@ const browser = await chromium.launch({
 })
 try {
   for (const spec of cases) {
-    const [preset, geometry, cells, h] = spec.split(',')
+    const [preset, geometry, cells, h, search = 'auto'] = spec.split(',')
     const height = Number(h),
       width = Math.round((height * 16) / 9)
     const page = await browser.newPage({ viewport: { width, height } })
@@ -144,6 +144,7 @@ try {
       preset,
       geometry,
       cells,
+      search,
       renderer: 'webgpu',
       resolution: 'full',
       noLoaderUI: '1',
@@ -168,6 +169,7 @@ try {
       JSON.stringify({
         preset,
         geometry,
+        search,
         cells: Number(cells),
         height,
         ...result,

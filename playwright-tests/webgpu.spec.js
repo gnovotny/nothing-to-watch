@@ -1066,6 +1066,133 @@ async function checkDepthSurface(page, geometry, mode) {
   expect(cracks).toBe(0)
 }
 
+for (const preset of ['minimal', 'chaos', 'depth']) {
+  test(`Block history reconstructs all four ${preset} IDs at the drawn pixel`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    // Chaos zooms into the middle rows. Use a larger grid to exercise
+    // indices above 16 bits there as well.
+    const count = preset === 'chaos' ? 200000 : 100000
+    await page.goto(
+      `/?noLoaderUI=1&renderer=webgpu&cells=${count}&resolution=full&preset=${preset}&search=blocks`,
+    )
+    await requirePosterSupport(page)
+    await waitForPreview(page)
+    await page.waitForFunction(() => {
+      const { display, cells } = window.instance
+      return display.blockFrames && cells.focused && display.posters.frame > 60
+    })
+    const samples = await page.evaluate(async (preset) => {
+      const { display, ticker } = window.instance
+      ticker.kill()
+      await new Promise(requestAnimationFrame)
+      const { device, targets, index, cache, canvas } = display
+      const depth = preset === 'depth'
+      // Compare the compute picker with fragment-stage refinement, including
+      // the Depth displacement. Store uncompressed IDs in this test only.
+      const { default: view } = await import('/voroforce/webgpu/view.wgsl?raw')
+      const { default: site } = await import('/voroforce/webgpu/site.wgsl?raw')
+      const { default: refinement } = await import(
+        '/voroforce/webgpu/refinement.wgsl?raw'
+      )
+      const { default: profile } = await import(
+        '/voroforce/webgpu/profile.wgsl?raw'
+      )
+      const { default: trace } = await import(
+        '/voroforce/webgpu/trace.wgsl?raw'
+      )
+      const module = device.createShaderModule({
+        code: `
+        const mesh=false; const foveated=false; const analyticDepth=false;
+        const chaos=${preset === 'chaos'}; const depth=${depth};
+        ${view} ${site} ${refinement} ${depth ? profile + trace : ''}
+        @group(0) @binding(3) var blocks:texture_2d<u32>;
+        @group(0) @binding(4) var<storage,read> sites:array<Site>;
+        @vertex fn vertex(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
+          return vec4f(f32((i << 1u) & 2u)*2-1, f32(i & 2u)*2-1, 0, 1);
+        }
+        @fragment fn draw(@builtin(position) p:vec4f)->@location(0) vec4u {
+          let pixel=${depth ? 'vec2f(pickPixel(vec2u(p.xy)))+0.5' : 'p.xy'};
+          return refinePool(blocks,pixel,project(pixel)).indices;
+        }`,
+      })
+      const pipeline = await device.createRenderPipelineAsync({
+        layout: 'auto',
+        vertex: { module },
+        fragment: { module, targets: [{ format: 'rgba32uint' }] },
+      })
+      const output = device.createTexture({
+        size: [canvas.width, canvas.height],
+        format: 'rgba32uint',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      })
+      const encoder = device.createCommandEncoder()
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [
+          { view: output.createView(), loadOp: 'clear', storeOp: 'store' },
+        ],
+      })
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(
+        0,
+        device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [
+            ...display.pickBindings,
+            { binding: 3, resource: targets[index][0].createView() },
+            { binding: 4, resource: { buffer: cache } },
+          ],
+        }),
+      )
+      pass.draw(3)
+      pass.end()
+      const points = [
+        [0, 0],
+        [639, 359],
+        [640, 360],
+        [641, 361],
+        [490, 250],
+        [810, 470],
+        [640, 685],
+        [1279, 719],
+      ]
+      const staging = device.createBuffer({
+        size: 16 * points.length,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      })
+      points.forEach((origin, i) =>
+        encoder.copyTextureToBuffer(
+          { texture: output, origin },
+          { buffer: staging, offset: 16 * i },
+          [1, 1],
+        ),
+      )
+      device.queue.submit([encoder.finish()])
+      const picked = await Promise.all(
+        points.map(([x, y]) => display.getPositionCellIndices({ x, y })),
+      )
+      await staging.mapAsync(GPUMapMode.READ)
+      const drawn = Array.from(new Uint32Array(staging.getMappedRange()))
+      staging.unmap()
+      staging.destroy()
+      output.destroy()
+      return {
+        drawn,
+        picked: picked.flatMap((ids) => Array.from(ids)),
+        sizes: targets.map(([t]) => [t.width, t.height]),
+      }
+    }, preset)
+    expect(samples.sizes).toEqual([
+      [640, 360],
+      [640, 360],
+    ])
+    expect(samples.drawn.every((id) => id < count)).toBe(true)
+    expect(samples.drawn.some((id) => id > 65535)).toBe(true)
+    expect(samples.picked).toEqual(samples.drawn)
+  })
+}
+
 test('WebGPU picks the displayed frame without waiting for another draw', async ({
   page,
 }) => {
@@ -1195,6 +1322,23 @@ test.describe('WebGPU resolution', () => {
     })
   }
 
+  function holdPointerMotion() {
+    const { controls, display } = window.instance
+    if (display.quality) {
+      // Hold motion across GPU readbacks, independent of machine speed.
+      display.quality.sample = () => {}
+      const nextFrame = display.nextFrame.bind(display)
+      display.nextFrame = () => {
+        if (!controls.isDetached()) controls.pointer.speedScale = 1
+        return nextFrame()
+      }
+    }
+    controls.attach()
+    controls.options.freezeOnJolt = controls.options.freezeOnShake = false
+    controls.rawPosition = { x: 1220, y: 540 }
+    return display.strip[0]
+  }
+
   for (const resolution of ['foveated', 'adaptive-foveated']) {
     test(`${resolution} picks match the rendered IDs as the focus moves`, async ({
       page,
@@ -1214,22 +1358,7 @@ test.describe('WebGPU resolution', () => {
       await requirePosterSupport(page)
       await waitForPreview(page)
       await page.waitForFunction(() => window.instance.cells.focused)
-      const start = await page.evaluate(() => {
-        const { controls, display } = window.instance
-        if (display.quality) {
-          // Hold motion across GPU readbacks, independent of machine speed.
-          display.quality.sample = () => {}
-          const nextFrame = display.nextFrame.bind(display)
-          display.nextFrame = () => {
-            if (!controls.isDetached()) controls.pointer.speedScale = 1
-            return nextFrame()
-          }
-        }
-        controls.attach()
-        controls.options.freezeOnJolt = controls.options.freezeOnShake = false
-        controls.rawPosition = { x: 1220, y: 540 }
-        return display.strip[0]
-      })
+      const start = await page.evaluate(holdPointerMotion)
       await page.waitForFunction(
         (x) => Math.abs(window.instance.display.strip[0] - x) > 20,
         start,
@@ -1376,58 +1505,75 @@ test.describe('WebGPU resolution', () => {
     await checkGrid(2)
   })
 
-  test('4K Depth reuses one history through selection and restores full search on resize', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=100000')
-    await requirePosterSupport(page)
-    await waitForPreview(page)
-    await page.waitForFunction(() => {
-      const { display, cells } = window.instance
-      return (
-        display.blocks && cells.focused && display.posters.stableFrames >= 30
+  for (const search of ['auto', 'blocks']) {
+    test(`4K Depth ${search} keeps selection through resize and history changes`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1920, height: 1080 })
+      await page.goto(
+        `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=100000&search=${search}`,
       )
-    })
-    const selected = await page.evaluate(() => {
-      const { controls, cells } = window.instance
-      controls.requestSelection({ index: cells.focusedIndex })
-      return cells.selectedIndex
-    })
-    expect(selected).toBeGreaterThanOrEqual(0)
-    await page.waitForFunction(
-      (frame) => window.instance.display.posters.frame >= frame + 30,
-      await page.evaluate(() => window.instance.display.posters.frame),
-    )
-    const check = () =>
-      page.evaluate(async () => {
+      await requirePosterSupport(page)
+      await waitForPreview(page)
+      await page.waitForFunction(() => {
         const { display, cells } = window.instance
-        const ids = await display.getPositionCellIndices({
-          x: cells.selected.ix,
-          y: cells.selected.iy,
-        })
-        return {
-          histories: display.targets.length,
-          selection: cells.selectedIndex,
-          focus: cells.focusedIndex,
-          winner: ids[0],
-          valid: new Set(ids).size === 4 && ids.every((id) => !!cells[id]),
-        }
+        return (
+          display.blocks && cells.focused && display.posters.stableFrames >= 30
+        )
       })
-    const expected = {
-      selection: selected,
-      focus: selected,
-      winner: selected,
-      valid: true,
-    }
-    expect(await check()).toEqual({ histories: 1, ...expected })
-    await page.setViewportSize({ width: 1280, height: 720 })
-    await page.waitForFunction(() => {
-      const { display } = window.instance
-      return display.canvas.width === 2560 && display.posters.stableFrames >= 30
+      const selected = await page.evaluate(() => {
+        const { controls, cells } = window.instance
+        controls.requestSelection({ index: cells.focusedIndex })
+        return cells.selectedIndex
+      })
+      expect(selected).toBeGreaterThanOrEqual(0)
+      await page.waitForFunction(
+        (frame) => window.instance.display.posters.frame >= frame + 30,
+        await page.evaluate(() => window.instance.display.posters.frame),
+      )
+      const check = () =>
+        page.evaluate(async () => {
+          const { display, cells } = window.instance
+          const ids = await display.getPositionCellIndices({
+            x: cells.selected.ix,
+            y: cells.selected.iy,
+          })
+          return {
+            histories: display.targets.length,
+            compact: !!display.blockFrames,
+            selection: cells.selectedIndex,
+            focus: cells.focusedIndex,
+            winner: ids[0],
+            valid: new Set(ids).size === 4 && ids.every((id) => !!cells[id]),
+          }
+        })
+      const expected = {
+        selection: selected,
+        focus: selected,
+        winner: selected,
+        valid: true,
+      }
+      expect(await check()).toEqual({
+        histories: search === 'auto' ? 1 : 2,
+        compact: search === 'blocks',
+        ...expected,
+      })
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await page.waitForFunction(() => {
+        const { display } = window.instance
+        return (
+          display.canvas.width === 2560 &&
+          display.posters.stableFrames >= 30 &&
+          (!display.pipelines.blockPicking || !!display.blockFrames)
+        )
+      })
+      expect(await check()).toEqual({
+        histories: 2,
+        compact: search === 'blocks',
+        ...expected,
+      })
     })
-    expect(await check()).toEqual({ histories: 2, ...expected })
-  })
+  }
 
   test('4K picks resolve exact texel boundaries at two-thirds scale', async ({
     page,
@@ -1570,13 +1716,7 @@ test.describe('WebGPU resolution', () => {
       await requirePosterSupport(page)
       await waitForPreview(page)
       await page.waitForFunction(() => window.instance.cells.focused)
-      await page.evaluate(() => {
-        const { controls } = window.instance
-        controls.attach()
-        controls.options.freezeOnJolt = false
-        controls.options.freezeOnShake = false
-        controls.rawPosition = { x: 1220, y: 540 }
-      })
+      await page.evaluate(holdPointerMotion)
       await page.waitForFunction(() => {
         const { display, canvas } = window.instance
         return display.frame.width < canvas.width

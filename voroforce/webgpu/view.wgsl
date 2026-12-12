@@ -16,6 +16,7 @@ struct View {
   blockCount: vec2f, blockSize: f32, inverseBlockSize: f32,
   ahead: f32, weightDecay: f32,
   extraDetailIds: vec4f,
+  previousBlockScale: f32,
 }
 @group(0) @binding(0) var<uniform> view: View;
 
