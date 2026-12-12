@@ -93,9 +93,11 @@ export default class Renderer {
   }
 
   update() {
-    if (this.app.scene.instance.children.length === 0) return
+    const scene = this.app.scene.instance
+    if (scene.children.length === 0) return
     this.instance.render({
-      scene: this.app.scene.instance,
+      scene,
+      sort: scene.children.length > 1 || scene.children[0].children.length > 0,
       camera: this.app.controls?.camera,
     })
   }
