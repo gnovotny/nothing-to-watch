@@ -1475,6 +1475,77 @@ test.describe('WebGPU resolution', () => {
     return display.strip[0]
   }
 
+  for (const [preset, geometry, direct] of [
+    ['minimal', 'voronoi', true],
+    ['depth', 'voronoi', true],
+    ['depth', 'mesh', true],
+    ['minimal', 'mesh', false],
+  ]) {
+    test(`browser scaling preserves native picks and restores detail for ${preset} ${geometry}`, async ({
+      page,
+    }) => {
+      await page.goto(
+        `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&geometry=${geometry}&cells=10000&resolution=adaptive-browser`,
+      )
+      await requirePosterSupport(page)
+      await waitForPreview(page)
+      await page.waitForFunction(() => window.instance.cells.focused)
+      await page.evaluate(holdPointerMotion)
+      await page.waitForFunction(
+        () => window.instance.display.frame.width === 1937,
+      )
+      const result = await page.evaluate(async () => {
+        const { canvas, display, controls, dimensions } = window.instance
+        const { width, height } = canvas.getBoundingClientRect()
+        const backing = [canvas.width, canvas.height]
+        const point = { x: dimensions.width - 1, y: dimensions.height - 1 }
+        // Compare the real pick with an explicit native-grid reference in
+        // the same frame. Passing the smaller canvas would scale it twice.
+        const picker = display.picker
+        const encode = picker.encode.bind(picker)
+        const actual = display.getPositionCellIndices(point)
+        display.flushPicks()
+        picker.encode = (encoder, targets, motion, size, _, ...rest) =>
+          encode(
+            encoder,
+            targets,
+            motion,
+            size,
+            { width: 2582, height: 1454 },
+            ...rest,
+          )
+        const expected = display.getPositionCellIndices(point)
+        display.flushPicks()
+        picker.encode = encode
+        controls.freezePointer()
+        return {
+          backing,
+          width,
+          height,
+          intermediate: !!display.reduced,
+          actual: await actual,
+          expected: await expected,
+        }
+      })
+      expect(result.backing).toEqual(direct ? [1937, 1091] : [2582, 1454])
+      expect([result.width, result.height]).toEqual([1291, 727])
+      expect(result.intermediate).toBe(!direct)
+      expect(result.actual?.[0]).toBeGreaterThanOrEqual(0)
+      expect(result.actual).toEqual(result.expected)
+      await page.waitForFunction(() => {
+        const { display, canvas } = window.instance
+        return (
+          display.frame.width === 2582 &&
+          canvas.width === 2582 &&
+          canvas.height === 1454
+        )
+      })
+      expect(
+        await page.evaluate(() => !!window.instance.display.gpu.failure),
+      ).toBe(false)
+    })
+  }
+
   for (const resolution of ['foveated', 'adaptive-foveated']) {
     test(`${resolution} picks match the rendered IDs as the focus moves`, async ({
       page,

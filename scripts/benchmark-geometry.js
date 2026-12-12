@@ -1,7 +1,8 @@
 // Start Vite first. Run with node scripts/benchmark-geometry.js.
 // Each comma-separated case gives preset, geometry, cells, height and optional search mode.
 // Add --simulation to report per-pass GPU timings for four interaction states.
-// Use --resolution to compare automatic motion quality with each fixed level.
+// Use --resolution or --resolution=adaptive-browser to compare automatic
+// motion quality with each fixed level.
 // Use --profile for CPU, GPU, frame pacing, picks and uploads at automatic resolution.
 import { chromium } from '@playwright/test'
 import { measureSimulation } from './measure-simulation.js'
@@ -123,7 +124,8 @@ async function measure({ preset, geometry, width, height }) {
 
 const cases = process.argv.slice(2)
 const profile = cases[0] === '--profile'
-const compareResolution = cases[0] === '--resolution'
+const browserScale = cases[0] === '--resolution=adaptive-browser'
+const compareResolution = browserScale || cases[0] === '--resolution'
 const simulation = profile || compareResolution || cases[0] === '--simulation'
 if (simulation) cases.shift()
 if (!cases.length) {
@@ -158,7 +160,13 @@ try {
       renderer: 'webgpu',
       ...(profile
         ? {}
-        : { resolution: compareResolution ? 'adaptive' : 'full' }),
+        : {
+            resolution: browserScale
+              ? 'adaptive-browser'
+              : compareResolution
+                ? 'adaptive'
+                : 'full',
+          }),
       noLoaderUI: '1',
       disableUI: '1',
     })
@@ -183,6 +191,9 @@ try {
         preset,
         geometry,
         search,
+        ...(compareResolution
+          ? { resolution: url.searchParams.get('resolution') }
+          : {}),
         cells: Number(cells),
         height,
         ...result,

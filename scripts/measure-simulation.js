@@ -21,8 +21,8 @@ export async function measureSimulation({
     engine.cells.length !== cells ||
     pipelines.mesh !== (geometry === 'mesh') ||
     !!display.edges !== (preset === 'depth') ||
-    display.canvas.width !== width ||
-    display.canvas.height !== height
+    display.nativeFrame.width !== width ||
+    display.nativeFrame.height !== height
   )
     throw new Error('Unexpected simulation or renderer')
 

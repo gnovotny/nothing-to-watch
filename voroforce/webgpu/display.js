@@ -385,6 +385,12 @@ class GpuDisplay {
     this.canvas.height = Math.max(1, Math.round(height * pixelRatio))
     const pixels = this.canvas.width * this.canvas.height
     const { resolution, search } = this.config.display.renderer
+    // Browser scaling changes the backing size during motion. Projection,
+    // history and picking still use the fixed native pixel grid.
+    const browser = resolution === 'adaptive-browser'
+    this.nativeFrame = browser
+      ? { width: this.canvas.width, height: this.canvas.height }
+      : this.canvas
     // Native detail over the middle third of each axis, half density outside.
     const { adaptiveFocus } = this.pipelines
     this.foveatedFrame =
@@ -394,11 +400,12 @@ class GpuDisplay {
             height: Math.ceil((this.canvas.height * 2) / 3),
           }
         : null
-    this.sceneSize = this.foveatedFrame ?? this.canvas
+    this.sceneSize = this.foveatedFrame ?? this.nativeFrame
     const adaptive =
       !this.foveatedFrame &&
       (adaptiveFocus ||
         resolution === 'adaptive' ||
+        browser ||
         (!this.pipelines.mesh &&
           resolution !== 'full' &&
           pixels >= 2560 * 1440))
@@ -472,6 +479,11 @@ class GpuDisplay {
       (forced ||
         ((!foveatedDepth || large) &&
           enoughPixels(this.motionFrame ?? this.sceneSize)))
+    // A canvas can take the reduced draw directly only when no native
+    // history attachments share that render pass.
+    this.browserScale =
+      browser &&
+      !!(this.pipelines.post || (shared && this.pipelines.blockPicking))
     const frames = [this.sceneSize]
     if (adaptive) {
       frames.push(this.motionFrame)
@@ -496,7 +508,7 @@ class GpuDisplay {
           blockGrid(
             frame,
             this.cells.length,
-            this.pipelines.foveated && frame !== this.canvas,
+            this.pipelines.foveated && frame !== this.nativeFrame,
           ),
         )
       }
@@ -618,13 +630,16 @@ class GpuDisplay {
 
   nextFrame() {
     if (this.foveatedFrame) return this.outputFrame(this.foveatedFrame)
-    if (!this.motionFrame) return this.canvas
+    if (!this.motionFrame) return this.nativeFrame
+    // Wait for compact history before shrinking a single-pass color target.
+    if (this.browserScale && !this.pipelines.post && !this.blocks)
+      return this.nativeFrame
     const controls = this.store.get('controls')
     const speed = controls?.pointer.speedScale ?? 0
     if (this.debug || controls?.isDetached()) {
       this.transitionFrames = 0
       this.moving = false
-      return this.canvas
+      return this.nativeFrame
     }
 
     // Speed already averages ten frames. Require consecutive samples on
@@ -640,8 +655,10 @@ class GpuDisplay {
       this.transitionFrames = 0
       this.moving = !moving
     }
-    const frame = this.moving ? this.quality.frame : this.canvas
-    return frame === this.canvas ? frame : this.outputFrame(frame)
+    const frame = this.moving ? this.quality.frame : this.nativeFrame
+    return this.browserScale || frame === this.nativeFrame
+      ? frame
+      : this.outputFrame(frame)
   }
 
   outputFrame(frame) {
@@ -700,7 +717,7 @@ class GpuDisplay {
     const scale =
       Math.max(Math.min(width, height), Math.max(width, height) / 2) / 2
     const resolution = Math.sqrt(
-      Math.hypot(this.canvas.width, this.canvas.height) / 1500,
+      Math.hypot(this.nativeFrame.width, this.nativeFrame.height) / 1500,
     )
     const count = this.cells.length
     const cellScale = Math.sqrt(50000 / count)
@@ -724,13 +741,13 @@ class GpuDisplay {
         stripStart(
           width / 2 + (x - width / 2) * follow,
           width,
-          this.canvas.width,
+          this.nativeFrame.width,
           frame.width,
         ),
         stripStart(
           height / 2 + (y - height / 2) * follow,
           height,
-          this.canvas.height,
+          this.nativeFrame.height,
           frame.height,
         ),
       ]
@@ -757,8 +774,8 @@ class GpuDisplay {
       u.fBaseXDistScale.value || 1.5,
       ...u.fBaseColor.value,
       u.fUnweightedEffectMod.value,
-      this.canvas.width / width,
-      this.canvas.height / height,
+      this.nativeFrame.width / width,
+      this.nativeFrame.height / height,
       0.0075 *
         resolution *
         scale *
@@ -772,8 +789,10 @@ class GpuDisplay {
           resolution *
           cellScale *
           u.fPixelSearchRadiusMod.value *
-          (this.pipelines.foveated ? this.canvas.width : this.frame.width)) /
-          (1.208 * this.canvas.width),
+          (this.pipelines.foveated
+            ? this.nativeFrame.width
+            : this.frame.width)) /
+          (1.208 * this.nativeFrame.width),
       ),
       performance.now() / 1000,
       u.fRippleMod.value,
@@ -843,8 +862,13 @@ class GpuDisplay {
     const next = this.targets.length === 1 ? 0 : 1 - this.index
     const compact = shared && !!this.pipelines.blockPicking
     const output = compact ? [] : this.targets[next]
+    if (this.browserScale) {
+      if (this.canvas.width !== frame.width) this.canvas.width = frame.width
+      if (this.canvas.height !== frame.height) this.canvas.height = frame.height
+    }
     const canvas = this.context.getCurrentTexture()
-    const color = frame === this.canvas ? canvas : this.reduced
+    const color =
+      this.browserScale || frame === this.nativeFrame ? canvas : this.reduced
     const upscaled = color !== canvas
     const finishTiming = upscaled ? timer?.present : timer?.end
     const draw = (pipeline, group, ...targets) => {
@@ -863,7 +887,7 @@ class GpuDisplay {
       // Mesh triangles cannot bend across a strip boundary. Keep their
       // rasterization native and compress only the Depth post pass.
       else if (
-        frame !== this.canvas &&
+        frame !== this.nativeFrame &&
         targets[0] !== canvas &&
         !(this.pipelines.mesh && this.pipelines.foveated && pipeline === render)
       )
@@ -937,7 +961,7 @@ class GpuDisplay {
       this.targets[this.index],
       this.previousMotion,
       this.dimensions,
-      this.canvas,
+      this.nativeFrame,
       this.cache,
       this.store.get('controls')?.pinnedPosition?.index,
       this.pickBindings,
