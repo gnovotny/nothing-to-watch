@@ -739,7 +739,11 @@ class GpuDisplay {
       const controls = this.store.get('controls')
       const preview =
         this.cells.selectedIndex == null && !controls?.isDetached()
-      this.lens.approach(preview ? controls?.rawPosition : null, this.lensScale)
+      this.lens.approach(
+        preview ? controls?.rawPosition : null,
+        this.lensScale,
+        this.cells.focused?.weight,
+      )
       const pair = preview ? controls?.pointer?.indices : null
       this.lens.transfer(
         x,

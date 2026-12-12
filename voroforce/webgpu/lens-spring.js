@@ -11,6 +11,8 @@ export class LensSpring {
   previousLeadX = 0
   previousLeadY = 0
 
+  speedX = 0
+  speedY = 0
   travel = 0
   handoff = 0
   previousHandoff = 0
@@ -26,33 +28,48 @@ export class LensSpring {
       if (gap > 1) {
         const mx = (first.x + second.x - 2 * x) * aspect
         const my = first.y + second.y - 2 * y
-        // Stop sharing at either poster center or outside the pair.
-        const t = Math.max(0, 1 - (mx * mx + my * my) / gap)
+        // Only share near the border, leaving the inner half of each
+        // poster stable while browsing within the same cell.
+        const t = Math.max(0, 1 - (4 * (mx * mx + my * my)) / gap)
         share = this.travel * t * t * (3 - 2 * t)
       }
     }
     this.previousHandoff = this.handoff
-    this.handoff += 0.22 * (share - this.handoff)
+    this.handoff += 0.24 * (share - this.handoff)
   }
 
   // Raw motion arrives before the simulated lens moves. Use displacement,
   // not pointer position, so hovering off-center cannot hold the lens open.
-  approach(pointer, scale) {
+  approach(pointer, scale, focusWeight = 0) {
     const x = pointer?.x
     const y = pointer?.y
     const dx = x != null && this.pointerX != null ? x - this.pointerX : 0
     const dy = y != null && this.pointerY != null ? y - this.pointerY : 0
     this.pointerX = x
     this.pointerY = y
-    // Share the lens during deliberate browsing. Ignore stationary
-    // breathing and damp sudden jumps that skip over the pair.
-    const speed2 = (dx * dx + dy * dy) / (scale * scale)
-    this.travel = speed2 / (speed2 + 0.001 ** 2) / (1 + speed2 / 0.025 ** 2)
-    const length = Math.hypot(dx, dy, 0.008 * scale)
+    // Mouse events can arrive several ticks apart. Smooth signed velocity
+    // before normalizing so one event cannot open and close the whole lens.
+    if (!pointer || dx * dx + dy * dy > (0.35 * scale) ** 2) {
+      this.speedX = this.speedY = 0
+    } else {
+      // Follow sustained movement more closely through reversals.
+      const response =
+        0.32 +
+        0.28 * Math.min(1, (this.speedX ** 2 + this.speedY ** 2) / 0.012 ** 2)
+      this.speedX += response * (dx / scale - this.speedX)
+      this.speedY += response * (dy / scale - this.speedY)
+    }
+    const speed2 = this.speedX ** 2 + this.speedY ** 2
+    // The current poster already expands under focus. Let that weight
+    // recede before opening the lens toward another poster.
+    const available = 1 - Math.min(1, 2 * focusWeight)
+    this.travel =
+      (available * speed2) / (speed2 + 0.001 ** 2) / (1 + speed2 / 0.025 ** 2)
+    const gain = (available * Math.sqrt(speed2)) / (speed2 + 0.007 ** 2)
     this.previousLeadX = this.leadX
     this.previousLeadY = this.leadY
-    this.leadX += 0.32 * (dx / length - this.leadX)
-    this.leadY += 0.32 * (dy / length - this.leadY)
+    this.leadX += 0.32 * (this.speedX * gain - this.leadX)
+    this.leadY += 0.32 * (this.speedY * gain - this.leadY)
   }
 
   step(dx, dy, scale) {

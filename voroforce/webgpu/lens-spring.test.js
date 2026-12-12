@@ -52,6 +52,7 @@ test('crossing a border shares the lens smoothly even as the winner swaps', () =
   lens.transfer(a.x, a.y, a, b, 1.5)
   expect(lens.handoff).toBe(0)
   for (let i = 0; i < 30; i++) {
+    lens.approach({ x: 1.5 * (i + 2), y: 0 }, 300)
     lens.transfer(30, 25, i % 2 ? a : b, i % 2 ? b : a, 1.5)
     expect(lens.handoff).toBeGreaterThan(lens.previousHandoff)
   }
@@ -89,4 +90,28 @@ test('stopping between sites releases the extra zoom and jumps barely engage it'
   expect(lens.handoff).toBeGreaterThan(0.15)
   for (let i = 0; i < 30; i++) move(30)
   expect(lens.handoff).toBeCloseTo(0, 3)
+})
+
+test('spaced pointer events inside a poster cannot pulse the whole lens', () => {
+  const lens = new LensSpring()
+  const a = { x: 0, y: 0 }
+  const b = { x: 0, y: 60 }
+  let peak = 0
+  for (let i = 0; i < 96; i++) {
+    const y = Math.round(15 * Math.sin(Math.floor(i / 4) * 0.44))
+    lens.approach({ x: 0, y }, 325)
+    lens.transfer(0, y, a, b, 1.5)
+    peak = Math.max(peak, Math.abs(lens.leadY - lens.previousLeadY))
+  }
+  expect(peak).toBeLessThan(0.15)
+  expect(lens.handoff).toBe(0)
+})
+
+test('moving inside a strongly focused poster leaves the lens settled', () => {
+  const lens = new LensSpring()
+  for (let i = 0; i < 30; i++) {
+    lens.approach({ x: 10, y: 15 * Math.sin(i * 0.4) }, 325, 0.7)
+    lens.transfer(0, 30, { x: 0, y: 0 }, { x: 0, y: 60 }, 1.5)
+    expect([lens.leadY, lens.handoff]).toEqual([0, 0])
+  }
 })
