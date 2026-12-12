@@ -2,11 +2,11 @@ import { Navbar, ThemeProvider } from './cmps/layout'
 import PrimaryViews from './cmps/views'
 import { Intro } from './cmps/views/intro'
 
-const App = () => (
+const App = ({ noLoaderUI = false }: { noLoaderUI?: boolean }) => (
   <ThemeProvider>
     <Navbar />
     <PrimaryViews />
-    <Intro />
+    {!noLoaderUI && <Intro />}
   </ThemeProvider>
 )
 

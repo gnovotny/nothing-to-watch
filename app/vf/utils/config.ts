@@ -58,19 +58,22 @@ const handleCustomLinkParam = (
   } catch (e) {}
 }
 
+export function resolvePreset(
+  params: URLSearchParams,
+  saved?: VOROFORCE_PRESET,
+) {
+  const requested = params.get('preset') as VOROFORCE_PRESET
+  return Object.values(VOROFORCE_PRESET).includes(requested)
+    ? requested
+    : (saved ?? DEFAULT_VOROFORCE_PRESET)
+}
+
 export const getVoroforceConfig = (state: StoreState) => {
   const { userConfig, preset: initialPreset, cellLimit, mode } = state
   const urlParams = new URLSearchParams(window.location.search)
-  const presetOverrideParam = urlParams.get('preset') as VOROFORCE_PRESET
+  const preset = resolvePreset(urlParams, initialPreset)
   const cellsOverrideParam = urlParams.get('cells')
   const customLinkBase64Param = urlParams.get('customLinkBase64')
-
-  let preset = initialPreset
-  if (presetOverrideParam && VOROFORCE_PRESET[presetOverrideParam]) {
-    preset = presetOverrideParam
-  }
-
-  if (!preset) preset = DEFAULT_VOROFORCE_PRESET
 
   let config = mergeConfigs(
     baseConfig,

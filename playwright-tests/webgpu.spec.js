@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('WebGPU motion follows elapsed time and discards excess catch-up', async ({
   page,
 }) => {
-  await page.goto('/')
+  await page.goto('/?noLoaderUI=1')
   const { rates, stalled } = await page.evaluate(async () => {
     const { MotionClock } = await import('/voroforce/webgpu/motion-clock.js')
     const rates = [30, 60, 120, 144].map((hz) => {
@@ -44,9 +44,9 @@ test('WebGPU interpolates between steps and draws once during catch-up', async (
       return create.call(this, desc)
     }
   })
-  await page.goto('/?renderer=webgpu&preset=minimal&cells=10000')
+  await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=10000')
   await requirePosterSupport(page)
-  await initPreview(page)
+  await waitForPreview(page)
   await page.waitForFunction(() => window.instance.cells.focused)
   const result = await page.evaluate(async () => {
     const v = window.instance
@@ -96,7 +96,7 @@ test('WebGPU interpolates between steps and draws once during catch-up', async (
 test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async ({
   page,
 }) => {
-  await page.goto('/')
+  await page.goto('/?noLoaderUI=1')
   const supported = await page.evaluate(
     async () => !!(await navigator.gpu?.requestAdapter()),
   )
@@ -215,7 +215,7 @@ test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async
 test('WebGPU softens center crossings without weakening distant cells', async ({
   page,
 }) => {
-  await page.goto('/')
+  await page.goto('/?noLoaderUI=1')
   test.skip(
     !(await page.evaluate(
       async () => !!(await navigator.gpu?.requestAdapter()),
@@ -269,12 +269,10 @@ async function requirePosterSupport(page) {
   test.skip(!supported, 'Requires WebGPU with BC or ETC2 textures')
 }
 
-async function initPreview(page) {
+async function waitForPreview(page) {
   await page.evaluate(async () => {
     const { store } = await import('/app/store/index.ts')
-    const { initVoroforce } = await import('/app/vf/init-voroforce.ts')
-    store.getState().setMode(0)
-    await initVoroforce({ force: true })
+    while (!store.getState().voroforce) await new Promise(requestAnimationFrame)
     window.instance = store.getState().voroforce
   })
 }
@@ -295,12 +293,12 @@ for (const [preset, count, search, format] of [
     if (preset === 'mobile')
       await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(
-      `/?renderer=webgpu&preset=${preset}&cells=${count}&search=${search}`,
+      `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=${count}&search=${search}`,
     )
     await requirePosterSupport(page)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await initPreview(page)
+    await waitForPreview(page)
     await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(1)
     await page.waitForFunction(
       () =>
@@ -392,7 +390,7 @@ for (const [preset, count, search, format] of [
 test('automatic rendering uses hardware WebGPU and recovers after device loss', async ({
   page,
 }) => {
-  await page.goto('/?preset=minimal&cells=10000')
+  await page.goto('/?noLoaderUI=1&preset=minimal&cells=10000')
   const hardware = await page.evaluate(async () => {
     const adapter = await navigator.gpu?.requestAdapter()
     return (
@@ -401,7 +399,7 @@ test('automatic rendering uses hardware WebGPU and recovers after device loss', 
   })
   test.skip(!hardware, 'Requires a hardware adapter')
   await requirePosterSupport(page)
-  await initPreview(page)
+  await waitForPreview(page)
   await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(1)
   await page.waitForFunction(() => window.instance.cells.focused)
   await page.evaluate(() => window.instance.display.device.destroy())
@@ -447,8 +445,8 @@ for (const [reason, query, expectedRequests] of [
               },
       })
     }, reason)
-    await page.goto(`/?preset=depth&cells=10000${query}`)
-    await initPreview(page)
+    await page.goto(`/?noLoaderUI=1&preset=depth&cells=10000${query}`)
+    await waitForPreview(page)
     await page.waitForFunction(
       () => window.instance.display.gl && window.instance.cells.focused,
     )
@@ -472,9 +470,9 @@ test('WebGL recovers when WebGPU cannot configure its canvas', async ({
       throw new Error('Cannot configure canvas')
     }
   })
-  await page.goto('/?renderer=webgpu&preset=minimal&cells=10000')
+  await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=10000')
   await requirePosterSupport(page)
-  await initPreview(page)
+  await waitForPreview(page)
   await page.waitForFunction(
     () => window.instance.display.gl && window.instance.cells.focused,
   )
@@ -495,8 +493,8 @@ test('WebGL handles a missing WebGPU adapter before acquiring the canvas', async
       value: { requestAdapter: async () => null },
     }),
   )
-  await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
-  await initPreview(page)
+  await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000')
+  await waitForPreview(page)
   await page.waitForFunction(
     () => window.instance.display.gl && window.instance.cells.focused,
   )
@@ -510,7 +508,7 @@ test('WebGL handles a missing WebGPU adapter before acquiring the canvas', async
 test('a delayed pick selects the original poster, including cell zero', async ({
   page,
 }) => {
-  await page.goto('/')
+  await page.goto('/?noLoaderUI=1')
   const result = await page.evaluate(async () => {
     const { default: Controls } = await import(
       '/voroforce/controls/controls.js'
@@ -537,12 +535,45 @@ test('a delayed pick selects the original poster, including cell zero', async ({
   expect(result).toEqual([0, 1])
 })
 
+test('Depth launches without the loader and retains detail in Select mode', async ({
+  page,
+}) => {
+  await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=50000')
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await expect(page.locator('#root h1')).toHaveCount(0)
+  await page.waitForFunction(() => window.instance.cells.focused)
+  const modes = await page.evaluate(async () => {
+    const { store } = await import('/app/store/index.ts')
+    const { controls, cells } = window.instance
+    const preview = store.getState().mode
+    controls.attach()
+    controls.selectCell(cells.focusedIndex)
+    return [preview, store.getState().mode]
+  })
+  expect(modes).toEqual([0, 1])
+  await page.waitForFunction(() => {
+    const { cells, display } = window.instance
+    const { posters } = display
+    return (
+      cells.selected === cells.focused &&
+      posters.stableFrames >= 24 &&
+      posters.detailIds.includes(cells.selected.id)
+    )
+  })
+  await page.evaluate(async () => {
+    const { store } = await import('/app/store/index.ts')
+    store.getState().exitSelectMode()
+  })
+  await page.waitForFunction(() => window.instance.cells.selectedIndex == null)
+})
+
 test('Depth delays neighbor downloads and reuses cached detail across focus changes', async ({
   page,
 }) => {
-  await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
+  await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000')
   await requirePosterSupport(page)
-  await initPreview(page)
+  await waitForPreview(page)
   test.skip(
     !(await page.evaluate(() => !!window.instance.display.posters.single)),
     'No individual JPEGs configured',
@@ -605,9 +636,11 @@ test('Depth delays neighbor downloads and reuses cached detail across focus chan
 test('Depth has continuous poster surfaces and picks the drawn texels', async ({
   page,
 }) => {
-  await page.goto('/?renderer=webgpu&preset=depth&cells=10000&resolution=full')
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=full',
+  )
   await requirePosterSupport(page)
-  await initPreview(page)
+  await waitForPreview(page)
   await page.waitForFunction(
     () =>
       window.instance.cells.focused &&
@@ -728,9 +761,9 @@ test('Depth has continuous poster surfaces and picks the drawn texels', async ({
 test('WebGPU picks the displayed frame without waiting for another draw', async ({
   page,
 }) => {
-  await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
+  await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000')
   await requirePosterSupport(page)
-  await initPreview(page)
+  await waitForPreview(page)
   await page.waitForFunction(() => window.instance.cells.focused)
   const result = await page.evaluate(async () => {
     const { display, ticker } = window.instance
@@ -764,7 +797,7 @@ test('WebGPU picks the displayed frame without waiting for another draw', async 
 test('GPU picks preserve click order when readbacks finish out of order', async ({
   page,
 }) => {
-  await page.goto('/')
+  await page.goto('/?noLoaderUI=1')
   const order = await page.evaluate(async () => {
     const { Picker } = await import('/voroforce/webgpu/picking.js')
     const picker = new Picker(null, null, [])
@@ -811,10 +844,10 @@ test.describe('WebGPU resolution', () => {
       page,
     }) => {
       await page.goto(
-        `/?renderer=webgpu&preset=${preset}&cells=${count}${query}`,
+        `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=${count}${query}`,
       )
       await requirePosterSupport(page)
-      await initPreview(page)
+      await waitForPreview(page)
       const check = async (width, expected) => {
         await page.waitForFunction(
           ({ width, expected }) => {
@@ -866,10 +899,10 @@ test.describe('WebGPU resolution', () => {
       }
     })
     await page.goto(
-      '/?renderer=webgpu&preset=minimal&cells=10000&resolution=foveated',
+      '/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=10000&resolution=foveated',
     )
     await requirePosterSupport(page)
-    await initPreview(page)
+    await waitForPreview(page)
     await page.waitForFunction(() => window.instance.cells.focused)
     const start = await page.evaluate(() => {
       const { controls, display } = window.instance
@@ -936,10 +969,10 @@ test.describe('WebGPU resolution', () => {
     page,
   }) => {
     await page.goto(
-      '/?renderer=webgpu&preset=minimal&cells=22000&search=shared',
+      '/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=22000&search=shared',
     )
     await requirePosterSupport(page)
-    await initPreview(page)
+    await waitForPreview(page)
     const checkGrid = async (size) => {
       await page.waitForFunction((expected) => {
         const { display } = window.instance
@@ -999,9 +1032,9 @@ test.describe('WebGPU resolution', () => {
         return create.call(this, desc)
       }
     })
-    await page.goto('/?renderer=webgpu&preset=minimal&cells=10000')
+    await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=minimal&cells=10000')
     await requirePosterSupport(page)
-    await initPreview(page)
+    await waitForPreview(page)
     await page.waitForFunction(() => window.instance.display.previousMotion)
     const ids = await page.evaluate(async () => {
       const { controls, display } = window.instance
@@ -1031,9 +1064,9 @@ test.describe('WebGPU resolution', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
+    await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000')
     await requirePosterSupport(page)
-    await initPreview(page)
+    await waitForPreview(page)
     await page.waitForFunction(() => window.instance.cells.focused)
     const widths = await page.evaluate(async () => {
       const { display, controls } = window.instance
@@ -1087,13 +1120,15 @@ test.describe('WebGPU resolution', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
+    await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000')
     await requirePosterSupport(page)
-    await initPreview(page)
+    await waitForPreview(page)
     await page.waitForFunction(() => window.instance.display.previousMotion)
     const widths = await page.evaluate(() => {
       const { controls, display } = window.instance
       controls.attach()
+      // Each synthetic sample represents one simulation step.
+      display.clock.steps = 1
       const step = (speed) => {
         controls.pointer.speedScale = speed
         display.frame = display.nextFrame()
@@ -1113,9 +1148,11 @@ test.describe('WebGPU resolution', () => {
     test(`${preset} keeps the canvas and picks stable across high-DPI resolution changes`, async ({
       page,
     }) => {
-      await page.goto(`/?renderer=webgpu&preset=${preset}&cells=10000`)
+      await page.goto(
+        `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=10000`,
+      )
       await requirePosterSupport(page)
-      await initPreview(page)
+      await waitForPreview(page)
       await page.waitForFunction(() => window.instance.cells.focused)
       await page.evaluate(() => {
         const { controls } = window.instance
@@ -1176,7 +1213,7 @@ test.describe('WebGPU resolution', () => {
 test('high-resolution posters survive page compaction and reload in the correct slots', async ({
   page,
 }) => {
-  await page.goto('/')
+  await page.goto('/?noLoaderUI=1')
   const result = await page.evaluate(async () => {
     const { Posters } = await import('/voroforce/webgpu/posters.js')
     const versions = [1, 1, 31].map((layers) => ({

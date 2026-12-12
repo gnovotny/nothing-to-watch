@@ -10,7 +10,7 @@ test.describe('User Interface Flows', () => {
       }
     })
 
-    await page.goto('/')
+    await page.goto('/?noLoaderUI=1')
 
     // Wait for basic page structure - more resilient checks
     await page.waitForSelector('body', { timeout: 10000 })
@@ -26,7 +26,9 @@ test.describe('User Interface Flows', () => {
     }
   })
 
-  test('intro -> select -> preview flow works correctly', async ({ page }) => {
+  test('keyboard shortcuts work after launching directly in preview', async ({
+    page,
+  }) => {
     // Test basic keyboard interactions that should work in any mode
     await page.keyboard.press('Space')
     await page.waitForTimeout(1000)

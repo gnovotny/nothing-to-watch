@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test('has title', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?noLoaderUI=1')
 
   // Expect a title "to contain" a substring - matches actual title
   await expect(page).toHaveTitle("There's nothing to watch")
@@ -16,7 +16,7 @@ test('loads application without errors', async ({ page }) => {
     }
   })
 
-  await page.goto('/')
+  await page.goto('/?noLoaderUI=1')
 
   // Wait for the app to load and check that main elements are present
   await expect(page.locator('#root')).toBeAttached()
@@ -39,7 +39,7 @@ test('loads application without errors', async ({ page }) => {
 })
 
 test('voroforce container is present', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?noLoaderUI=1')
 
   // Wait for the voroforce to initialize
   await page.waitForTimeout(2000)

@@ -3,6 +3,11 @@ import { defineConfig, devices } from '@playwright/test'
 /**
  * @see https://playwright.dev/docs/test-configuration
  */
+const chromeLaunchOptions =
+  process.platform === 'linux'
+    ? { args: ['--enable-gpu', '--enable-features=Vulkan'] }
+    : {}
+
 export default defineConfig({
   testDir: './playwright-tests',
   /* Run tests in files in parallel */
@@ -46,6 +51,7 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         // Use system Chrome instead of Playwright's bundled version
         channel: 'chrome',
+        launchOptions: chromeLaunchOptions,
       },
     },
 
@@ -62,6 +68,7 @@ export default defineConfig({
         ...devices['Pixel 5'],
         // Use system Chrome for mobile simulation
         channel: 'chrome',
+        launchOptions: chromeLaunchOptions,
       },
     },
     {
