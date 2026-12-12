@@ -67,9 +67,11 @@ fn lensFalloff(delta: vec2f, lift: f32) -> f32 {
   // Crests open the shoulder and troughs draw it inward. Leave the
   // central magnification alone, including during a tight reversal.
   let r = radius * (1.0 - 0.065 * lift * smoothstep(0.32, 0.68, radius));
-  // Blend a broad outer shoulder into the existing profile. Both have
-  // the same flat core and reach the untouched grid with zero slope.
-  let t = clamp((r - 0.20) / vec2f(0.94, 1.36), vec2f(0), vec2f(1));
-  let falloff = t*t*t*(t*(6.0*t - 15.0) + 10.0);
-  return 1.0 - mix(falloff.x, falloff.y, 0.42);
+  // Spread compression across the shoulder. The extra -26*t³*(1-t)⁴
+  // term in the reversed smootherstep lowers the peak inward slope of
+  // r * falloff from 0.88 to 0.66 while keeping both ends flat through
+  // the second derivative, so Depth lighting joins the grid smoothly.
+  let t = clamp((r - 0.20) / 1.36, 0.0, 1.0);
+  let u = 1.0 - t;
+  return u*u*u * (1.0 + t * (3.0 + t * (6.0 - 26.0*t*u)));
 }
