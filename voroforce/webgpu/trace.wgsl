@@ -3,8 +3,13 @@
 
 fn profile(edge: f32) -> f32 {
   let h = max(edge, 0.0) * 51.5;
-  let rim = 1.0 - exp(-h * 8.0);
-  let dip = smoothstep(0.845, 1.345, h) * (1.0 - exp(-max(0.0, h - 0.845) * 2.0));
+  // Reuse one exponential per ray step. The dip's weight is zero below
+  // its start, so the shifted exponential needs no clamp there.
+  const dipStart = 0.845;
+  let decay = exp(-2.0 * h);
+  let squared = decay * decay;
+  let rim = 1.0 - squared * squared;
+  let dip = smoothstep(dipStart, 1.345, h) * (1.0 - decay * exp(2.0 * dipStart));
   return 0.65 * (rim - dip);
 }
 
