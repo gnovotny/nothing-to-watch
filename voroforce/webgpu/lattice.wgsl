@@ -4,7 +4,7 @@ struct Frame {
   originCenter: vec2f, scale: f32, damping: f32,
   originAxes: vec2f, center: vec2f,
   radius: f32, radiusSquared: f32, push: f32, stretch: f32,
-  pushAxes: vec2f, focusAxes: vec2f,
+  pushAxes: vec2f, focusFactor: f32, softRadius: f32,
   stretchLimit: vec2f, alignCols: f32, alignment: f32,
 }
 
@@ -72,7 +72,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let pushed = focused && squared > 0.0 && squared < frame.radiusSquared;
   if (pushed) {
     let distance = sqrt(squared);
-    let offset = delta * ((frame.radius - distance) / distance * frame.push);
+    // Fade to zero at the center so crossing it cannot reverse a full push.
+    let offset = delta * ((frame.radius - distance) / max(distance, frame.softRadius) * frame.push);
     var impulse = offset * frame.pushAxes;
     if (frame.stretch > 0.0 && all(gap < frame.stretchLimit)) {
       let ratio = gap / frame.stretchLimit;
@@ -81,7 +82,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if (gap.y == 0.0 && gap.x < frame.alignCols) {
       impulse.y *= 1.0 - frame.alignment * (1.0 - max(gap.x, 1.0) / frame.alignCols);
     }
-    if (f32(i) == frame.focus) { impulse *= frame.focusAxes; }
+    if (f32(i) == frame.focus) { impulse *= frame.focusFactor; }
     velocity += impulse;
   }
   velocity *= frame.damping;

@@ -44,8 +44,6 @@ export const omniForce = () => {
     easedIdlePointerMod = 1,
     easedActivePointerMod = 0,
     pointerZoomScale = 1,
-    prevCenterX,
-    prevCenterY,
     centerX,
     centerY,
     targetCenterX,
@@ -80,8 +78,6 @@ export const omniForce = () => {
     commonPushYMod = 1,
     commonOriginMod = 1,
     primaryCellPushFactor = 0,
-    primaryCellPushFactorX = 0,
-    primaryCellPushFactorY = 0,
     primaryDist,
     secondaryDist,
     centerDistRatio = 0,
@@ -292,6 +288,13 @@ export const omniForce = () => {
     handleMedia,
   }) {
     const selectPrimary = (cells) => cells[primarySelector]
+    // The expanded Chaos lattice and selection have their own motion tuning.
+    const smoothGestures =
+      gpu &&
+      globalConfig.display?.renderer?.webgpu &&
+      smoothPrimaryCell &&
+      handlePointerSpeedScale &&
+      originLatticeScale === 1
 
     pointerX = undefined
     pointerY = undefined
@@ -347,9 +350,11 @@ export const omniForce = () => {
 
     function force(alpha, velocityDecay) {
       handlePrimaryCellChange(alpha)
-      forceSetup(alpha)
+      const gesture =
+        smoothGestures && primaryCell ? clamp(0, 1, pointer.speedScale ?? 0) : 0
+      forceSetup(alpha, gesture)
       if (gpu && cellsLen === cells.length) {
-        // Matches Frame in lattice.wgsl. Use the same smoothed controls as the CPU.
+        // Matches Frame in lattice.wgsl.
         const frame = new Float32Array([
           latticeCols,
           primaryCellIndex ?? -1,
@@ -373,8 +378,9 @@ export const omniForce = () => {
           pushCenterXStretchMod,
           commonPushXMod,
           commonPushYMod,
-          primaryCellPushFactorX,
-          primaryCellPushFactorY,
+          primaryCellPushFactor,
+          // Soften the push within two ticks of pointer travel.
+          2 * (globalConfig.controls?.maxSpeed ?? 10) * gesture,
           pushCenterXStretchMaxLevelsX,
           pushCenterXStretchMaxLevelsY,
           pushAlignmentMaxLevelsX,
@@ -480,7 +486,7 @@ export const omniForce = () => {
       }
     }
 
-    function forceSetup(alpha) {
+    function forceSetup(alpha, gesture) {
       if (!primaryCell) return
 
       if (handlePointerSpeedScale) {
@@ -578,21 +584,16 @@ export const omniForce = () => {
         )
       }
 
-      targetCenterX = lerp(
-        primaryCellX,
-        pointerX,
+      // At speed, follow the pointer instead of jumping between newly
+      // focused cells. Retain the original settling behavior at rest.
+      const follow = lerp(
         verySlowPointerMod * easedActivePointerMod,
+        1,
+        gesture,
       )
-      targetCenterY = lerp(
-        primaryCellY,
-        pointerY,
-        verySlowPointerMod * easedActivePointerMod,
-      )
+      targetCenterX = lerp(primaryCellX, pointerX, follow)
+      targetCenterY = lerp(primaryCellY, pointerY, follow)
 
-      prevCenterX = centerX
-      prevCenterY = centerY
-
-      // todo handles large jumps, keep an eye on it
       const targetCenterDistScale =
         squaredDist(centerX, centerY, targetCenterX, targetCenterY) /
         (pushRadiusSquared * 0.00025)
@@ -600,8 +601,10 @@ export const omniForce = () => {
         centerLerp = min(centerLerp * targetCenterDistScale, 1)
       }
 
-      centerX = minLerp(centerX, targetCenterX, centerLerp)
-      centerY = minLerp(centerY, targetCenterY, centerLerp)
+      // Keep some damping through reversals, even for large target changes.
+      const response = lerp(centerLerp, 0.62, gesture)
+      centerX = minLerp(centerX, targetCenterX, response)
+      centerY = minLerp(centerY, targetCenterY, response)
 
       latticeCenterX = centerX
       latticeCenterY = centerY
@@ -624,11 +627,8 @@ export const omniForce = () => {
         centerDistRatio = secondaryDist === 0 ? 0 : primaryDist / secondaryDist
       }
 
-      primaryCellPushFactorX =
-        primaryCellPushFactorY =
-        primaryCellPushFactor =
-          // min(centerDistRatio, 1) * (1 - slowIdlePrimaryCellMod)
-          min(centerDistRatio, 1) * easedSlowIdlePrimaryCellModComplement
+      primaryCellPushFactor =
+        min(centerDistRatio, 1) * easedSlowIdlePrimaryCellModComplement
 
       if (breathing) {
         breathingTimestamp = performance.now()
@@ -773,8 +773,8 @@ export const omniForce = () => {
               vy *= 1 - cell.alignmentPushYMod * alignmentPushYModMod
             }
             if (isPrimaryCell) {
-              vx *= primaryCellPushFactorX
-              vy *= primaryCellPushFactorY
+              vx *= primaryCellPushFactor
+              vy *= primaryCellPushFactor
             }
 
             cell.vx += vx

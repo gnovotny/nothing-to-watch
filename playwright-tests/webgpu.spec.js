@@ -111,6 +111,52 @@ test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async
   expect(metrics.mediaDifferences).toBe(0)
 })
 
+test('WebGPU softens center crossings without weakening distant cells', async ({
+  page,
+}) => {
+  await page.goto('/')
+  test.skip(
+    !(await page.evaluate(
+      async () => !!(await navigator.gpu?.requestAdapter()),
+    )),
+    'No WebGPU adapter',
+  )
+  const results = await page.evaluate(async () => {
+    const { GpuLattice } = await import('/voroforce/webgpu/lattice.js')
+    const gpu = await GpuLattice.create()
+    try {
+      const run = async (softRadius) => {
+        gpu.reset()
+        const cells = [-25, -0.1, 0, 0.1, 25].map((x) => ({
+          x,
+          ix: x,
+          y: 0,
+          iy: 0,
+          vx: 0,
+          vy: 0,
+        }))
+        // Isolate a radial push at the origin, without springs or drag.
+        const frame = new Float32Array(28)
+        frame.set([5, 2])
+        frame.set([1, 1], 10)
+        frame.set([100, 10000, 1, 0, 1, 1, 1, softRadius], 16)
+        await gpu.step(cells, frame, () => {})
+        return cells.map((cell) => cell.vx)
+      }
+      return [await run(0), await run(20)]
+    } finally {
+      gpu.dispose()
+    }
+  })
+  const [rest, moving] = results
+  expect(rest[3]).toBeGreaterThan(99)
+  expect(moving[3]).toBeCloseTo(0.5, 2)
+  expect(moving[1]).toBeCloseTo(-moving[3])
+  expect(moving[2]).toBe(0)
+  expect(moving[0]).toBe(rest[0])
+  expect(moving[4]).toBe(rest[4])
+})
+
 async function requirePosterSupport(page) {
   const supported = await page.evaluate(async () => {
     const adapter = await navigator.gpu?.requestAdapter()
