@@ -122,6 +122,7 @@ export const getVoroforceConfig = (state: StoreState) => {
         webgpu: true,
         automatic: renderer === 'auto',
         preset,
+        meshDepth: urlParams.get('depth') === '1',
         resolution: urlParams.get('resolution'),
         search: urlParams.get('search') ?? 'auto',
       },

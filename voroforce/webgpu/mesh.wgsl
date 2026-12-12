@@ -68,6 +68,7 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
 struct MeshPixel {
   @location(0) color: vec4f,
   @location(1) id: u32,
+  @location(2) edge: f32,
 }
 
 @fragment fn meshFragment(v: MeshVertex) -> MeshPixel {
@@ -80,11 +81,13 @@ struct MeshPixel {
   let inset = 0.043 + 0.07 * (1.0 - smoothstep(6, 35, width));
   let mask = smoothstep(inset - aa, inset + aa, edge);
   let report = view.feedback > 0.0 && all((vec2u(v.position.xy) & vec2u(3)) == vec2u(0));
-  let image = poster(site.id, clamp(uv, vec2f(0.005), vec2f(0.995)), width, report, edge);
+  let distance = edge * width / view.pixelRatio.x;
+  let image = poster(site.id, clamp(uv, vec2f(0.005), vec2f(0.995)), width, report, distance);
   let light = 0.26 + 0.74 * smoothstep(3, 55, width);
   let media = duotone(image, 0.75 * view.fade * (1.0 - site.weight));
+  if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, distance / view.scale); }
   let bevel = smoothstep(0.0, 0.03, edge) * (1.0 - smoothstep(0.03, 0.08, edge));
   let rim = vec3f(0.06,0.08,0.12) * bevel * (1.0 - uv.y);
   let color = mix(view.background + rim, media * light, mask);
-  return MeshPixel(vec4f(color, 1), v.index + 1u);
+  return MeshPixel(vec4f(color, 1), v.index + 1u, 0);
 }

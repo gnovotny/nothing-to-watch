@@ -112,7 +112,8 @@ export async function prepareDisplay(config) {
         !foveated &&
         (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
   const view = `const foveated = ${foveated};\n${viewShader}`
-  const depth = preset === 'depth'
+  const depth =
+    preset === 'depth' || (mesh && config.display.renderer.meshDepth === true)
   const formats = mesh
     ? ['r32uint']
     : historyFormats(Array.isArray(count) ? count.length : Math.abs(count))
@@ -189,7 +190,12 @@ export async function prepareDisplay(config) {
               fragment: {
                 module,
                 entryPoint: 'meshFragment',
-                targets: [{ format }, { format: formats[0] }],
+                constants: { depth: Number(depth) },
+                targets: [
+                  { format: depth ? DEPTH_COLOR : format },
+                  { format: formats[0] },
+                  ...(depth ? [{ format: DEPTH_EDGE }] : []),
+                ],
               },
             })
           : scenePipeline('fragment'),

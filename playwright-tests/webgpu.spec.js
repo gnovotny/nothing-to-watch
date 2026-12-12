@@ -277,7 +277,7 @@ async function waitForPreview(page) {
   })
 }
 
-for (const [preset, count, search, format] of [
+for (const [preset, count, search, format, meshDepth = false] of [
   ['minimal', 10000, 'fast', 'rgba16uint'],
   ['minimal', 50000, 'shared', 'rgba16uint'],
   ['depth', 100000, 'shared', 'rgba16uint+r8uint'],
@@ -285,16 +285,17 @@ for (const [preset, count, search, format] of [
   ['depth', 50000, 'full', 'rgba16uint'],
   ['depth', 100000, 'full', 'rgba16uint+r8uint'],
   ['chaos', 50000, 'full', 'rgba16uint'],
+  ['mesh', 50000, 'auto', 'r32uint', true],
   ['mesh', 100000, 'auto', 'r32uint'],
   ['mobile', 5000, 'full', 'rgba16uint'],
 ]) {
-  test(`${preset} renders, picks and recovers from device loss with ${count} cells (${search})`, async ({
+  test(`${preset}${meshDepth ? ' with depth' : ''} renders, picks and recovers from device loss with ${count} cells (${search})`, async ({
     page,
   }) => {
     if (preset === 'mobile')
       await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(
-      `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=${count}&search=${search}`,
+      `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&cells=${count}&search=${search}${meshDepth ? '&depth=1' : ''}`,
     )
     await requirePosterSupport(page)
     const errors = []
@@ -358,7 +359,7 @@ for (const [preset, count, search, format] of [
     expect(await check()).toEqual({
       historyCount: search === 'shared' || preset === 'mesh' ? 1 : 2,
       format,
-      displaced: preset === 'depth',
+      displaced: preset === 'depth' || meshDepth,
       valid: true,
       direct: true,
       failed: false,
@@ -372,7 +373,7 @@ for (const [preset, count, search, format] of [
     expect(await check()).toEqual({
       historyCount: search === 'shared' || preset === 'mesh' ? 1 : 2,
       format,
-      displaced: preset === 'depth',
+      displaced: preset === 'depth' || meshDepth,
       valid: true,
       direct: true,
       failed: false,
