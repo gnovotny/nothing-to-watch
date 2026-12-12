@@ -1516,9 +1516,11 @@ test.describe('WebGPU resolution', () => {
   for (const [preset, search] of [
     ['depth', 'auto'],
     ['depth', 'blocks'],
+    ['depth', 'shared'],
     ['minimal', 'auto'],
   ]) {
-    const compact = search === 'blocks' || preset === 'minimal'
+    const compact = search !== 'shared'
+    const singlePassAfterResize = preset === 'depth' && search === 'auto'
     test(`4K ${preset} ${search} keeps selection through resize and history changes`, async ({
       page,
     }) => {
@@ -1552,6 +1554,7 @@ test.describe('WebGPU resolution', () => {
             y: cells.selected.iy,
           })
           return {
+            twoPass: !!display.blocks,
             histories: display.targets.length,
             compact: !!display.blockFrames,
             selection: cells.selectedIndex,
@@ -1567,6 +1570,7 @@ test.describe('WebGPU resolution', () => {
         valid: true,
       }
       expect(await check()).toEqual({
+        twoPass: true,
         histories: compact ? 2 : 1,
         compact,
         ...expected,
@@ -1577,12 +1581,15 @@ test.describe('WebGPU resolution', () => {
         return (
           display.canvas.width === 2560 &&
           display.posters.stableFrames >= 30 &&
-          (!display.pipelines.blockPicking || !!display.blockFrames)
+          (!display.blocks ||
+            !display.pipelines.blockPicking ||
+            !!display.blockFrames)
         )
       })
       expect(await check()).toEqual({
-        histories: 2,
-        compact,
+        twoPass: !singlePassAfterResize,
+        histories: compact ? 2 : 1,
+        compact: compact && !singlePassAfterResize,
         ...expected,
       })
     })

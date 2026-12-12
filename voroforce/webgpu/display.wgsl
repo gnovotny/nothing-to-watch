@@ -84,7 +84,8 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
   // Rapid lens motion can carry sites beyond the four axial probes.
   // In block history, recover distant winners near the lens before a
   // missing site cuts a staircase into a poster or the Depth surface.
-  if (blockHistory && !chaos && distance(p, view.center) < 2.0 * view.radius) {
+  if (blockHistory && !chaos && view.blockSize > 1.0 &&
+      distance(p, view.center) < 2.0 * view.radius) {
     let step = 4 * radius;
     let nw = historyAt(pixel - vec2i(step, step)).x;
     let se = historyAt(pixel + vec2i(step, step)).x;

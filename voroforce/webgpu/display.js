@@ -110,11 +110,11 @@ export async function prepareDisplay(config) {
   const fixedFocus = !mesh && resolution === 'foveated'
   const foveated = adaptiveFocus || fixedFocus
   // Resize still decides whether the viewport supports two-pass search.
-  // Foveated Minimal keeps its per-pixel history across strip changes.
+  // Foveated rendering keeps its per-pixel history across strip changes.
   const blockHistory =
     !mesh &&
     (search === 'blocks' ||
-      (search === 'auto' && preset === 'minimal' && !foveated))
+      (search === 'auto' && !foveated && (preset === 'minimal' || depth)))
   // Adaptive mode can use shared search if its compact viewport is large enough.
   const sharedSearch =
     !mesh &&
