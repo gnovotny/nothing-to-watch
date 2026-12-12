@@ -271,14 +271,15 @@ export default class Scene extends BaseScene {
 
   initCellMediaVersionsTexture() {
     this.mediaVersionRevision = this.store.get('sharedMediaVersionRevision')
+    const versions = this.store.get('sharedCellMediaVersions')
     this.cellMediaVersionsTexture = new Texture(this.gl, {
       width: this.store.get('sharedCellMediaVersionsTextureWidth'),
       height: this.store.get('sharedCellMediaVersionsTextureHeight'),
-      image: this.store.get('sharedCellMediaVersions'),
-      format: this.gl.RG_INTEGER,
-      internalFormat: this.gl.RG8UI,
+      image: versions.subarray(0, versions.length / 2),
+      format: this.gl.RED_INTEGER,
+      internalFormat: this.gl.R8UI,
       type: this.gl.UNSIGNED_BYTE,
-      unpackAlignment: 2, // Odd-width rows still end on a two-byte boundary.
+      unpackAlignment: 1,
       wrapS: this.gl.CLAMP_TO_EDGE,
       wrapT: this.gl.CLAMP_TO_EDGE,
       minFilter: this.gl.NEAREST,

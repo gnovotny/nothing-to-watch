@@ -571,8 +571,8 @@ uint cellIdMapTexData(uint index) {
     return texelFetch(uCellIdMapTexture, cellDataPixel(index), 0).r;
 }
 
-uvec2 mediaVersionTexData(uint index) {
-    return texelFetch(uCellMediaVersionsTexture, cellDataPixel(index), 0).rg;
+uint mediaVersionTexData(uint index) {
+    return texelFetch(uCellMediaVersionsTexture, cellDataPixel(index), 0).r;
 }
 
 float weightTexData(uint index) {
@@ -804,7 +804,7 @@ vec2 calcMediaUv(in vec4 mediaBbox, in uint index, in float mediaBulgeFactor) {
 }
 
 vec4 mediaTile(uint index, out int iMediaVersion, out int layer) {
-    iMediaVersion = int(mediaVersionTexData(index).x);
+    iMediaVersion = int(mediaVersionTexData(index));
     int id = int(cellIdMapTexData(index));
     int numLayers;
     int mediaCols;

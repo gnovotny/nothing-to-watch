@@ -44,8 +44,9 @@ export class SharedCell {
     this.rowIndex = this.cellAttributesBaseOffset + 8
     this.colIndex = this.cellAttributesBaseOffset + 9
 
-    this.mediaVersionIndex = 2 * this.index
-    this.targetMediaVersionIndex = 2 * this.index + 1
+    this.mediaVersionIndex = this.index
+    this.targetMediaVersionIndex =
+      cellMediaVersionsArray.length / 2 + this.index
     this.weightIndex = this.index
     this.idIndex = this.index
 

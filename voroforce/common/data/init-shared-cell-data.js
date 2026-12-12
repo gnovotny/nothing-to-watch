@@ -12,6 +12,7 @@ const initSharedCellMediaVersionsData = (cellOptions, config) => {
   const sharedCellMediaVersionsTextureWidth = lenSqrd
   const sharedCellMediaVersionsTextureHeight = lenSqrd
 
+  // Two contiguous planes let the renderer upload only the active versions.
   const sharedCellMediaVersionsBuffer = arrayBuffer(
     sharedCellMediaVersionsTextureHeight *
       sharedCellMediaVersionsTextureWidth *
