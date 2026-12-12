@@ -65,8 +65,7 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
 }
 
 struct Pool { d: vec4f, indices: vec4u }
-fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
-  if (i >= u32(view.count) || any((*pool).indices == vec4u(i))) { return; }
+fn distanceToSite(i: u32, p: vec2f) -> f32 {
   let site = sites[i];
   let delta = (p - site.center) * vec2f(view.aspect, 1);
   var metric = dot(delta, delta);
@@ -75,7 +74,12 @@ fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
     let a = pow(abs(delta) / view.scale, vec2f(1.75));
     metric = pow(a.x + a.y, 1.3) * view.scale * view.scale;
   }
-  let d = metric - site.weight * view.power;
+  return metric - site.weight * view.power;
+}
+
+fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
+  if (i >= u32(view.count) || any((*pool).indices == vec4u(i))) { return; }
+  let d = distanceToSite(i, p);
   let old = (*pool).d;
   if (d >= old.w) { return; }
   let before = vec4f(d) < old;
@@ -85,28 +89,55 @@ fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
   (*pool).indices = select(select(indices, vec4u(i), before), indices.xxyz, shift);
 }
 
-// The optional fast path keeps all four local IDs for edge smoothing,
-// but propagates only the nearest two from each surrounding sample.
-override fastSearch: bool = false;
-fn probe(pool: ptr<function, Pool>, pixel: vec2i, p: vec2f, local: bool) {
+fn historyAt(pixel: vec2i) -> vec4u {
   let samplePixel = clamp(pixel, vec2i(0), vec2i(view.historySize) - 1);
-  let candidates = textureLoad(history, samplePixel, 0) - 1u;
+  return textureLoad(history, samplePixel, 0) - 1u;
+}
+
+fn initialDistance(i: u32, p: vec2f) -> f32 {
+  // Cleared history decodes to UINT_MAX. Keep its distance at the back.
+  let count = u32(view.count);
+  return select(1e30, distanceToSite(min(i, count - 1u), p), i < count);
+}
+
+// Compare adjacent pairs, then the middle two. Two rounds sort four
+// candidates. Strict comparisons preserve the original order on ties.
+fn sortRound(pool: Pool) -> Pool {
+  let swap = (pool.d.xz > pool.d.yw).xxyy;
+  let d = select(pool.d, pool.d.yxwz, swap);
+  let ids = select(pool.indices, pool.indices.yxwz, swap);
+  let middle = d.y > d.z;
+  return Pool(select(d, d.xzyw, middle), select(ids, ids.xzyw, middle));
+}
+
+// The local history already contains distinct IDs, so evaluate all four
+// distances independently before merging candidates from nearby pixels.
+fn initialPool(pixel: vec2i, p: vec2f) -> Pool {
+  let ids = historyAt(pixel);
+  let d = vec4f(initialDistance(ids.x, p), initialDistance(ids.y, p),
+                initialDistance(ids.z, p), initialDistance(ids.w, p));
+  return sortRound(sortRound(Pool(d, ids)));
+}
+
+// Fast search propagates only the nearest two from each surrounding sample.
+override fastSearch: bool = false;
+fn probe(pool: ptr<function, Pool>, pixel: vec2i, p: vec2f) {
+  let candidates = historyAt(pixel);
   consider(pool, candidates.x, p);
   consider(pool, candidates.y, p);
-  if (local || !fastSearch) {
+  if (!fastSearch) {
     consider(pool, candidates.z, p);
     consider(pool, candidates.w, p);
   }
 }
 
 fn search(pixel: vec2i, p: vec2f) -> Pool {
-  var pool = Pool(vec4f(1e30), vec4u(0xffffffffu));
+  var pool = initialPool(pixel, p);
   let radius = i32(view.probe);
-  probe(&pool, pixel, p, true);
-  probe(&pool, pixel + vec2i(radius, 0), p, false);
-  probe(&pool, pixel - vec2i(radius, 0), p, false);
-  probe(&pool, pixel + vec2i(0, radius), p, false);
-  probe(&pool, pixel - vec2i(0, radius), p, false);
+  probe(&pool, pixel + vec2i(radius, 0), p);
+  probe(&pool, pixel - vec2i(radius, 0), p);
+  probe(&pool, pixel + vec2i(0, radius), p);
+  probe(&pool, pixel - vec2i(0, radius), p);
   if (pool.indices.x == 0xffffffffu || view.radius == 0.0) {
     // During the intro the whole grid contracts. Seed from its current extent.
     let last = sites[u32(view.count) - 1u].center;
