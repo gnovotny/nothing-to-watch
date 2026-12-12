@@ -6,7 +6,9 @@ import { GpuLattice } from './lattice'
 import pick from './pick.wgsl?raw'
 import { Picker } from './picking'
 import { Posters } from './posters'
+import presentShader from './present.wgsl?raw'
 import site from './site.wgsl?raw'
+import viewShader from './view.wgsl?raw'
 
 class DirectLattice extends GpuLattice {
   reset(refresh, lattice) {
@@ -59,10 +61,12 @@ export async function prepareDisplay(config) {
   })
   const { device } = gpu
   try {
-    const module = device.createShaderModule({ code: cell + site + shader })
+    const module = device.createShaderModule({
+      code: cell + site + viewShader + shader,
+    })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const targets = [{ format }, { format: historyFormat }]
-    const [prepare, render, picking, post] = await Promise.all([
+    const [prepare, render, picking, post, present] = await Promise.all([
       device.createComputePipelineAsync({
         layout: 'auto',
         compute: { module, entryPoint: 'prepare' },
@@ -87,11 +91,24 @@ export async function prepareDisplay(config) {
           layout: 'auto',
           vertex: { module, entryPoint: 'vertex' },
           fragment: {
-            module: device.createShaderModule({ code: depthShader }),
+            module: device.createShaderModule({
+              code: viewShader + depthShader,
+            }),
             entryPoint: 'fragment',
             targets,
           },
         }),
+      device.createRenderPipelineAsync({
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vertex' },
+        fragment: {
+          module: device.createShaderModule({
+            code: viewShader + presentShader,
+          }),
+          entryPoint: 'present',
+          targets: [{ format }],
+        },
+      }),
     ])
     media.compressionFormat = device.features.has('texture-compression-bc')
       ? 'dds'
@@ -106,6 +123,7 @@ export async function prepareDisplay(config) {
           format,
           historyFormat,
           post,
+          present,
         }),
     }
   } catch (error) {
@@ -146,7 +164,7 @@ class GpuDisplay {
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     this.ids = this.device.createBuffer({ size: n * 4, usage: storage })
     this.cache = this.device.createBuffer({ size: n * 32, usage: storage })
-    this.uniforms = new Float32Array(52)
+    this.uniforms = new Float32Array(56)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -165,6 +183,22 @@ class GpuDisplay {
     const { width, height, pixelRatio } = this.dimensions
     this.canvas.width = Math.max(1, Math.round(width * pixelRatio))
     this.canvas.height = Math.max(1, Math.round(height * pixelRatio))
+    const pixels = this.canvas.width * this.canvas.height
+    const resolution = this.config.display.renderer.resolution
+    const adaptive =
+      resolution === 'adaptive' ||
+      (resolution !== 'full' && pixels >= 2560 * 1440)
+    const scale = pixels >= 3840 * 2160 ? 2 / 3 : 0.75
+    this.motionFrame = adaptive
+      ? {
+          width: Math.round(this.canvas.width * scale),
+          height: Math.round(this.canvas.height * scale),
+        }
+      : null
+    this.frame = this.canvas
+    this.fastFrames = 0
+    this.reduced?.destroy()
+    this.reduced = this.presentGroup = null
     this.device.queue.writeBuffer(
       this.ids,
       0,
@@ -177,14 +211,7 @@ class GpuDisplay {
     )
     this.posters.refresh()
     for (const texture of this.targets ?? []) texture.destroy()
-    this.targets = [0, 1].map(() =>
-      this.device.createTexture({
-        size: [this.canvas.width, this.canvas.height],
-        format: this.pipelines.historyFormat,
-        usage:
-          GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
-      }),
-    )
+    this.targets = [0, 1].map(() => this.target(this.pipelines.historyFormat))
     this.index = 0
     this.prepareGroups = new Map()
     this.renderGroups = this.targets.map((texture) =>
@@ -205,15 +232,8 @@ class GpuDisplay {
     if (this.pipelines.post) {
       this.surface?.destroy()
       this.visible?.destroy()
-      const target = (format) =>
-        this.device.createTexture({
-          size: [this.canvas.width, this.canvas.height],
-          format,
-          usage:
-            GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
-        })
-      this.surface = target('rgba16float')
-      this.visible = target(this.pipelines.historyFormat)
+      this.surface = this.target('rgba16float')
+      this.visible = this.target(this.pipelines.historyFormat)
       this.postGroups = this.targets.map((t) =>
         this.group(this.pipelines.post, [
           [0, { buffer: this.view }],
@@ -225,6 +245,42 @@ class GpuDisplay {
     }
   }
 
+  target(format) {
+    return this.device.createTexture({
+      size: [this.canvas.width, this.canvas.height],
+      format,
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+    })
+  }
+
+  nextFrame() {
+    if (!this.motionFrame) return this.canvas
+    const controls = this.store.get('controls')
+    const speed = controls?.pointer.speedScale ?? 0
+    // speedScale already averages ten frames. Use separate thresholds so
+    // a slight change in speed can't switch resolution on every frame.
+    if (this.debug || controls?.isDetached() || speed < 0.35) {
+      this.fastFrames = 0
+      return this.canvas
+    }
+    if (this.frame === this.motionFrame) return this.motionFrame
+    this.fastFrames = speed >= 0.7 ? this.fastFrames + 1 : 0
+    if (this.fastFrames < 3) return this.canvas
+
+    // Reuse the full-size ID and depth attachments. Only the color needs
+    // temporary storage while we scale it up to the native canvas.
+    if (!this.reduced) {
+      this.reduced = this.target(this.pipelines.format)
+      this.presentGroup = this.group(this.pipelines.present, [
+        [0, { buffer: this.view }],
+        [1, this.reduced.createView()],
+        [2, this.sampler],
+      ])
+    }
+    return this.motionFrame
+  }
+
   group(pipeline, entries) {
     return this.device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
@@ -232,7 +288,7 @@ class GpuDisplay {
     })
   }
 
-  updateView() {
+  updateView(frame) {
     const { width, height } = this.dimensions
     const { lattice, display } = this.config
     const u = display.scene.main.uniforms
@@ -286,7 +342,12 @@ class GpuDisplay {
       ...this.posters.layout,
       Math.max(
         1,
-        (16 * resolution * cellScale * u.fPixelSearchRadiusMod.value) / 1.208,
+        (16 *
+          resolution *
+          cellScale *
+          u.fPixelSearchRadiusMod.value *
+          this.frame.width) /
+          (1.208 * this.canvas.width),
       ),
       performance.now() / 1000,
       u.fRippleMod.value,
@@ -303,6 +364,10 @@ class GpuDisplay {
       zoom * this.center[4],
       radius * this.center[5],
       zoom * this.center[5],
+      frame.width,
+      frame.height,
+      this.frame.width,
+      this.frame.height,
     ])
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
@@ -311,7 +376,8 @@ class GpuDisplay {
     const { encoder, motion } = this.gpu
     if (!encoder || this.gpu.failure) return
     this.posters.update(encoder)
-    this.updateView()
+    const frame = this.nextFrame()
+    this.updateView(frame)
     const { prepare, render } = this.pipelines
     if (!this.prepareGroups.has(motion))
       this.prepareGroups.set(
@@ -330,6 +396,7 @@ class GpuDisplay {
         this.visible ?? this.targets[this.index],
         this.previousMotion,
         this.dimensions,
+        this.frame,
         this.cache,
         this.store.get('controls')?.pinnedPosition?.index,
       )
@@ -342,33 +409,39 @@ class GpuDisplay {
     compute.end()
     const output = this.targets[1 - this.index]
     const canvas = this.context.getCurrentTexture()
-    const draw = (pipeline, group, color, indices) => {
+    const color = frame === this.canvas ? canvas : this.reduced
+    const draw = (pipeline, group, ...targets) => {
       const pass = encoder.beginRenderPass({
-        colorAttachments: [color, indices].map((texture) => ({
+        colorAttachments: targets.map((texture) => ({
           view: texture.createView(),
           loadOp: 'clear',
           storeOp: 'store',
         })),
       })
+      if (frame !== this.canvas && targets[0] !== canvas)
+        pass.setViewport(0, 0, frame.width, frame.height, 0, 1)
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
       pass.draw(3)
       pass.end()
     }
-    draw(render, this.renderGroups[this.index], this.surface ?? canvas, output)
+    draw(render, this.renderGroups[this.index], this.surface ?? color, output)
     // History stays in scene coordinates. Only picks follow the displaced image.
     if (this.visible)
       draw(
         this.pipelines.post,
         this.postGroups[1 - this.index],
-        canvas,
+        color,
         this.visible,
       )
+    if (color !== canvas)
+      draw(this.pipelines.present, this.presentGroup, canvas)
     this.posters.encode(encoder)
     this.device.queue.submit([encoder.finish()])
     this.gpu.encoder = null
     this.picker.submit()
     this.posters.submit()
+    this.frame = frame
     this.index = 1 - this.index
   }
 

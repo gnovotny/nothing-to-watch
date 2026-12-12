@@ -42,21 +42,25 @@ export class Picker {
     return slot
   }
 
-  encode(encoder, image, states, dimensions, cache, pinned) {
+  encode(encoder, image, states, dimensions, frame, cache, pinned) {
     const { device, pipeline } = this
     for (const request of this.requests) {
       const slot = this.slots.find((s) => !s.request) ?? this.createSlot()
       this.encoded.push(slot)
       slot.request = request
       request.pinned = pinned
-      const coord = (v, extent, size) =>
-        Math.max(0, Math.min(size - 1, Math.floor((v * size) / extent)))
+      // Match the texel under the center of the presented canvas pixel.
+      const coord = (v, extent, native, active) => {
+        const pixel = Math.floor((v * native) / extent)
+        const source = Math.floor(((pixel + 0.5) * active) / native)
+        return Math.max(0, Math.min(active - 1, source))
+      }
       device.queue.writeBuffer(
         slot.pixel,
         0,
         new Uint32Array([
-          coord(request.x, dimensions.width, image.width),
-          coord(request.y, dimensions.height, image.height),
+          coord(request.x, dimensions.width, image.width, frame.width),
+          coord(request.y, dimensions.height, image.height, frame.height),
           pinned ?? -1,
           0,
         ]),

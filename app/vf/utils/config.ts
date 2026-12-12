@@ -109,6 +109,7 @@ export const getVoroforceConfig = (state: StoreState) => {
       ...config.display.renderer,
       webgpu: true,
       preset,
+      resolution: urlParams.get('resolution'),
       fastSearch: urlParams.get('search') === 'fast',
     }
   }

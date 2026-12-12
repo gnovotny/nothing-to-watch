@@ -1,18 +1,3 @@
-// All geometry is in CSS pixels, with the origin at the top left.
-struct View {
-  size: vec2f, cols: f32, count: f32,
-  smoothCenter: vec2f, slowCenter: vec2f,
-  center: vec2f, radius: f32, strength: f32,
-  focus: f32, weight: f32, power: f32, aspect: f32,
-  background: vec3f, fade: f32,
-  pixelRatio: vec2f, border: f32, roundness: f32,
-  low: vec4f, mid: vec4f, high: vec4f,
-  probe: f32, time: f32, ripple: f32, debug: f32,
-  detailId: f32, grayscale: f32, scale: f32, feedback: f32,
-  posterScale: f32, mediaWeight: f32, softness: f32, force: f32,
-  smoothBulge: vec2f, slowBulge: vec2f,
-}
-@group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> motion: array<Cell>;
 @group(0) @binding(2) var<storage, read> ids: array<u32>;
 @group(0) @binding(3) var<storage, read_write> cache: array<Site>;
@@ -97,7 +82,7 @@ fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
 // but propagates only the nearest two from each surrounding sample.
 override fastSearch: bool = false;
 fn probe(pool: ptr<function, Pool>, pixel: vec2i, p: vec2f, local: bool) {
-  let samplePixel = clamp(pixel, vec2i(0), vec2i(textureDimensions(history)) - 1);
+  let samplePixel = clamp(pixel, vec2i(0), vec2i(view.historySize) - 1);
   let candidates = textureLoad(history, samplePixel, 0) - 1u;
   consider(pool, candidates.x, p);
   consider(pool, candidates.y, p);
@@ -214,7 +199,7 @@ fn blendZoom(a: f32, b: f32) -> f32 {
 }
 
 @fragment fn fragment(@builtin(position) pixel: vec4f) -> Fragment {
-  let screen = pixel.xy / view.pixelRatio;
+  let screen = pixel.xy * (view.size / view.frameSize);
   let delta = screen - view.center;
   var zoom = 0.0;
   if (view.radius > 0.0 && view.strength > 0.0) {
@@ -228,7 +213,9 @@ fn blendZoom(a: f32, b: f32) -> f32 {
     zoom -= (1.0 - zoom) * wave * 0.01 * view.strength * view.force * view.ripple;
   }
   let p = screen - delta * zoom;
-  let pool = search(vec2i(pixel.xy), p);
+  // A scale transition still seeds from the last displayed scene.
+  let priorPixel = vec2i(pixel.xy * (view.historySize / view.frameSize));
+  let pool = search(priorPixel, p);
   let site = sites[pool.indices.x];
   var edge = 1e10;
   let rounding = max(0.5 * view.roundness * sqrt(site.width), 0.001);

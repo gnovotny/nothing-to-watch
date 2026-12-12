@@ -111,6 +111,17 @@ test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async
   expect(metrics.mediaDifferences).toBe(0)
 })
 
+async function requirePosterSupport(page) {
+  const supported = await page.evaluate(async () => {
+    const adapter = await navigator.gpu?.requestAdapter()
+    return (
+      adapter?.features.has('texture-compression-bc') ||
+      adapter?.features.has('texture-compression-etc2')
+    )
+  })
+  test.skip(!supported, 'Requires WebGPU with BC or ETC2 textures')
+}
+
 async function initPreview(page) {
   await page.evaluate(async () => {
     const { store } = await import('/app/store/index.ts')
@@ -136,14 +147,7 @@ for (const [preset, count, search, format] of [
     await page.goto(
       `/?renderer=webgpu&preset=${preset}&cells=${count}&search=${search}`,
     )
-    const supported = await page.evaluate(async () => {
-      const adapter = await navigator.gpu?.requestAdapter()
-      return (
-        adapter?.features.has('texture-compression-bc') ||
-        adapter?.features.has('texture-compression-etc2')
-      )
-    })
-    test.skip(!supported, 'Requires WebGPU with BC or ETC2 textures')
+    await requirePosterSupport(page)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     await initPreview(page)
@@ -293,4 +297,67 @@ test('GPU picks preserve click order when readbacks finish out of order', async 
     return results
   })
   expect(order).toEqual([1, 2, 1])
+})
+
+test.describe('WebGPU motion resolution', () => {
+  test.use({ viewport: { width: 1291, height: 727 }, deviceScaleFactor: 2 })
+
+  for (const preset of ['depth', 'minimal']) {
+    test(`${preset} keeps the canvas and picks stable across high-DPI resolution changes`, async ({
+      page,
+    }) => {
+      await page.goto(`/?renderer=webgpu&preset=${preset}&cells=10000`)
+      await requirePosterSupport(page)
+      await initPreview(page)
+      await page.waitForFunction(() => window.instance.cells.focused)
+      await page.evaluate(() => {
+        const { controls } = window.instance
+        controls.attach()
+        controls.options.freezeOnJolt = false
+        controls.options.freezeOnShake = false
+        controls.rawPosition = { x: 1220, y: 540 }
+      })
+      await page.waitForFunction(() => {
+        const { display, canvas } = window.instance
+        return display.frame.width < canvas.width
+      })
+      const moving = await page.evaluate(async () => {
+        const { canvas, display, controls, dimensions } = window.instance
+        const { width, height } = display.frame
+        // This pixel is outside the reduced viewport in native coordinates.
+        const pending = display.getPositionCellIndices({
+          x: dimensions.width - 1,
+          y: dimensions.height - 1,
+        })
+        controls.freezePointer()
+        const ids = await pending
+        return {
+          canvas: [canvas.width, canvas.height],
+          scene: [width, height],
+          winner: ids?.[0],
+        }
+      })
+      expect(moving.canvas).toEqual([2582, 1454])
+      expect(moving.scene).toEqual([1937, 1091])
+      expect(moving.winner).toBeGreaterThanOrEqual(0)
+      expect(moving.winner).toBeLessThan(10000)
+      await page.waitForFunction(() => {
+        const { display, canvas } = window.instance
+        return (
+          display.frame.width === canvas.width &&
+          display.frame.height === canvas.height
+        )
+      })
+      await page.setViewportSize({ width: 854, height: 480 })
+      await page.waitForFunction(() => window.instance.canvas.width === 1708)
+      expect(
+        await page.evaluate(() => {
+          const { display } = window.instance
+          return (
+            !display.motionFrame && !display.reduced && !display.gpu.failure
+          )
+        }),
+      ).toBe(true)
+    })
+  }
 })
