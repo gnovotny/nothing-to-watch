@@ -17,12 +17,16 @@ fn edgeUV(uv: vec2f) -> vec2f {
   return uv;
 }
 
+fn sampleSurface(uv: vec2f, limit: vec2f) -> f32 {
+  return textureSampleLevel(edges, filtering, min(edgeUV(uv), limit), 0).r;
+}
+
 fn height(uv: vec2f, limit: vec2f) -> f32 {
-  return surfaceHeight(textureSampleLevel(edges, filtering, min(edgeUV(uv), limit), 0).r);
+  return surfaceHeight(sampleSurface(uv, limit));
 }
 
 struct Hit {
-  uv: vec2f, limit: vec2f, scale: vec2f, relief: f32, ray: vec3f,
+  uv: vec2f, limit: vec2f, scale: vec2f, relief: f32, ray: vec3f, edge: f32,
 }
 
 fn trace(pixel: vec2f) -> Hit {
@@ -57,7 +61,7 @@ fn trace(pixel: vec2f) -> Hit {
     let plane = mix(0.98, 0.4, smoothstep(0.0, 0.75, radius));
     let travel = strength + plane * relief;
     let uv = halfFrame + scale * (origin.xy + (u - focus) * 0.5 * travel);
-    return Hit(uv, limit, scale, relief * compression * 0.7, ray);
+    return Hit(uv, limit, scale, relief * compression * 0.7, ray, sampleSurface(uv, limit));
   }
   let direction = vec3f(ray.xy * scale, ray.z);
   var p = vec3f(origin.xy * scale + halfFrame, origin.z) + direction * (1.0 - strength);
@@ -77,12 +81,17 @@ fn trace(pixel: vec2f) -> Hit {
   let far = smoothstep(1.0, 1.1, radius);
   let stride = mix(0.28, mix(0.16, 0.25, outer), peripheral) * strength * (1.0 + 0.35 * far);
   let steps = mix(40.0 * strength, mix(28.0, 12.0, outer), peripheral) - 3.0 * far;
-  for (var i = 1.0; i < steps; i += 1.0) {
-    let distance = (1.0 - height(p.xy, limit)) * relief - p.z;
+  // Keep the signed sample for lighting. On convergence it is already
+  // available. On budget exhaustion sample once after the final advance.
+  var edge = 0.0;
+  for (var i = 1.0; ; i += 1.0) {
+    edge = sampleSurface(p.xy, limit);
+    if (i >= steps) { break; }
+    let distance = (1.0 - surfaceHeight(edge)) * relief - p.z;
     if (abs(distance) < 0.01) { break; }
     p += march * (distance * stride * min(1.0, steps - i));
   }
-  return Hit(p.xy, limit, scale, relief * compression, ray);
+  return Hit(p.xy, limit, scale, relief * compression, ray, edge);
 }
 
 fn hitUV(hit: Hit) -> vec2f {

@@ -12,7 +12,7 @@
                     height(hit.uv - dy, limit) - height(hit.uv + dy, limit));
   let normal = normalize(vec3f(slope * relief, -0.005));
   let uv = hitUV(hit);
-  let edge = textureSampleLevel(edges, filtering, uv, 0).r;
+  let edge = hit.edge;
   // Fade the artwork into the frame where the inner slope turns away.
   // Otherwise the rim light amplifies a thin strip of compressed poster color.
   let back = max(dot(normal.xy, ray.xy), 0.0);

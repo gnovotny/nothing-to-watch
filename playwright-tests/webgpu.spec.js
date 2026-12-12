@@ -965,7 +965,7 @@ async function checkDepthSurface(page, geometry, mode) {
       return display.frame.width < canvas.width
     })
   }
-  const [mismatches, cracks, analytic] = await page.evaluate(async () => {
+  const result = await page.evaluate(async () => {
     const { default: view } = await import('/voroforce/webgpu/view.wgsl?raw')
     const { default: profile } = await import(
       '/voroforce/webgpu/profile.wgsl?raw'
@@ -987,10 +987,17 @@ async function checkDepthSurface(page, geometry, mode) {
         return vec4f(f32((i << 1u) & 2u)*2-1, f32(i & 2u)*2-1, 0, 1);
       }
       @fragment fn draw(@builtin(position) p:vec4f) -> @location(0) vec2u {
-        return vec2u(hitUV(trace(p.xy))*vec2f(textureDimensions(edges)));
+        let hit = trace(p.xy);
+        let uv = hitUV(hit);
+        // Lighting must receive the signed surface at the final texel,
+        // including rays that used the entire step budget.
+        if (hit.edge != textureSampleLevel(edges, filtering, uv, 0).r) {
+          atomicAdd(&errors[2], 1u);
+        }
+        return vec2u(uv * vec2f(textureDimensions(edges)));
       }
       @group(0) @binding(3) var drawn:texture_2d<u32>;
-      @group(0) @binding(4) var<storage,read_write> errors:array<atomic<u32>,2>;
+      @group(0) @binding(4) var<storage,read_write> errors:array<atomic<u32>,3>;
       @group(0) @binding(5) var ids:texture_2d<u32>;
       // Invert the signed profile over its visible range to keep checking
       // continuity in CSS pixels. The flat bottom saturates in R16F.
@@ -1053,11 +1060,11 @@ async function checkDepthSurface(page, geometry, mode) {
       })
       .createView()
     const errors = device.createBuffer({
-      size: 8,
+      size: 12,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
     })
     const read = device.createBuffer({
-      size: 8,
+      size: 12,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     })
     const inputs = [
@@ -1070,7 +1077,10 @@ async function checkDepthSurface(page, geometry, mode) {
       colorAttachments: [{ view: drawn, loadOp: 'clear', storeOp: 'store' }],
     })
     render.setPipeline(draw)
-    render.setBindGroup(0, display.group(draw, inputs))
+    render.setBindGroup(
+      0,
+      display.group(draw, [...inputs, [4, { buffer: errors }]]),
+    )
     render.draw(3)
     render.end()
     const compare = encoder.beginComputePass()
@@ -1086,7 +1096,7 @@ async function checkDepthSurface(page, geometry, mode) {
     )
     compare.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8))
     compare.end()
-    encoder.copyBufferToBuffer(errors, 0, read, 0, 8)
+    encoder.copyBufferToBuffer(errors, 0, read, 0, 12)
     device.queue.submit([encoder.finish()])
     await read.mapAsync(GPUMapMode.READ)
     const error = await device.popErrorScope()
@@ -1096,9 +1106,11 @@ async function checkDepthSurface(page, geometry, mode) {
       display.pipelines.analyticDepth,
     ]
   })
+  const [mismatches, cracks, sampleErrors, analytic] = result
   expect(analytic).toBe(mode === 'analytic')
   expect(mismatches).toBe(0)
   expect(cracks).toBe(0)
+  expect(sampleErrors).toBe(0)
 }
 
 for (const preset of ['minimal', 'chaos', 'depth']) {
