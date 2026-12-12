@@ -1,6 +1,4 @@
 const PAGE_COUNT = 8
-// Keep two pages warm and allow bursts above that while layers are in use.
-const WARM_PAGES = 2
 const IDLE_SAMPLES = 50
 
 // Zero is missing. Subtracting one leaves the page and slice in separate
@@ -12,6 +10,8 @@ function address(page, slice) {
 export class Posters {
   constructor(device, store, depth = false) {
     this.device = device
+    // Depth hides most distant posters behind their frames.
+    this.warmPages = depth ? 1 : 2
     this.loader = store.get('loader')
     this.cells = store.get('cells')
     this.config = store.get('config')
@@ -142,7 +142,7 @@ export class Posters {
   trackHigh(requested) {
     this.sample++
     for (const layer of requested) this.lastUsed[layer] = this.sample
-    if (this.pages.length <= WARM_PAGES) return
+    if (this.pages.length <= this.warmPages) return
 
     // Only evict when an entire page can be released. Spread large drops
     // in demand across feedback frames and leave space for new arrivals.

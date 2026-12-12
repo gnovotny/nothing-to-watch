@@ -236,7 +236,7 @@ fn lookup(grid: vec4f, layer: u32, report: bool, trackUsage: bool) -> u32 {
   return slot;
 }
 
-fn poster(id: u32, uv: vec2f, width: f32, report: bool) -> vec3f {
+fn poster(id: u32, uv: vec2f, width: f32, report: bool, edge: f32) -> vec3f {
   if (view.detailId == f32(id) && width > 80.0) {
     return textureSampleLevel(detail, filtering, uv, 0, 0).rgb;
   }
@@ -251,7 +251,11 @@ fn poster(id: u32, uv: vec2f, width: f32, report: bool) -> vec3f {
   let m = atlasLayer(id, view.mid);
   let l = atlasLayer(id, view.low);
   if (width > 16.0) {
-    let slot = lookup(view.high, h, report, true);
+    // Depth reveals artwork at 0.02 * scale. Keep half the rim or one
+    // feedback block as a margin for filtering and sparse sampling.
+    let margin = max(0.01 * view.scale, 4.0 * view.size.y / view.frameSize.y);
+    let visible = !depth || edge > 0.02 * view.scale - margin;
+    let slot = lookup(view.high, h, report && visible, true);
     if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
   }
   if (width > 5.0 && lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }
@@ -422,7 +426,7 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
       local += 0.14 * wall * local * taper;
     }
     let uv = 0.005 + 0.99 * (1.0 - abs(fract(local * 0.5 + 0.25) * 2.0 - 1.0));
-    color = poster(site.id, uv, width * view.pixelRatio.x / (1.0 - zoom), report);
+    color = poster(site.id, uv, width * view.pixelRatio.x / (1.0 - zoom), report, edge);
   }
   let fade = view.fade * (1.0 - site.weight);
   if (chaos) {

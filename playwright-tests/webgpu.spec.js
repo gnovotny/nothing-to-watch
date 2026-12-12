@@ -1225,7 +1225,7 @@ test('high-resolution posters survive page compaction and reload in the correct 
         },
       },
     }
-    const posters = new Posters(device, store)
+    const posters = new Posters(device, store, true)
     const upload = (layerIndex) =>
       posters.upload({
         data: { versionIndex: 2, layerIndex, bytes: [layerIndex] },
@@ -1241,6 +1241,8 @@ test('high-resolution posters survive page compaction and reload in the correct 
       return posters.pages[address >>> 16].layers[address & 0xffff]
     }
     const retained = active.map((id) => sample(resident[2 + id]))
+    for (let i = 0; i < 60; i++) posters.trackHigh([0, 7])
+    const warm = posters.pages.flatMap((p) => p.layers)
     const missing = released.every((id) => resident[2 + id] === 0)
     for (const id of released.reverse()) upload(id)
     const layers = posters.pages.flatMap((p) => p.layers)
@@ -1249,12 +1251,17 @@ test('high-resolution posters survive page compaction and reload in the correct 
       retained,
       missing,
       compactSize: compact.length,
+      warm,
       total: layers.length,
       ids: resident.slice(2).map(sample),
     }
   })
   expect(result.first).toEqual([4])
   expect(result.compactSize).toBe(8)
+  expect(result.warm).toHaveLength(4)
+  expect(result.warm.filter((id) => id !== null)).toEqual(
+    expect.arrayContaining([0, 7]),
+  )
   expect(result.retained).toEqual([0, 7, 24])
   expect(result.missing).toBe(true)
   expect(result.total).toBe(31)
