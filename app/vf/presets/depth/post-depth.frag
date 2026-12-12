@@ -159,39 +159,32 @@ void main(){
     u -= cf;
     vec3 r = normalize(vec3(u, 2));// unit direction ray
 
-    // raymarching routine start
-    float d, t = 0.;
-    vec3 p;
-
-    t = cfDist; // TODO
-
-    float fIterationsMod = 1.;
-    float iterations = BASE_RM_ITERATIONS * fIterationsMod * rmMod;
+    // Sample once up front so the first texture lookup can start before the loop.
+    float iterations = BASE_RM_ITERATIONS * rmMod;
     float flooredIterations = floor(iterations);
     float iterationsFraction = iterations - flooredIterations;
-
+    float t = cfDist;
     float tDelta = 0.;
-
-    float effectiveIterations = 0.;
-
-    for (int i=0; i < int(flooredIterations); i++){
-        effectiveIterations++;
-        t += tDelta;
-        p = o + r * t;
-        d = bpHm(p, rmMod);
-        if (abs(d) < .01) {
-            tDelta = 0.;
-            break;
+    vec3 p = o + r * t;
+    float d = bpHm(p, rmMod);
+    if (abs(d) >= .01) {
+        tDelta = d * .28 * rmMod;
+        for (int i = 1; i < int(flooredIterations); i++) {
+            t += tDelta;
+            p = o + r * t;
+            d = bpHm(p, rmMod);
+            if (abs(d) < .01) {
+                tDelta = 0.;
+                break;
+            }
+            tDelta = d * .28 * rmMod;
         }
-        tDelta = d * .28 / fIterationsMod * rmMod;
     }
 
     if (tDelta > 0.) {
-        effectiveIterations += iterationsFraction;
         t += tDelta * iterationsFraction;
         p = o + r * t;
     }
-    // raymarching routine end
 
 
     // Only the last ray sample determines the blend between frame and poster.
