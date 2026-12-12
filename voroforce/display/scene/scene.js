@@ -67,8 +67,12 @@ export default class Scene extends BaseScene {
 
   initMain() {
     const main = this.config.main
-    const cacheEnabled =
-      main?.enabled && main.defines?.PRECOMPUTE_MEDIA_BOUNDS === 1
+    if (!main?.enabled) return
+
+    main.defines ??= {}
+    main.defines.CELL_DATA_WIDTH = this.cellCoordsTexture.width
+    main.defines.NEIGHBOR_DATA_WIDTH = this.cellNeighborsTexture.width
+    const cacheEnabled = main.defines.PRECOMPUTE_MEDIA_BOUNDS === 1
     if (cacheEnabled) {
       // A constant power of two lets the shader use shifts and masks for lookups.
       main.defines.CELL_CACHE_WIDTH = 256

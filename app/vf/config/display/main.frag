@@ -561,33 +561,31 @@ vec4 cachedSite(uint index) {
 }
 #endif
 
+// All per-cell textures use the same square layout.
+ivec2 cellDataPixel(uint index) {
+    const uint width = uint(CELL_DATA_WIDTH);
+    return ivec2(index % width, index / width);
+}
+
 uint cellIdMapTexData(uint index) {
-    int iIndex = int(index);
-    int textureWidth = textureSize(uCellIdMapTexture, 0).x;
-    return texelFetch(uCellIdMapTexture, ivec2(iIndex % textureWidth, iIndex / textureWidth), 0).r;
+    return texelFetch(uCellIdMapTexture, cellDataPixel(index), 0).r;
 }
 
 uvec2 mediaVersionTexData(uint index) {
-    int iIndex = int(index);
-    int textureWidth = textureSize(uCellMediaVersionsTexture, 0).x;
-    return texelFetch(uCellMediaVersionsTexture, ivec2(iIndex % textureWidth, iIndex / textureWidth), 0).rg;
+    return texelFetch(uCellMediaVersionsTexture, cellDataPixel(index), 0).rg;
 }
 
 float weightTexData(uint index) {
-    int iIndex = int(index);
-    int textureWidth = textureSize(uCellWeightsTexture, 0).x;
-    return texelFetch(uCellWeightsTexture, ivec2(iIndex % textureWidth, iIndex / textureWidth), 0).r;
+    return texelFetch(uCellWeightsTexture, cellDataPixel(index), 0).r;
 }
 
 uint neighborsTexData(uint index) {
-    int iIndex = int(index);
-    int textureWidth = textureSize(uCellNeighborsTexture, 0).x;
-    return texelFetch(uCellNeighborsTexture, ivec2(iIndex % textureWidth, iIndex / textureWidth), 0).r;
+    const uint width = uint(NEIGHBOR_DATA_WIDTH);
+    return texelFetch(uCellNeighborsTexture, ivec2(index % width, index / width), 0).r;
 }
 
-vec2 coordsTexData(int index) {
-    int textureWidth = textureSize(uCellCoordsTexture, 0).x;
-    return texelFetch(uCellCoordsTexture, ivec2(index % textureWidth, index / textureWidth), 0).rg ;
+vec2 coordsTexData(uint index) {
+    return texelFetch(uCellCoordsTexture, cellDataPixel(index), 0).rg;
 }
 
 vec2 rawCoords(in vec2 screenCoords) {
@@ -611,7 +609,7 @@ vec2 fetchRawCellCoords(uint i) {
     #if PRECOMPUTE_MEDIA_BOUNDS == 1 && !defined(MEDIA_BOUNDS_PASS)
         return rawCoords(cachedSite(i).xy);
     #else
-        return rawCoords(coordsTexData(int(i)));
+        return rawCoords(coordsTexData(i));
     #endif
 }
 
@@ -1075,7 +1073,7 @@ void renderMediaBounds() {
         return;
     }
     // Keep the original coordinates so distance calculations round as before.
-    vec2 position = coordsTexData(int(index));
+    vec2 position = coordsTexData(index);
     int version, layer;
     tileColor = mediaTile(index, version, layer);
     uint media = (uint(layer) << 2u) | uint(version);
