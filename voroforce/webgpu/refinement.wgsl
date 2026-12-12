@@ -74,12 +74,31 @@ fn initialPool(ids: vec4u, p: vec2f) -> Pool {
   return sortRound(sortRound(Pool(d, ids)));
 }
 
+// All eight IDs are distinct. Only the starting pool can contain repeats,
+// so duplicate checks can run independently of the preceding insertion.
+fn considerInterior(pool: ptr<function, Pool>, seen: vec4u, i: u32, p: vec2f) {
+  let d = distanceToSite(i, p);
+  if ((d < (*pool).d.w) & all(seen != vec4u(i))) { insertSite(pool, i, d); }
+}
+
 fn checkNeighbors(seed: Pool, p: vec2f) -> Pool {
   var pool = seed;
   let center = pool.indices.x;
-  // Walk the eight neighbors in row order. Unsigned row underflow and
-  // indices past the last cell are rejected by consider's count check.
   let cols = u32(view.cols);
+  if (depth && center < u32(view.count) && sites[center].posterWidth < 0.0) {
+    let seen = seed.indices;
+    considerInterior(&pool, seen, center - cols - 1u, p);
+    considerInterior(&pool, seen, center - cols, p);
+    considerInterior(&pool, seen, center - cols + 1u, p);
+    considerInterior(&pool, seen, center - 1u, p);
+    considerInterior(&pool, seen, center + 1u, p);
+    considerInterior(&pool, seen, center + cols - 1u, p);
+    considerInterior(&pool, seen, center + cols, p);
+    considerInterior(&pool, seen, center + cols + 1u, p);
+    return pool;
+  }
+  // Keep the same row order at the boundary. Unsigned row underflow and
+  // indices past the last cell are rejected by consider's count check.
   let col = center % cols;
   let left = col > 0u;
   let right = col + 1u < cols;

@@ -96,6 +96,41 @@ for (const geometry of ['voronoi', 'mesh']) {
   })
 }
 
+test('Depth marks only sites with all eight neighbors, including a partial last row', async ({
+  page,
+}) => {
+  await enableStorageReadback(page)
+  await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10007')
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(() => window.instance.display.previousMotion)
+  const result = await page.evaluate(async () => {
+    const { display, cells } = window.instance
+    const { device, cache, uniforms } = display
+    const cols = uniforms[2]
+    const staging = device.createBuffer({
+      size: cache.size,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    })
+    const encoder = device.createCommandEncoder()
+    encoder.copyBufferToBuffer(cache, 0, staging, 0, cache.size)
+    device.queue.submit([encoder.finish()])
+    await staging.mapAsync(GPUMapMode.READ)
+    const sites = new Float32Array(staging.getMappedRange())
+    const wrong = []
+    for (let i = 0; i < cells.length; i++) {
+      const col = i % cols
+      const interior =
+        col > 0 && col + 1 < cols && i >= cols && i + cols + 1 < cells.length
+      if (sites[8 * i + 7] < 0 !== interior) wrong.push(i)
+    }
+    staging.unmap()
+    staging.destroy()
+    return { partial: cells.length % cols !== 0, wrong }
+  })
+  expect(result).toEqual({ partial: true, wrong: [] })
+})
+
 test('WebGPU interpolates between steps and draws once during catch-up', async ({
   page,
 }) => {

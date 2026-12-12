@@ -39,13 +39,15 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   let width = max(max(span.x, span.y / 1.5), sqrt(view.power * weight) * 1.5);
   // Keep poster framing independent of the geometry used for edges and picks.
   let inset = (1.0 - view.softness) * view.border;
-  let posterWidth = max(1.0, width * (1.0 + 2.0 * view.mediaWeight * weight) - 2.0 * inset) * view.posterScale;
+  var posterWidth = max(1.0, width * (1.0 + 2.0 * view.mediaWeight * weight) - 2.0 * inset) * view.posterScale;
   var border = width;
   if (depth) {
     // Reuse the neighborhood walk above. The radius is strictly positive,
     // so its sign can flag cells needing a complete border in shade().
     let radius = borderRadius(width);
     border = select(radius, -radius, nearFocus);
+    // Share the result of the lattice bounds checks with every pixel.
+    if (n == 8.0) { posterWidth = -posterWidth; }
   }
   cache[i] = Site(p, weight, siteState[i].id, sum / max(n, 1.0), border, posterWidth);
 }
@@ -213,7 +215,7 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
   var color = view.background;
   // Depth still writes relief and pick IDs where the frame hides the image.
   if (select(blend > 0.0 || report, artworkVisible(edge), depth)) {
-    let width = site.posterWidth;
+    let width = abs(site.posterWidth);
     var local = (p - site.posterCenter) / vec2f(width, width * 1.5);
     if (depth) {
       // Ease the stretch on the basin walls while keeping the center and
