@@ -39,6 +39,7 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
     this.mediaConfig = this.globalConfig.media
     if (!this.mediaConfig.enabled) return
 
+    this.mediaVersionRevision = this.store.get('sharedMediaVersionRevision')
     this.sharedLoadedMediaVersionLayersData = this.store.get(
       'sharedLoadedMediaVersionLayersData',
     )
@@ -178,6 +179,8 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
           break
         case 2:
           cell.mediaVersion = cell.targetMediaVersion
+          // Publish the write immediately, even if rendering overlaps this tick.
+          Atomics.add(this.mediaVersionRevision, 0, 1)
           break
       }
     }

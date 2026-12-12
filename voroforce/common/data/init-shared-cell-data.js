@@ -21,6 +21,12 @@ const initSharedCellMediaVersionsData = (cellOptions, config) => {
   const sharedCellMediaVersions = new Uint8Array(sharedCellMediaVersionsBuffer)
 
   return {
+    sharedMediaVersionRevision: new Uint32Array(
+      arrayBuffer(
+        Uint32Array.BYTES_PER_ELEMENT,
+        config.multiThreading?.enabled,
+      ),
+    ),
     sharedCellMediaVersionsBuffer,
     sharedCellMediaVersions,
     sharedCellMediaVersionsTextureWidth,

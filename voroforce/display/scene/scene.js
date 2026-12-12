@@ -140,7 +140,11 @@ export default class Scene extends BaseScene {
   beforeUpdateCustom() {
     this.cellCoordsTexture.needsUpdate = true
     this.cellWeightsTexture.needsUpdate = true
-    this.cellMediaVersionsTexture.needsUpdate = true
+    const revision = Atomics.load(this.mediaVersionRevision, 0)
+    if (revision !== this.lastMediaVersionRevision) {
+      this.cellMediaVersionsTexture.needsUpdate = true
+      this.lastMediaVersionRevision = revision
+    }
   }
 
   afterUpdateCustom() {
@@ -266,6 +270,7 @@ export default class Scene extends BaseScene {
   }
 
   initCellMediaVersionsTexture() {
+    this.mediaVersionRevision = this.store.get('sharedMediaVersionRevision')
     this.cellMediaVersionsTexture = new Texture(this.gl, {
       width: this.store.get('sharedCellMediaVersionsTextureWidth'),
       height: this.store.get('sharedCellMediaVersionsTextureHeight'),
