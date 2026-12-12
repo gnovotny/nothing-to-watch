@@ -163,6 +163,11 @@ test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async
       maxMotion = 0,
       mediaDifferences = 0,
       time = 1000
+    // Both solvers get the same simulation time. A 1 ms wall-clock skew
+    // used to change the breathing force and cell 1949's media request.
+    const originalNow = Date.now
+    let skew = 0
+    Date.now = () => 301000 + time + skew
     Object.defineProperty(performance, 'now', {
       configurable: true,
       value: () => time,
@@ -181,7 +186,9 @@ test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async
           pointer.zoom = 1 + (tick % 8) / 50
           pointer.x = 180 + Math.sin(tick / 5) * 80
           for (const sim of pair) sim.cells.focusedIndex = index
+          skew = 0
           cpuStep()
+          skew = 1
           await gpuStep()
           for (let i = 0; i < count; i++) {
             const a = pair[0].cells[i],
@@ -195,13 +202,14 @@ test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async
       }
       return { worst, maxMotion, mediaDifferences }
     } finally {
+      Date.now = originalNow
       Reflect.deleteProperty(performance, 'now')
       gpu.dispose()
     }
   })
   expect(metrics.maxMotion).toBeGreaterThan(10)
-  expect(metrics.worst).toBeLessThan(1)
   expect(metrics.mediaDifferences).toBe(0)
+  expect(metrics.worst).toBeLessThan(0.01)
 })
 
 test('WebGPU softens center crossings without weakening distant cells', async ({

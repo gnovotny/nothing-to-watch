@@ -83,7 +83,6 @@ export const omniForce = () => {
     centerDistRatio = 0,
     alignmentPushYModMod = 0,
     breathingStartTime,
-    breathingTimestamp,
     breathingPushMod = 1,
     minLatticeRow,
     maxLatticeRow,
@@ -353,13 +352,15 @@ export const omniForce = () => {
       const gesture =
         smoothGestures && primaryCell ? clamp(0, 1, pointer.speedScale ?? 0) : 0
       forceSetup(alpha, gesture)
+      // Breathing changes the spring every tick, even while focus is stationary.
+      const spring = alpha * latticeStrength * (1 - (1 - breathingPushMod) * 5)
       if (gpu && cellsLen === cells.length) {
         // Matches Frame in lattice.wgsl.
         const frame = new Float32Array([
           latticeCols,
           primaryCellIndex ?? -1,
           latticeMaxLevelsFromPrimary,
-          alpha * latticeStrength * (1 - (1 - breathingPushMod) * 5),
+          spring,
           latticeCellSizeX,
           latticeCellSizeY,
           latticeXFactor,
@@ -390,7 +391,7 @@ export const omniForce = () => {
         if (pending) return pending.then(updateSharedData)
         return updateSharedData()
       }
-      latticeForcePass(alpha) // lattice pass must run in isolation (for reasons)
+      latticeForcePass(spring)
       mainForcePass(alpha)
       updateSharedData()
     }
@@ -449,12 +450,10 @@ export const omniForce = () => {
       cell.colLevelAdjacency = abs(cell.localCol - primaryCellCol)
       cell.rowLevelAdjacency = abs(cell.localRow - primaryCellRow)
 
-      cell.latticeStrengthMod =
-        latticeStrength *
-        (1 - (1 - breathingPushMod) * 5) *
-        ((latticeMaxLevelsFromPrimary -
-          max(cell.colLevelAdjacency, cell.rowLevelAdjacency)) /
-          latticeMaxLevelsFromPrimary)
+      cell.latticeFalloff =
+        1 -
+        max(cell.colLevelAdjacency, cell.rowLevelAdjacency) /
+          latticeMaxLevelsFromPrimary
 
       if (
         // !isPrimaryCell &&
@@ -631,15 +630,16 @@ export const omniForce = () => {
         min(centerDistRatio, 1) * easedSlowIdlePrimaryCellModComplement
 
       if (breathing) {
-        breathingTimestamp = performance.now()
-        if (!breathingStartTime) breathingStartTime = breathingTimestamp
+        const now = performance.now()
+        breathingStartTime ??= now
+        // Keep phase and variation on the same clock across CPU and GPU ticks.
+        const elapsed = now - breathingStartTime
         breathingPushMod =
           1 -
           breathingVariability +
           diaphragmaticBreathing(
-            ((breathingTimestamp - breathingStartTime) %
-              breathingCycleDuration) /
-              breathingCycleDuration,
+            (elapsed % breathingCycleDuration) / breathingCycleDuration,
+            { seed: Math.floor(elapsed) },
           ) *
             breathingVariability *
             complementPointerSpeedScale
@@ -799,7 +799,7 @@ export const omniForce = () => {
     const rightX = new Float64Array(latticeCols)
     const rightY = new Float64Array(latticeCols)
 
-    function latticeForcePass(alpha) {
+    function latticeForcePass(spring) {
       if (!primaryCell) return
 
       for (let row = minLatticeRow; row < maxLatticeRow; row++) {
@@ -820,13 +820,13 @@ export const omniForce = () => {
           latticeLinkForce(
             cell,
             cells[i - 1],
-            alpha,
+            spring,
             latticeCellSizeX,
             deferLeft ? col - 1 : -1,
           )
 
           const top = cells[i - latticeCols]
-          latticeLinkForce(cell, top, alpha, latticeCellSizeY, -1)
+          latticeLinkForce(cell, top, spring, latticeCellSizeY, -1)
           if (row > minLatticeRow && col + 1 < maxLatticeCol) {
             top.vx -= rightX[col]
             top.vy -= rightY[col]
@@ -835,12 +835,12 @@ export const omniForce = () => {
       }
     }
 
-    function latticeLinkForce(cell, target, alpha, size, deferCol) {
+    function latticeLinkForce(cell, target, spring, size, deferCol) {
       let x = target.localX + target.initialVx - cell.localX - cell.initialVx
       let y = target.localY + target.initialVy - cell.localY - cell.initialVy
 
       let l = sqrt(x * x + y * y)
-      l = ((l - size) / l) * alpha * cell.latticeStrengthMod
+      l = ((l - size) / l) * spring * cell.latticeFalloff
       x *= l * latticeXFactor
       y *= l * latticeYFactor
 

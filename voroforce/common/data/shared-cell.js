@@ -17,7 +17,7 @@ export class SharedCell {
   primaryCellIndex
   colLevelAdjacency
   rowLevelAdjacency
-  latticeStrengthMod
+  latticeFalloff
   centerXStretchMod
   alignmentPushYMod
 
