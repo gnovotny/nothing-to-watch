@@ -2,7 +2,7 @@ import { MotionTimer } from './motion-quality'
 
 const PAGE_COUNT = 8
 const IDLE_SAMPLES = 50
-const STARTUP_FRAMES = 30
+const STARTUP_FRAMES = 60
 
 // Zero is missing. Subtracting one leaves the page and slice in separate
 // 16-bit halves so the shader can address a poster without division.
@@ -154,7 +154,7 @@ export class Posters {
     if (
       !this.depth ||
       frame > STARTUP_FRAMES ||
-      requested.length <= this.pageSize / 2
+      requested.length <= this.detailIds.length
     )
       return requested
     if (!this.cells.focused) return []

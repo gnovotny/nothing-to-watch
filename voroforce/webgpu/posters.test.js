@@ -12,12 +12,14 @@ test('Depth limits only large startup requests to the focus and its neighbors', 
     config: { lattice: { cols: 3 } },
     high: { cols: 2, rows: 2, layers: 32 },
     detailIds: new Int32Array(5),
-    pageSize: 4,
+    pageSize: 32,
   })
   const burst = [0, 1, 2, 3, 4, 5, 6, 7, 8]
   expect(posters.startupLayers(burst, 13)).toEqual([0, 1, 3, 5, 7])
   expect(posters.startupLayers([2, 8], 13)).toEqual([2, 8])
-  expect(posters.startupLayers(burst, 31)).toEqual(burst)
+  // At 4K the initial expansion still exposes distant layers after frame 30.
+  expect(posters.startupLayers(burst, 31)).toEqual([0, 1, 3, 5, 7])
+  expect(posters.startupLayers(burst, 61)).toEqual(burst)
   cells.focused = undefined
   expect(posters.startupLayers(burst, 13)).toEqual([])
   posters.depth = false
