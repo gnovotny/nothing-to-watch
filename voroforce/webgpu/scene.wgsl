@@ -19,6 +19,8 @@
 @group(0) @binding(12) var detail: texture_2d_array<f32>;
 
 override depth: bool = false;
+const midThreshold = 5.0;
+const highThreshold = 16.0;
 
 // Each lattice step stores its displacement as velocity. Reconstruct the
 // point between the last two positions without another motion buffer.
@@ -45,7 +47,9 @@ fn atlasTile(id: u32, grid: vec4f) -> vec2f {
 }
 
 fn atlas(tex: texture_2d_array<f32>, grid: vec4f, id: u32, uv: vec2f, layer: u32) -> vec3f {
-  let tile = atlasTile(id, grid);
+  return sampleTile(tex, grid, atlasTile(id, grid), uv, layer);
+}
+fn sampleTile(tex: texture_2d_array<f32>, grid: vec4f, tile: vec2f, uv: vec2f, layer: u32) -> vec3f {
   let pad = 0.5 * grid.xy / vec2f(textureDimensions(tex));
   let coord = (tile + clamp(uv, pad, 1.0 - pad)) / grid.xy;
   return textureSampleLevel(tex, filtering, coord, i32(layer), 0).rgb;
@@ -85,7 +89,7 @@ fn poster(id: u32, uv: vec2f, width: f32, report: bool, edge: f32) -> vec3f {
   let h = atlasLayer(id, view.high);
   let m = atlasLayer(id, view.mid);
   let l = atlasLayer(id, view.low);
-  if (width > 16.0) {
+  if (width > highThreshold) {
     // Depth reveals artwork at 0.02 * scale. Keep half the rim or one
     // feedback block as a margin for filtering and sparse sampling.
     let margin = max(0.01 * view.scale, 4.0 * view.size.y / view.frameSize.y);
@@ -93,7 +97,7 @@ fn poster(id: u32, uv: vec2f, width: f32, report: bool, edge: f32) -> vec3f {
     let slot = lookup(view.high, h, report && visible, true);
     if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
   }
-  if (width > 5.0 && lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }
+  if (width > midThreshold && lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }
   if (lookup(view.low, l, report, false) != 0u) { return atlas(low, view.low, id, uv, l); }
   return view.background;
 }

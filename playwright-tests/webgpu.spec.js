@@ -708,10 +708,22 @@ test('Mesh selection follows the rasterized poster through motion and resize', a
   expect(await check()).toBe(true)
 })
 
-test('Depth launches without the loader and retains detail in Select mode', async ({
-  page,
-}) => {
-  await page.goto('/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=50000')
+for (const [preset, geometry] of [
+  ['depth', 'voronoi'],
+  ['depth', 'mesh'],
+  ['minimal', 'mesh'],
+]) {
+  test(`${preset} ${geometry} launches without the loader and retains detail in Select mode`, async ({
+    page,
+  }) => {
+    await checkSelectedDetail(page, preset, geometry)
+  })
+}
+
+async function checkSelectedDetail(page, preset, geometry) {
+  await page.goto(
+    `/?noLoaderUI=1&renderer=webgpu&preset=${preset}&geometry=${geometry}&cells=50000`,
+  )
   await requirePosterSupport(page)
   await waitForPreview(page)
   await expect(page.locator('#root h1')).toHaveCount(0)
@@ -741,7 +753,7 @@ test('Depth launches without the loader and retains detail in Select mode', asyn
     store.getState().exitSelectMode()
   })
   await page.waitForFunction(() => window.instance.cells.selectedIndex == null)
-})
+}
 
 test('Depth delays neighbor downloads and reuses cached detail across focus changes', async ({
   page,

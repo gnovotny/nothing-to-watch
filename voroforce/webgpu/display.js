@@ -185,7 +185,11 @@ export async function prepareDisplay(config) {
         mesh
           ? device.createRenderPipelineAsync({
               layout: 'auto',
-              vertex: { module, entryPoint: 'meshVertex' },
+              vertex: {
+                module,
+                entryPoint: 'meshVertex',
+                constants: { depth: Number(depth) },
+              },
               primitive: { topology: 'triangle-strip' },
               fragment: {
                 module,

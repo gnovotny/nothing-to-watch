@@ -26,6 +26,7 @@ struct MeshVertex {
   @location(1) @interpolate(flat) index: u32,
   @location(2) @interpolate(flat) width: f32,
   @location(3) @interpolate(flat) edgeScale: f32,
+  @location(4) @interpolate(flat) tile: vec3f,
 }
 
 fn meshCorner(col: u32, row: u32) -> vec2f {
@@ -68,8 +69,19 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
   // of a sheared tile, while keeping its full span for poster detail.
   let height = 0.5 * (length(c-a) + length(d-b));
   let thickness = max(0.0, 0.5 * det) / max(0.001, max(height, 1.5 * span));
+  let width = span * view.pixelRatio.x;
+  // Small posters use one of two permanent atlases. Resolve the tile in
+  // the vertex stage and keep the normal feedback path for missing layers.
+  var tile = vec3f(-1);
+  if (!depth) {
+    let grid = select(view.low, view.mid, width > midThreshold);
+    let id = sites[i].id;
+    let layer = atlasLayer(id, grid);
+    let loaded = resident[u32(grid.w) + layer] != 0u;
+    tile = vec3f(atlasTile(id, grid), select(-1.0, f32(layer), loaded));
+  }
   return MeshVertex(vec4f(clip, 0, 1), vec3f(uv, 1) / weights[vertexId], i,
-                    span * view.pixelRatio.x, min(span, thickness));
+                    width, min(span, thickness), tile);
 }
 
 struct MeshPixel {
@@ -89,7 +101,22 @@ struct MeshPixel {
   let mask = smoothstep(inset - aa, inset + aa, edge);
   let report = view.feedback > 0.0 && all((vec2u(v.position.xy) & vec2u(3)) == vec2u(0));
   let distance = edge * v.edgeScale;
-  let image = poster(site.id, clamp(uv, vec2f(0.005), vec2f(0.995)), width, report, distance);
+  // Artwork starts at 0.02 * scale. The maximum edge distance is half
+  // the tile thickness. Leave half the rim as a margin for filtering.
+  if (depth && v.edgeScale < 0.02 * view.scale) {
+    return MeshPixel(vec4f(0, 0, 0, 1), v.index + 1u, meshSurface(distance / view.scale));
+  }
+  let st = clamp(uv, vec2f(0.005), vec2f(0.995));
+  var image: vec3f;
+  if (!depth && width <= highThreshold && v.tile.z >= 0.0) {
+    if (width > midThreshold) {
+      image = sampleTile(mid, view.mid, v.tile.xy, st, u32(v.tile.z));
+    } else {
+      image = sampleTile(low, view.low, v.tile.xy, st, u32(v.tile.z));
+    }
+  } else {
+    image = poster(site.id, st, width, report, distance);
+  }
   let light = 0.26 + 0.74 * smoothstep(3, 55, width);
   let media = duotone(image, 0.75 * view.fade * (1.0 - site.weight));
   if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, meshSurface(distance / view.scale)); }
