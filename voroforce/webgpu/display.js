@@ -85,9 +85,15 @@ function historyFormats(count) {
 
 export async function prepareDisplay(config) {
   const { cells: count, media } = config
-  const { fastSearch, sharedSearch, preset, resolution } =
-    config.display.renderer
+  const { search, preset, resolution } = config.display.renderer
   const foveated = resolution === 'foveated'
+  // Depth amplifies small edge differences. Foveated mode already samples
+  // the periphery sparsely. Allow explicit shared search in either case.
+  const sharedSearch =
+    search === 'shared' ||
+    (search === 'auto' &&
+      !foveated &&
+      (preset === 'minimal' || preset === 'chaos'))
   const view = `const foveated = ${foveated};\n${viewShader}`
   const depth = preset === 'depth'
   const formats = historyFormats(
@@ -124,7 +130,7 @@ export async function prepareDisplay(config) {
           module,
           entryPoint,
           constants: {
-            fastSearch: Number(fastSearch),
+            fastSearch: Number(search === 'fast'),
             depth: Number(depth),
             chaos: Number(preset === 'chaos'),
           },
@@ -258,7 +264,7 @@ class GpuDisplay {
     this.canvas.width = Math.max(1, Math.round(width * pixelRatio))
     this.canvas.height = Math.max(1, Math.round(height * pixelRatio))
     const pixels = this.canvas.width * this.canvas.height
-    const resolution = this.config.display.renderer.resolution
+    const { resolution, search } = this.config.display.renderer
     // Native detail over the middle third of each axis, half density outside.
     this.foveatedFrame =
       resolution === 'foveated'
@@ -294,6 +300,10 @@ class GpuDisplay {
       new Uint32Array(this.cells.length * 8),
     )
     this.posters.refresh()
+    this.blocks?.destroy()
+    this.blocks = this.coarseGroup = this.refineGroup = null
+    this.sceneGrid = this.motionGrid = this.grid = null
+    this.warmup = 0
     for (const texture of this.targets?.flat() ?? []) texture.destroy()
     this.targets = [0, 1].map(() =>
       this.pipelines.historyFormats.map((format) => this.target(format)),
@@ -304,9 +314,13 @@ class GpuDisplay {
     this.renderGroups = this.targets.map((target) =>
       this.sceneGroup(render, target),
     )
-    if (coarse) {
-      this.blocks?.destroy()
-      this.blocks = this.coarseGroup = this.refineGroup = null
+    // Decide once per resize. Even the smallest active frame should have
+    // at least 1080p worth of pixels and 20 pixels per poster on average.
+    const smallest = this.motionFrame ?? this.sceneSize
+    const enoughPixels =
+      smallest.width * smallest.height >=
+      Math.max(1920 * 1080, 20 * this.cells.length)
+    if (coarse && (search === 'shared' || enoughPixels)) {
       const full = blockGrid(
         this.sceneSize,
         this.cells.length,

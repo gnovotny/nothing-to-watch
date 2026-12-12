@@ -328,6 +328,63 @@ test('GPU picks preserve click order when readbacks finish out of order', async 
 test.describe('WebGPU resolution', () => {
   test.use({ viewport: { width: 1291, height: 727 }, deviceScaleFactor: 2 })
 
+  for (const [preset, query, shared, count = 50000] of [
+    ['minimal', '', true],
+    ['chaos', '', true],
+    ['minimal', '', false, 110000],
+    ['depth', '', false],
+    ['mobile', '', false],
+    ['minimal', '&search=full', false],
+    ['chaos', '&search=fast', false],
+    ['minimal', '&resolution=foveated', false],
+  ]) {
+    test(`${preset} chooses the expected search for ${count} cells${query}`, async ({
+      page,
+    }) => {
+      await page.goto(
+        `/?renderer=webgpu&preset=${preset}&cells=${count}${query}`,
+      )
+      await requirePosterSupport(page)
+      await initPreview(page)
+      const check = async (width, expected) => {
+        await page.waitForFunction(
+          ({ width, expected }) => {
+            const { display, canvas } = window.instance
+            return (
+              canvas.width === width &&
+              display.previousMotion &&
+              display.posters.highPipeline ===
+                (expected ? display.pipelines.refine : display.pipelines.render)
+            )
+          },
+          { width, expected },
+        )
+        const state = await page.evaluate(async () => {
+          const { display, dimensions } = window.instance
+          const ids = await display.getPositionCellIndices({
+            x: dimensions.width / 2,
+            y: dimensions.height / 2,
+          })
+          return [
+            !!display.blocks,
+            display.targets.length,
+            display.warmup,
+            new Set(ids).size,
+            !!display.gpu.failure,
+          ]
+        })
+        expect(state).toEqual([expected, expected ? 1 : 2, 0, 4, false])
+      }
+      await check(2582, shared)
+      if (shared) {
+        await page.setViewportSize({ width: 800, height: 450 })
+        await check(1600, false)
+        await page.setViewportSize({ width: 960, height: 540 })
+        await check(1920, true)
+      }
+    })
+  }
+
   test('foveated picks match the rendered IDs as the focus moves', async ({
     page,
   }) => {
