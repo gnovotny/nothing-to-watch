@@ -69,9 +69,7 @@ export function diaphragmaticBreathing(_t, options = {}) {
   const rng1 = createSeededRandom(seed)
   const rng2 = createSeededRandom(seed + 1000)
 
-  // Generate breath-specific variations
-  // These stay constant within a single breath cycle
-  const cycleNumber = Math.floor(t * 100) // Change variations every cycle
+  const cycleNumber = options.cycleNumber ?? Math.floor(t * 100)
   const breathDepthVariation = rng1(cycleNumber) * 2 - 1 // -1 to 1
   const phaseVariation = rng2(cycleNumber) * 2 - 1 // -1 to 1
 
@@ -134,4 +132,16 @@ export function diaphragmaticBreathing(_t, options = {}) {
 
   // Ensure the value stays within valid range after all adjustments
   return Math.min(1, Math.max(0, breathValue))
+}
+
+// Keep depth and timing constant within a breath, then vary the next one.
+// Round the trough so the change of cycle cannot snap the lens outward.
+export function previewBreath(cycles) {
+  const cycleNumber = Math.floor(cycles)
+  const value = diaphragmaticBreathing(cycles - cycleNumber, {
+    seed: 0,
+    cycleNumber,
+  })
+  const t = Math.min(1, value / 0.2)
+  return value * t * (2 - t)
 }

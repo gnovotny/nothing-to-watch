@@ -163,3 +163,13 @@ test('settled focus, selection and pointer jumps add no braking impulse', () => 
     expect([lens.vx, lens.vy]).toEqual(before)
   }
 })
+
+test('breathing changes the horizontal stretch gently and settles in Select', () => {
+  const lens = new LensSpring()
+  for (const offset of [-0.05, 0.05, 0]) {
+    for (let i = 0; i < 60; i++) lens.step(0, 0, 300, offset)
+    expect(lens.x).toBeCloseTo(offset * 0.32, 4)
+    expect(lens.y).toBe(0)
+    expect(lens.handoff).toBe(0)
+  }
+})

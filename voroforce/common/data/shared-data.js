@@ -40,4 +40,12 @@ export class SharedData {
   set centerForceStrengthMod(value) {
     this.data[10] = value
   }
+
+  get breathOffset() {
+    return this.data[11]
+  }
+
+  set breathOffset(value) {
+    this.data[11] = value
+  }
 }

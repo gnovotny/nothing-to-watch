@@ -8,7 +8,10 @@ import {
   mapRange,
   minLerp,
 } from '../../../../utils'
-import { diaphragmaticBreathing } from './utils/diaphragmatic-breathing'
+import {
+  diaphragmaticBreathing,
+  previewBreath,
+} from './utils/diaphragmatic-breathing'
 
 const LERP_FACTOR_DEFAULT = 0.025
 
@@ -295,6 +298,13 @@ export const omniForce = () => {
       handlePointerSpeedScale &&
       originLatticeScale === 1
 
+    const renderer = globalConfig.display?.renderer
+    const breathingLens =
+      smoothGestures &&
+      renderer.geometry !== 'mesh' &&
+      (renderer.preset === 'minimal' || renderer.preset === 'depth')
+    let breathOffset = 0
+
     pointerX = undefined
     pointerY = undefined
     centerX = undefined
@@ -409,6 +419,7 @@ export const omniForce = () => {
       //   defaultLerpFactor * 4,
       // )
       sharedData.centerForceStrengthMod = basePushDistMod / 1.125
+      sharedData.breathOffset = primaryCell ? breathOffset : 0
     }
 
     function handlePrimaryCellChange(alpha) {
@@ -637,15 +648,15 @@ export const omniForce = () => {
         breathingStartTime ??= now
         // Keep phase and variation on the same clock across CPU and GPU ticks.
         const elapsed = now - breathingStartTime
-        breathingPushMod =
-          1 -
-          breathingVariability +
-          diaphragmaticBreathing(
-            (elapsed % breathingCycleDuration) / breathingCycleDuration,
-            { seed: Math.floor(elapsed) },
-          ) *
-            breathingVariability *
-            complementPointerSpeedScale
+        const breath = breathingLens
+          ? previewBreath(elapsed / breathingCycleDuration)
+          : diaphragmaticBreathing(
+              (elapsed % breathingCycleDuration) / breathingCycleDuration,
+              { seed: Math.floor(elapsed) },
+            )
+        const amplitude = breathingVariability * complementPointerSpeedScale
+        breathingPushMod = 1 - breathingVariability + breath * amplitude
+        breathOffset = breathingLens ? (breath - 0.5) * amplitude : 0
       }
 
       if (configPushSpeedFactor > 0) {

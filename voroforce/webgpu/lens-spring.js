@@ -85,10 +85,13 @@ export class LensSpring {
     }
   }
 
-  step(dx, dy, scale) {
+  step(dx, dy, scale, breathOffset = 0) {
     // A bounded response keeps pointer jumps tame and breathing nearly still.
     const gain = 0.11 / (dx * dx + dy * dy + (0.02 * scale) ** 2)
-    const horizontal = gain * (dx * dx - dy * dy)
+    // The grid already changes zoom. Let the shoulder open sideways on
+    // inhale, then relax through the same spring used for gestures.
+    const breath = Math.max(-0.02, Math.min(0.02, 0.32 * breathOffset))
+    const horizontal = gain * (dx * dx - dy * dy) + breath
     const diagonal = gain * 2 * dx * dy
     this.vx = 0.72 * this.vx + 0.1 * (horizontal - this.x)
     this.vy = 0.72 * this.vy + 0.1 * (diagonal - this.y)

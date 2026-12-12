@@ -755,7 +755,12 @@ class GpuDisplay {
         pair && this.cells[pair[1]],
         this.config.display.scene.main.uniforms.fBaseXDistScale.value || 1.5,
       )
-      this.lens.step(x - this.center[6], y - this.center[7], this.lensScale)
+      this.lens.step(
+        x - this.center[6],
+        y - this.center[7],
+        this.lensScale,
+        this.cells.selectedIndex == null ? this.shared.breathOffset : 0,
+      )
     }
     this.previousCenter.set(this.center)
     this.center[0] += (x - this.center[0]) * 0.125
