@@ -98,14 +98,17 @@ fn poster(id: u32, uv: vec2f, width: f32, report: bool) -> vec3f {
       return textureSampleLevel(detail, filtering, uv, i32(layer), 0).rgb;
     }
   }
-  let h = atlasLayer(id, view.high);
-  let m = atlasLayer(id, view.mid);
-  let l = atlasLayer(id, view.low);
+  // Compute only the atlas addresses needed for this size and its fallbacks.
   if (width > select(highStart, 16.0, depth)) {
+    let h = atlasLayer(id, view.high);
     let slot = lookup(view.high, h, report, true);
     if (slot != 0u) { return highPoster(id, uv, slot - 1u); }
   }
-  if (width > select(midStart, 5.0, depth) && lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }
+  if (width > select(midStart, 5.0, depth)) {
+    let m = atlasLayer(id, view.mid);
+    if (lookup(view.mid, m, report, false) != 0u) { return atlas(mid, view.mid, id, uv, m); }
+  }
+  let l = atlasLayer(id, view.low);
   if (lookup(view.low, l, report, false) != 0u) { return atlas(low, view.low, id, uv, l); }
   return view.background;
 }
