@@ -42,13 +42,6 @@ precision highp int;
 #define NOISE_OCTAVE_SMALL_AMPLITUDE_MOD 0.
 #define NOISE_CENTER_OFFSET 1
 
-#define RIPPLE 1
-#define RIPPLE_RADIUS 2.0
-#define RIPPLE_STRENGTH 0.02
-#define RIPPLE_FREQUENCY 30.0
-#define RIPPLE_SPEED 2.
-#define RIPPLE_DECAY .75
-
 #define WEIGHTED_DIST 1
 #define WEIGHT_OFFSET_SCALE 0.25
 #define WEIGHT_OFFSET_SCALE_MEDIA_MOD 9.25
@@ -148,7 +141,6 @@ uniform float fBaseXDistScale;
 uniform float fWeightedXDistScale;
 uniform bool bMediaDistortion;
 uniform float fMediaBboxScale;
-uniform float fRippleMod;
 uniform float fNoiseOctaveMod;
 uniform float fNoiseCenterOffsetMod;
 
@@ -955,14 +947,6 @@ void applyBulge(inout vec2 p, inout float bulgeFactor) {
                 bulgeFactor *= (1.0 + noise * 0.47 * fNoiseOctaveMod);
             }
         #endif
-    #endif
-
-    #if RIPPLE == 1
-        if (fRippleMod > 0.) {
-            float rippleCenterMod = l < RIPPLE_RADIUS ? (l - RIPPLE_RADIUS) * (l - RIPPLE_RADIUS) : 0.;
-            float ripple = sin(RIPPLE_FREQUENCY * l - (iTime * RIPPLE_SPEED)) * RIPPLE_STRENGTH * rippleCenterMod;
-            bulgeFactor *= (1.0 + ripple * (1.-RIPPLE_DECAY) * fCenterForceBulgeStrength * fCenterForceStrengthMod * fCenterForceStrengthMod * fRippleMod);
-        }
     #endif
 
     p = (p - centerForceCoords) * bulgeFactor + centerForceCoords;

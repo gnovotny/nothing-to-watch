@@ -141,22 +141,15 @@ fn project(pixel: vec2f) -> Projection {
     priorPixel = vec2i(native);
   }
   let delta = screen - view.center;
-  var zoom = 0.0;
   if (view.radius > 0.0 && view.strength > 0.0) {
     let main = (1.0 - falloff(delta, view.radius)) * view.strength;
     let trailing = (1.0 - falloff(screen - view.smoothCenter, view.smoothBulge.x)) * view.smoothBulge.y;
     let slow = (1.0 - falloff(screen - view.slowCenter, view.slowBulge.x)) * view.slowBulge.y;
-    zoom = min(0.9, blendZoom(blendZoom(main, trailing), slow));
-    if (view.liquid > 0.0) {
-      let wake = rippleSlope(screen) * (0.019 * view.scale * (1.0 - zoom));
-      return Projection(screen, priorPixel, screen - delta * zoom + wake, zoom);
-    }
-    let r = length(delta) / view.scale;
-    let envelope = max(2.0 - r, 0.0);
-    let wave = sin(30.0 * r - view.time * 2.0) * envelope * envelope;
-    zoom -= (1.0 - zoom) * wave * 0.01 * view.strength * view.force * view.ripple;
+    let zoom = min(0.9, blendZoom(blendZoom(main, trailing), slow));
+    let wake = rippleSlope(screen) * (0.019 * view.scale * (1.0 - zoom));
+    return Projection(screen, priorPixel, screen - delta * zoom + wake, zoom);
   }
-  return Projection(screen, priorPixel, screen - delta * zoom, zoom);
+  return Projection(screen, priorPixel, screen, 0.0);
 }
 
 fn blockCandidates(imageIds: texture_2d<u32>, block: vec2i) -> vec4u {

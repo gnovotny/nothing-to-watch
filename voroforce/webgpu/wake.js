@@ -1,3 +1,12 @@
+import sampling from './wake-sampling.wgsl?raw'
+
+// Mesh and Chaos share shader code but have no wave texture.
+export function wakeSampling(enabled) {
+  return enabled
+    ? sampling
+    : 'fn rippleSlope(screen: vec2f) -> vec2f { return vec2f(0); }'
+}
+
 const HZ = 120
 const MAX_STEPS = 6
 const STRIDE = 256

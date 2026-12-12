@@ -16,14 +16,11 @@ import { Posters } from './posters'
 import presentShader from './present.wgsl?raw'
 import profileShader from './profile.wgsl?raw'
 import refinement from './refinement.wgsl?raw'
-import rippleShader from './ripple.wgsl?raw'
-import { Ripples } from './ripples'
 import sceneShader from './scene.wgsl?raw'
 import site from './site.wgsl?raw'
 import traceShader from './trace.wgsl?raw'
 import viewShader from './view.wgsl?raw'
-import { Wake } from './wake'
-import wakeSampling from './wake-sampling.wgsl?raw'
+import { Wake, wakeSampling } from './wake'
 import wakeShader from './wake.wgsl?raw'
 
 // Keep the repeated ray samples independent of the poster color lookup.
@@ -130,12 +127,8 @@ export async function prepareDisplay(config) {
         !fixedFocus &&
         (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
   const shareCorners = blockHistory && depth
-  const ripple =
-    !mesh && (depth || preset === 'minimal')
-      ? config.display.renderer.ripple
-      : null
-  const simulated = ripple === 'wake'
-  const view = `const foveated = ${foveated};\n${viewShader}${simulated ? wakeSampling : rippleShader}`
+  const simulated = !mesh && (depth || preset === 'minimal')
+  const view = `const foveated = ${foveated};\n${viewShader}${wakeSampling(simulated)}`
   const analyticDepth = depth && config.display.renderer.analyticDepth === true
   const formats = mesh
     ? ['r32uint']
@@ -308,7 +301,6 @@ export async function prepareDisplay(config) {
         new GpuDisplay(store, gpu, {
           mesh,
           wake,
-          ripple,
           analyticDepth,
           foveated,
           adaptiveFocus,
@@ -370,8 +362,7 @@ class GpuDisplay {
     })
     this.previousCenter = new Float64Array(9)
     this.renderCenter = new Float64Array(9)
-    if (pipelines.ripple === 'liquid') this.ripples = new Ripples()
-    this.uniforms = new Float32Array(76 + 6 * 4)
+    this.uniforms = new Float32Array(72)
     this.uniforms.fill(-1, 68, 72)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
@@ -825,7 +816,7 @@ class GpuDisplay {
             : this.frame.width)) /
           (1.208 * this.nativeFrame.width),
       ),
-      time,
+      1 / previousBlockSize,
       u.fRippleMod.value,
       this.debug ? 1 : 0,
       this.posters.detailIds[0],
@@ -854,37 +845,15 @@ class GpuDisplay {
       0.9 ** steps,
     ])
     this.uniforms.set(this.posters.extraDetailIds, 68)
-    this.uniforms[72] = 1 / previousBlockSize
-    if (this.wake) {
-      this.uniforms[73] = 1
-      this.wake.encode(
-        encoder,
-        x,
-        y,
-        width,
-        height,
-        time,
-        u.fRippleMod.value > 0.01,
-      )
-    }
-    if (this.ripples) {
-      this.ripples.update(
-        x,
-        y,
-        scale,
-        time,
-        u.fRippleMod.value > 0 && strength > 0,
-      )
-      this.uniforms[73] = 1
-      this.uniforms[74] = this.ripples.waves.length
-      let slot = 76
-      for (const wave of this.ripples.waves) {
-        this.uniforms[slot++] = wave.x
-        this.uniforms[slot++] = wave.y
-        this.uniforms[slot++] = time - wave.start
-        this.uniforms[slot++] = wave.amplitude
-      }
-    }
+    this.wake?.encode(
+      encoder,
+      x,
+      y,
+      width,
+      height,
+      time,
+      u.fRippleMod.value > 0.01,
+    )
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
 

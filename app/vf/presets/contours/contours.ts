@@ -69,7 +69,6 @@ export default {
             voroEdgeBufferColor = vec4(edge, scaleMod, mediaUv.x, mediaUv.y);
           `,
           BULGE: 0,
-          RIPPLE: 0,
           NOISE: 0,
           // MEDIA_ROTATE: 1,
           EDGES_VISIBLE: 0,
@@ -161,17 +160,6 @@ export default {
               },
               [VOROFORCE_MODE.select]: {
                 value: 1.5,
-              },
-            },
-          },
-          fRippleMod: {
-            transition: false,
-            modes: {
-              default: {
-                value: 0,
-              },
-              [VOROFORCE_MODE.select]: {
-                value: 0,
               },
             },
           },

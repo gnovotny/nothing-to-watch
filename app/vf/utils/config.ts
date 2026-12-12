@@ -157,7 +157,6 @@ export const getVoroforceConfig = (state: StoreState) => {
         preset,
         geometry: supportsMesh(preset) ? geometry : 'voronoi',
         meshRounding: state.meshRounding,
-        ripple: urlParams.get('ripple'),
         analyticDepth: urlParams.get('depthMode') === 'analytic',
         resolution: urlParams.get('resolution'),
         search: urlParams.get('search') ?? 'auto',

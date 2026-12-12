@@ -942,16 +942,27 @@ for (const geometry of ['voronoi', 'mesh']) {
   }
 }
 
-test('Depth liquid ripple validates the surface and picks the drawn texels', async ({
+test('Depth wake validates the surface and picks the drawn texels', async ({
   page,
 }) => {
-  await checkDepthSurface(page, 'voronoi', 'liquid')
+  await checkDepthSurface(page, 'voronoi', 'wake')
 })
+
+async function startWake(page) {
+  // Drive the lens directly so a synthetic mouse jump cannot freeze it.
+  await page.evaluate(() => {
+    const { controls } = window.instance
+    controls.attach()
+    controls.options.freezeOnJolt = controls.options.freezeOnShake = false
+    controls.rawPosition = { x: innerWidth * 0.85, y: innerHeight * 0.65 }
+  })
+  await page.waitForFunction(() => window.instance.display.wake.vx > 0.1)
+}
 
 async function checkDepthSurface(page, geometry, mode) {
   const resolution = mode === 'adaptive-foveated' ? mode : 'full'
   await page.goto(
-    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=${resolution}&geometry=${geometry}${mode === 'analytic' ? '&depthMode=analytic' : ''}${mode === 'liquid' ? '&ripple=liquid' : ''}`,
+    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=${resolution}&geometry=${geometry}${mode === 'analytic' ? '&depthMode=analytic' : ''}`,
   )
   await requirePosterSupport(page)
   await waitForPreview(page)
@@ -960,13 +971,7 @@ async function checkDepthSurface(page, geometry, mode) {
       window.instance.cells.focused &&
       window.instance.display.posters.frame > 60,
   )
-  if (mode === 'liquid') {
-    await page.mouse.move(120, 130)
-    await page.mouse.move(460, 320, { steps: 15 })
-    await page.waitForFunction(
-      () => window.instance.display.ripples.waves.length > 0,
-    )
-  }
+  if (mode === 'wake') await startWake(page)
   if (mode === 'adaptive-foveated') {
     // Hold the compact viewport while compiling the reference pipelines.
     await page.evaluate(() => {
@@ -1126,14 +1131,14 @@ async function checkDepthSurface(page, geometry, mode) {
   expect(sampleErrors).toBe(0)
 }
 
-for (const [preset, wake] of [
+for (const [preset, moving] of [
   ['minimal'],
   ['chaos'],
   ['depth'],
   ['minimal', true],
   ['depth', true],
 ]) {
-  test(`Block history reconstructs all four ${preset} IDs at the drawn pixel${wake ? ' with wake' : ''}`, async ({
+  test(`Block history reconstructs all four ${preset} IDs at the drawn pixel${moving ? ' while moving' : ''}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
@@ -1141,7 +1146,7 @@ for (const [preset, wake] of [
     // indices above 16 bits there as well.
     const count = preset === 'chaos' ? 200000 : 100000
     await page.goto(
-      `/?noLoaderUI=1&renderer=webgpu&cells=${count}&resolution=full&preset=${preset}&geometry=voronoi&search=blocks${wake ? '&ripple=wake' : ''}`,
+      `/?noLoaderUI=1&renderer=webgpu&cells=${count}&resolution=full&preset=${preset}&geometry=voronoi&search=blocks`,
     )
     await requirePosterSupport(page)
     await waitForPreview(page)
@@ -1149,13 +1154,7 @@ for (const [preset, wake] of [
       const { display, cells } = window.instance
       return display.blockFrames && cells.focused && display.posters.frame > 60
     })
-    if (wake) {
-      await page.mouse.move(340, 280)
-      await page.mouse.move(770, 385, { steps: 20 })
-      await page.waitForFunction(
-        () => Math.abs(window.instance.display.wake.vx) > 0.1,
-      )
-    }
+    if (moving) await startWake(page)
     const samples = await page.evaluate(async (preset) => {
       const { display, ticker } = window.instance
       ticker.kill()
@@ -1166,9 +1165,7 @@ for (const [preset, wake] of [
       // the Depth displacement. Store uncompressed IDs in this test only.
       const { default: view } = await import('/voroforce/webgpu/view.wgsl?raw')
       const { default: site } = await import('/voroforce/webgpu/site.wgsl?raw')
-      const { default: ripple } = display.wake
-        ? await import('/voroforce/webgpu/wake-sampling.wgsl?raw')
-        : await import('/voroforce/webgpu/ripple.wgsl?raw')
+      const { wakeSampling } = await import('/voroforce/webgpu/wake.js')
       const { default: refinement } = await import(
         '/voroforce/webgpu/refinement.wgsl?raw'
       )
@@ -1182,7 +1179,7 @@ for (const [preset, wake] of [
         code: `
         const mesh=false; const foveated=false; const analyticDepth=false;
         const chaos=${preset === 'chaos'}; const depth=${depth};
-        ${view} ${ripple} ${site} ${refinement} ${depth ? profile + trace : ''}
+        ${view} ${wakeSampling(preset !== 'chaos')} ${site} ${refinement} ${depth ? profile + trace : ''}
         @group(0) @binding(3) var blocks:texture_2d<u32>;
         @group(0) @binding(4) var<storage,read> sites:array<Site>;
         @vertex fn vertex(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
@@ -1322,19 +1319,25 @@ test('Depth shared corners match per-pixel color and relief at a partial block',
           [texture.width, texture.height],
         )
     }
+    // Replay both paths together so poster uploads between animation
+    // frames cannot change the artwork midway through the comparison.
+    const draw = (pipeline, group) => {
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [colors, edges].map((texture) => ({
+          view: texture.createView(),
+          loadOp: 'clear',
+          storeOp: 'store',
+        })),
+      })
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(0, group)
+      pass.setBindGroup(1, posters.highGroup(pipeline))
+      pass.draw(3)
+      pass.end()
+    }
+    draw(pipelines.drawCorners, blockFrames[index].corners)
     capture(0)
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [colors, edges].map((texture) => ({
-        view: texture.createView(),
-        loadOp: 'clear',
-        storeOp: 'store',
-      })),
-    })
-    pass.setPipeline(pipelines.refine)
-    pass.setBindGroup(0, blockFrames[index].refine)
-    pass.setBindGroup(1, posters.highGroup(pipelines.refine))
-    pass.draw(3)
-    pass.end()
+    draw(pipelines.refine, blockFrames[index].refine)
     capture(pixels * 6)
     device.queue.submit([encoder.finish()])
     await buffer.mapAsync(GPUMapMode.READ)
@@ -1528,9 +1531,13 @@ test.describe('WebGPU resolution', () => {
       await waitForPreview(page)
       await page.waitForFunction(() => window.instance.cells.focused)
       await page.evaluate(holdPointerMotion)
-      await page.waitForFunction(
-        () => window.instance.display.frame.width === 1937,
-      )
+      await page.waitForFunction(() => {
+        const { controls, display } = window.instance
+        // A late startup focus can pin the synthetic pointer. Keep the
+        // gesture active until the reduced frame is actually displayed.
+        if (controls.isDetached()) controls.attach()
+        return display.frame.width === 1937
+      })
       const result = await page.evaluate(async () => {
         const { canvas, display, controls, dimensions } = window.instance
         const { width, height } = canvas.getBoundingClientRect()
