@@ -5,6 +5,7 @@ import shader from './display.wgsl?raw'
 import historyShader from './history.wgsl?raw'
 import { GpuLattice } from './lattice'
 import { MotionClock } from './motion-clock'
+import { MotionQuality } from './motion-quality'
 import packedHistoryShader from './packed-history.wgsl?raw'
 import pick from './pick.wgsl?raw'
 import { Picker } from './picking'
@@ -292,12 +293,13 @@ class GpuDisplay {
         (resolution !== 'full' && pixels >= 2560 * 1440))
     const large = pixels >= 3840 * 2160
     const scale = large ? 2 / 3 : 0.75
-    this.motionFrame = adaptive
-      ? {
-          width: Math.round(this.canvas.width * scale),
-          height: Math.round(this.canvas.height * scale),
-        }
-      : null
+    const scaled = (factor) => ({
+      width: Math.max(1, Math.round(this.canvas.width * factor)),
+      height: Math.max(1, Math.round(this.canvas.height * factor)),
+    })
+    this.motionFrame = adaptive ? scaled(scale) : null
+    this.moving = false
+    this.quality = null
     this.frame = this.sceneSize
     // At 4K, Depth can miss frames while accelerating. Enter reduced
     // resolution sooner and wait out brief pauses before restoring detail.
@@ -321,7 +323,8 @@ class GpuDisplay {
     this.posters.refresh()
     this.blocks?.destroy()
     this.blocks = this.coarseGroup = this.refineGroup = null
-    this.sceneGrid = this.motionGrid = this.grid = null
+    this.grids = new Map()
+    this.grid = null
     this.warmup = 0
     for (const texture of this.targets?.flat() ?? []) texture.destroy()
     this.targets = [0, 1].map(() =>
@@ -333,23 +336,28 @@ class GpuDisplay {
     this.renderGroups = this.targets.map((target) =>
       this.sceneGroup(render, target),
     )
-    // Decide once per resize. Even the smallest active frame should have
-    // at least 1080p worth of pixels and 20 pixels per poster on average.
-    const smallest = this.motionFrame ?? this.sceneSize
-    const enoughPixels =
-      smallest.width * smallest.height >=
-      Math.max(1920 * 1080, 20 * this.cells.length)
-    if (coarse && (search === 'shared' || enoughPixels)) {
-      const full = blockGrid(
-        this.sceneSize,
-        this.cells.length,
-        !!this.foveatedFrame,
-      )
-      const moving = this.motionFrame
-        ? blockGrid(this.motionFrame, this.cells.length, false)
-        : full
-      this.sceneGrid = full
-      this.motionGrid = moving
+    // Choose search once per resize. Keep every automatic shared-search
+    // viewport above 1080p and 20 pixels per poster on average.
+    const enoughPixels = ({ width, height }) =>
+      width * height >= Math.max(1920 * 1080, 20 * this.cells.length)
+    const shared =
+      coarse &&
+      (search === 'shared' || enoughPixels(this.motionFrame ?? this.sceneSize))
+    const frames = [this.sceneSize]
+    if (adaptive) {
+      frames.push(this.motionFrame)
+      const lower = scaled(scale * 0.75)
+      if (!shared || search === 'shared' || enoughPixels(lower))
+        frames.push(lower)
+      this.quality = new MotionQuality(frames)
+    }
+    if (shared) {
+      for (const frame of frames) {
+        this.grids.set(
+          frame,
+          blockGrid(frame, this.cells.length, !!this.foveatedFrame),
+        )
+      }
       // Let full-resolution history settle after creation or resize.
       this.warmup = 12
     }
@@ -403,12 +411,11 @@ class GpuDisplay {
     this.renderGroups = null
 
     const { coarse, refine, blockFormat } = this.pipelines
-    const full = this.sceneGrid
-    const moving = this.motionGrid
-    // The reduced frame can require more blocks when it uses a smaller size.
+    // Smaller viewports can require more blocks if the block size drops.
+    const grids = [...this.grids.values()]
     this.blocks = this.target(blockFormat, {
-      width: Math.max(full.width, moving.width),
-      height: Math.max(full.height, moving.height),
+      width: Math.max(...grids.map((grid) => grid.width)),
+      height: Math.max(...grids.map((grid) => grid.height)),
     })
     this.coarseGroup = this.sceneGroup(coarse, this.targets[0])
     this.refineGroup = this.sceneGroup(refine, [this.blocks])
@@ -430,21 +437,25 @@ class GpuDisplay {
     const speed = controls?.pointer.speedScale ?? 0
     if (this.debug || controls?.isDetached()) {
       this.transitionFrames = 0
+      this.moving = false
       return this.canvas
     }
 
     // Speed already averages ten frames. Require consecutive samples on
     // the opposite side of the threshold before changing resolution.
-    const moving = this.frame === this.motionFrame
+    const moving = this.moving
     const thresholds = this.motionThresholds
     const change = moving ? speed < 0.35 : speed >= thresholds.speed
     this.transitionFrames = change
       ? this.transitionFrames + this.clock.steps
       : 0
     const required = moving ? thresholds.exit : thresholds.enter
-    if (this.transitionFrames < required) return this.frame
-    this.transitionFrames = 0
-    return moving ? this.canvas : this.outputFrame(this.motionFrame)
+    if (this.transitionFrames >= required) {
+      this.transitionFrames = 0
+      this.moving = !moving
+    }
+    const frame = this.moving ? this.quality.frame : this.canvas
+    return frame === this.canvas ? frame : this.outputFrame(frame)
   }
 
   outputFrame(frame) {
@@ -453,7 +464,7 @@ class GpuDisplay {
     if (!this.reduced) {
       this.reduced = this.target(
         this.pipelines.format,
-        this.pipelines.post ? frame : this.sceneSize,
+        this.pipelines.post ? (this.motionFrame ?? frame) : this.sceneSize,
       )
       this.presentGroup = this.group(this.pipelines.present, [
         [0, { buffer: this.view }],
@@ -525,7 +536,7 @@ class GpuDisplay {
         stripStart(y, height, this.canvas.height, frame.height),
       ]
     }
-    this.grid = frame === this.motionFrame ? this.motionGrid : this.sceneGrid
+    this.grid = this.grids.get(frame)
     const blockSize = this.grid?.size ?? 1
     this.uniforms.set([
       width,
@@ -656,9 +667,15 @@ class GpuDisplay {
     if (color !== canvas)
       draw(this.pipelines.present, this.presentGroup, canvas)
     this.posters.encode(encoder)
+    // Piggyback on the existing six-frame feedback readback. A callback
+    // from before a resize can only affect the old quality controller.
+    const quality = this.moving && this.posters.feedback && this.quality
+    const start = quality && performance.now()
     this.device.queue.submit([encoder.finish()])
     this.gpu.encoder = null
-    this.posters.submit()
+    this.posters.submit(
+      quality ? () => quality.sample(performance.now() - start) : undefined,
+    )
     this.frame = frame
     this.index = next
     if (this.warmup > 0 && --this.warmup === 0) this.startSharedSearch()

@@ -256,12 +256,13 @@ export class Posters {
       )
   }
 
-  submit() {
+  submit(onReady) {
     if (!this.feedback) return
     const buffer = this.staging
     buffer.mapAsync(GPUMapMode.READ).then(
       () => {
         if (this.disposed) return
+        onReady?.()
         const bits = new Uint32Array(buffer.getMappedRange())
         this.versions.forEach(({ layers }, version) => {
           const requested = []

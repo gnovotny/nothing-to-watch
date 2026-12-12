@@ -827,6 +827,62 @@ test.describe('WebGPU resolution', () => {
     expect(ids).toEqual([0, 1, 2, 3])
   })
 
+  test('4K Depth changes motion detail only after sustained timing samples', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
+    await requirePosterSupport(page)
+    await initPreview(page)
+    await page.waitForFunction(() => window.instance.cells.focused)
+    const widths = await page.evaluate(async () => {
+      const { display, controls } = window.instance
+      controls.attach()
+      // Keep motion constant and supply deterministic completion times
+      // through the real poster feedback callback.
+      controls.update = () => {
+        controls.pointer.speedScale = 1
+      }
+      const { quality } = display
+      const sample = quality.sample.bind(quality)
+      const samples = [
+        30,
+        10,
+        20,
+        20,
+        20,
+        ...Array(8).fill(8),
+        ...Array(8).fill(5),
+        20,
+        20,
+        20,
+      ]
+      const widths = []
+      await new Promise((resolve) => {
+        quality.sample = () => {
+          if (!samples.length) return
+          widths.push(display.frame.width)
+          sample(samples.shift())
+          if (!samples.length) resolve()
+        }
+      })
+      await new Promise(requestAnimationFrame)
+      widths.push(display.frame.width)
+      controls.freezePointer()
+      await new Promise(requestAnimationFrame)
+      widths.push(display.frame.width)
+      return widths
+    })
+    expect(widths).toEqual([
+      ...Array(5).fill(2560),
+      ...Array(8).fill(1920),
+      ...Array(8).fill(2560),
+      ...Array(3).fill(3840),
+      2560,
+      3840,
+    ])
+  })
+
   test('4K Depth waits out brief pauses before restoring native detail', async ({
     page,
   }) => {
