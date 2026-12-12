@@ -14,6 +14,7 @@ struct View {
   frameSize: vec2f, historySize: vec2f,
   strip: vec2f, previousStrip: vec2f,
   blockCount: vec2f, blockSize: f32, inverseBlockSize: f32,
+  ahead: f32, weightDecay: f32,
 }
 @group(0) @binding(0) var<uniform> view: View;
 

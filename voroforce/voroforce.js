@@ -318,8 +318,22 @@ export class Voroforce extends CustomEventTarget {
     this.displayWarmedUp = false
   }
 
-  update() {
+  update(event) {
     if (this.backend?.gpu.failure) this.recoverWebGL()
+    if (this.backend) {
+      // Direct WebGPU steps are synchronous. Draw and notify the ticker
+      // once even when the display interval spans multiple physics steps.
+      const steps = this.display.clock.advance(
+        this.displayWarmedUp ? event?.delta : undefined,
+      )
+      for (let i = 0; i < steps; i++) {
+        this.updateControls()
+        this.simulation.forceStep.update()
+        this.display.finishStep(i + 1 < steps)
+      }
+      this.onSimulationUpdated()
+      return
+    }
     this.updateControls()
     this.updateSimulation()
     if (this.parallelDisplay) this.updateDisplay()

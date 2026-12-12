@@ -29,12 +29,19 @@ fn neighbor(i: u32, x: i32, y: i32) -> u32 {
   return select(u32(view.count), j, col >= 0 && col < cols && j < u32(view.count));
 }
 
+// Each lattice step stores its displacement as velocity. Reconstruct the
+// point between the last two positions without another motion buffer.
+fn positionAt(i: u32) -> vec2f {
+  let cell = motion[i];
+  return vec2f(cell.x, cell.y) - view.ahead * vec2f(cell.vx, cell.vy);
+}
+
 @compute @workgroup_size(128)
 fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   let i = invocation.x;
   if (i >= u32(view.count)) { return; }
-  let p = vec2f(motion[i].x, motion[i].y);
-  var weight = cache[i].weight * 0.9;
+  let p = positionAt(i);
+  var weight = cache[i].weight * view.weightDecay;
   if (weight < 0.001) { weight = 0.0; }
   if (f32(i) == view.focus) { weight = view.weight; }
   var lo = vec2f(1e10);
@@ -45,7 +52,7 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
     for (var x = -1; x <= 1; x++) {
       let j = neighbor(i, x, y);
       if (j == i || j >= u32(view.count)) { continue; }
-      let midpoint = (p + vec2f(motion[j].x, motion[j].y)) * 0.5;
+      let midpoint = (p + positionAt(j)) * 0.5;
       sum += midpoint;
       lo = min(lo, midpoint);
       hi = max(hi, midpoint);

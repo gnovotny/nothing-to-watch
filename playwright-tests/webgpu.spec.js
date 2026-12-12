@@ -1,5 +1,98 @@
 import { expect, test } from '@playwright/test'
 
+test('WebGPU motion follows elapsed time and discards excess catch-up', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const { rates, stalled } = await page.evaluate(async () => {
+    const { MotionClock } = await import('/voroforce/webgpu/motion-clock.js')
+    const rates = [30, 60, 120, 144].map((hz) => {
+      const clock = new MotionClock()
+      let steps = 0
+      let error = 0
+      let last = 0
+      for (let i = 1; i <= hz; i++) {
+        const now = Math.round((i * 10000) / hz) / 10
+        steps += clock.advance(now - last)
+        error = Math.max(error, Math.abs(steps - clock.ahead - now * 0.06))
+        last = now
+      }
+      return { steps, error }
+    })
+    const clock = new MotionClock()
+    const stalled = [100, 1000 / 60, 1000 / 120, 5000, 1000 / 60].map((delta) =>
+      clock.advance(delta),
+    )
+    return { rates, stalled }
+  })
+  for (const { steps, error } of rates) {
+    expect(steps).toBe(60)
+    expect(error).toBeLessThan(0.01)
+  }
+  expect(stalled).toEqual([2, 1, 1, 1, 1])
+})
+
+test('WebGPU interpolates between steps and draws once during catch-up', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!window.GPUDevice) return
+    const create = GPUDevice.prototype.createBuffer
+    GPUDevice.prototype.createBuffer = function (desc) {
+      if (desc.usage & GPUBufferUsage.STORAGE)
+        desc.usage |= GPUBufferUsage.COPY_SRC
+      return create.call(this, desc)
+    }
+  })
+  await page.goto('/?renderer=webgpu&preset=minimal&cells=10000')
+  await requirePosterSupport(page)
+  await initPreview(page)
+  await page.waitForFunction(() => window.instance.cells.focused)
+  const result = await page.evaluate(async () => {
+    const v = window.instance
+    const { ticker, display, controls } = v
+    ticker.kill()
+    await new Promise(requestAnimationFrame)
+    controls.attach()
+    controls.options.freezeOnJolt = controls.options.freezeOnShake = false
+    controls.rawPosition = { x: 80, y: 70 }
+    v.update()
+    const first = display.posters.frame
+    const { device, cache } = display
+    const staging = device.createBuffer({
+      size: cache.size,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    })
+    const sample = async (delta) => {
+      v.update({ delta })
+      const encoder = device.createCommandEncoder()
+      encoder.copyBufferToBuffer(cache, 0, staging, 0, cache.size)
+      device.queue.submit([encoder.finish()])
+      await staging.mapAsync(GPUMapMode.READ)
+      const positions = new Float32Array(staging.getMappedRange()).slice()
+      staging.unmap()
+      return positions
+    }
+    const start = await sample(1000 / 30)
+    const mid = await sample(1000 / 120)
+    const end = await sample(1000 / 120)
+    staging.destroy()
+    let movement = 0
+    let error = 0
+    // Each Site begins with the displayed x and y coordinates.
+    for (let i = 0; i < start.length; i += 8) {
+      for (const k of [i, i + 1]) {
+        movement = Math.max(movement, Math.abs(end[k] - start[k]))
+        error = Math.max(error, Math.abs(mid[k] - (start[k] + end[k]) / 2))
+      }
+    }
+    return { movement, error, draws: display.posters.frame - first }
+  })
+  expect(result.draws).toBe(3)
+  expect(result.movement).toBeGreaterThan(0.01)
+  expect(result.error).toBeLessThan(0.001)
+})
+
 test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async ({
   page,
 }) => {

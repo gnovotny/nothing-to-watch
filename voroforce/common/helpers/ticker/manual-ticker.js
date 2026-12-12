@@ -21,6 +21,7 @@ export class ManualTicker extends CustomEventTarget {
     if (this.killed) return
     if (this.running) return
     this.running = true
+    this.frameTime = undefined
 
     if (this.pauseStart) {
       this.totalPausedTime += performance.now() - this.pauseStart
@@ -40,14 +41,17 @@ export class ManualTicker extends CustomEventTarget {
     this.killed = true
   }
 
-  tick() {
+  tick(frameTime) {
     this.nextRequests = 0
     this.fpsGraph?.end()
     this.fpsGraph?.begin()
 
     // update metrics
     const currentTime = performance.now()
-    this.delta = currentTime - this.current
+    // Use the display timestamp so a delayed callback does not change the
+    // simulation rate. Do not count time spent paused.
+    this.delta = this.frameTime == null ? 1000 / 60 : frameTime - this.frameTime
+    this.frameTime = frameTime
     this.current = currentTime
     this.elapsed = this.current - this.lastFrameTime - this.totalPausedTime
 

@@ -4,6 +4,7 @@ import depthShader from './depth.wgsl?raw'
 import shader from './display.wgsl?raw'
 import historyShader from './history.wgsl?raw'
 import { GpuLattice } from './lattice'
+import { MotionClock } from './motion-clock'
 import packedHistoryShader from './packed-history.wgsl?raw'
 import pick from './pick.wgsl?raw'
 import { Picker } from './picking'
@@ -245,7 +246,9 @@ class GpuDisplay {
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     this.ids = this.device.createBuffer({ size: n * 4, usage: storage })
     this.cache = this.device.createBuffer({ size: n * 32, usage: storage })
-    this.uniforms = new Float32Array(64)
+    this.previousCenter = new Float64Array(9)
+    this.renderCenter = new Float64Array(9)
+    this.uniforms = new Float32Array(68)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -266,6 +269,7 @@ class GpuDisplay {
   resize() {
     this.picker.reset()
     this.previousMotion = null
+    this.clock = new MotionClock()
     this.center = null
     this.strip = [0, 0]
     const { width, height, pixelRatio } = this.dimensions
@@ -434,7 +438,9 @@ class GpuDisplay {
     const moving = this.frame === this.motionFrame
     const thresholds = this.motionThresholds
     const change = moving ? speed < 0.35 : speed >= thresholds.speed
-    this.transitionFrames = change ? this.transitionFrames + 1 : 0
+    this.transitionFrames = change
+      ? this.transitionFrames + this.clock.steps
+      : 0
     const required = moving ? thresholds.exit : thresholds.enter
     if (this.transitionFrames < required) return this.frame
     this.transitionFrames = 0
@@ -465,28 +471,51 @@ class GpuDisplay {
     })
   }
 
-  updateView(frame) {
+  finishStep(more) {
     const { width, height } = this.dimensions
-    const { lattice, display } = this.config
-    const u = display.scene.main.uniforms
-    const scale =
-      Math.max(Math.min(width, height), Math.max(width, height) / 2) / 2
-    const strength = this.shared.centerForceStrengthMod || 0
-    const resolution = Math.sqrt(
-      Math.hypot(this.canvas.width, this.canvas.height) / 1500,
-    )
-    const count = this.cells.length
-    const cellScale = Math.sqrt(50000 / count)
-    const weightScale = 0.025 * u.fWeightOffsetScaleMod.value
     const x = this.shared.centerForceX || width / 2
     const y = this.shared.centerForceY || height / 2
-    this.center ??= [x, y, x, y, strength, strength]
+    const strength = this.shared.centerForceStrengthMod || 0
+    this.center ??= [x, y, x, y, strength, strength, x, y, strength]
+    this.previousCenter.set(this.center)
     this.center[0] += (x - this.center[0]) * 0.125
     this.center[1] += (y - this.center[1]) * 0.125
     this.center[2] += (x - this.center[2]) * 0.075
     this.center[3] += (y - this.center[3]) * 0.075
     this.center[4] += (strength - this.center[4]) * 0.125
     this.center[5] += (strength - this.center[5]) * 0.075
+    this.center[6] = x
+    this.center[7] = y
+    this.center[8] = strength
+
+    if (more && this.gpu.encoder) {
+      // Submit before the next step writes new parameters to the same buffer.
+      this.flushPicks()
+      this.device.queue.submit([this.gpu.encoder.finish()])
+      this.gpu.encoder = null
+    }
+  }
+
+  updateView(frame) {
+    const { width, height } = this.dimensions
+    const { lattice, display } = this.config
+    const u = display.scene.main.uniforms
+    const scale =
+      Math.max(Math.min(width, height), Math.max(width, height) / 2) / 2
+    const resolution = Math.sqrt(
+      Math.hypot(this.canvas.width, this.canvas.height) / 1500,
+    )
+    const count = this.cells.length
+    const cellScale = Math.sqrt(50000 / count)
+    const weightScale = 0.025 * u.fWeightOffsetScaleMod.value
+    const { ahead, steps } = this.clock
+    const center = this.renderCenter
+    for (let i = 0; i < center.length; i++)
+      center[i] =
+        this.center[i] + (this.previousCenter[i] - this.center[i]) * ahead
+    const x = center[6]
+    const y = center[7]
+    const strength = center[8]
     const radius = u.fCenterForceBulgeRadius.value * scale
     const zoom = 0.5 * u.fCenterForceBulgeStrength.value
     const previousStrip = this.strip
@@ -503,10 +532,10 @@ class GpuDisplay {
       height,
       lattice.cols,
       count,
-      this.center[0],
-      this.center[1],
-      this.center[2],
-      this.center[3],
+      center[0],
+      center[1],
+      center[2],
+      center[3],
       x,
       y,
       radius * strength,
@@ -546,10 +575,10 @@ class GpuDisplay {
       9.25 * weightScale * u.fWeightOffsetScaleMediaMod.value,
       (0.95 * u.fBorderSmoothnessMod.value) / (0.875 + 0.125 * cellScale),
       strength,
-      radius * this.center[4],
-      zoom * this.center[4],
-      radius * this.center[5],
-      zoom * this.center[5],
+      radius * center[4],
+      zoom * center[4],
+      radius * center[5],
+      zoom * center[5],
       frame.width,
       frame.height,
       this.frame.width,
@@ -560,13 +589,16 @@ class GpuDisplay {
       this.grid?.height ?? 0,
       blockSize,
       1 / blockSize,
+      ahead,
+      0.9 ** steps,
     ])
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
 
   update() {
-    const { encoder, motion } = this.gpu
-    if (!encoder || this.gpu.failure) return
+    const { motion } = this.gpu
+    if (!motion || this.gpu.failure) return
+    const encoder = this.gpu.encoder ?? this.device.createCommandEncoder()
     this.posters.update(encoder)
     const frame = this.nextFrame()
     // Controls can request focus synchronously during this tick. Submit it
