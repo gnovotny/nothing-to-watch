@@ -18,6 +18,7 @@ import {
   DEFAULT_VOROFORCE_MODE,
   type Geometry,
   VOROFORCE_MODE,
+  meshRoundingValue,
 } from '../vf/consts'
 
 export interface VoroforceSlice {
@@ -39,6 +40,8 @@ export interface VoroforceSlice {
   setPlayedIntro: (playedIntro: boolean) => void
   preset?: VOROFORCE_PRESET
   setPreset: (preset: VOROFORCE_PRESET) => void
+  meshRounding: number
+  setMeshRounding: (value: number) => void
   geometry: Geometry
   setGeometry: (geometry: Geometry) => void
   cellLimit?: CELL_LIMIT
@@ -112,6 +115,12 @@ export const createEngineSlice: StateCreator<
     setGeometry: (geometry) => {
       updatePersistentSetting('geometry', geometry)
       set({ geometry })
+    },
+    meshRounding: meshRoundingValue(persistentSettings.meshRounding),
+    setMeshRounding: (value) => {
+      const meshRounding = meshRoundingValue(value)
+      updatePersistentSetting('meshRounding', meshRounding)
+      set({ meshRounding })
     },
     cellLimit: persistentSettings.cellLimit,
     setCellLimit: (cellLimit: CELL_LIMIT) => {

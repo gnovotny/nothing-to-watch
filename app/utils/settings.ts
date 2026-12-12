@@ -17,6 +17,7 @@ export type PersistentSettings = {
   playedIntro: boolean
   preset?: VOROFORCE_PRESET
   geometry?: Geometry
+  meshRounding?: number
   cellLimit?: CELL_LIMIT
   deviceClass?: DEVICE_CLASS
   userConfig: UserConfig

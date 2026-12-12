@@ -51,6 +51,8 @@ const createMockState = (overrides: Partial<StoreState> = {}): StoreState => ({
   setPreset: () => {},
   geometry: 'voronoi',
   setGeometry: () => {},
+  meshRounding: 100,
+  setMeshRounding: () => {},
   setCellLimit: () => {},
   setDeviceClass: () => {},
   setEstimatedDeviceClass: () => {},

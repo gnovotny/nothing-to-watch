@@ -19,6 +19,23 @@ export const DEFAULT_VOROFORCE_PRESET: VOROFORCE_PRESET =
 
 export type Geometry = 'voronoi' | 'mesh'
 
+export const DEFAULT_MESH_ROUNDING = 100
+export const MAX_MESH_ROUNDING = 200
+
+export function meshRoundingValue(
+  input: string | number | null | undefined,
+  fallback = DEFAULT_MESH_ROUNDING,
+) {
+  const value =
+    typeof input === 'string' && input.trim() ? Number(input) : input
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= MAX_MESH_ROUNDING
+    ? value
+    : fallback
+}
+
 export function supportsMesh(preset?: VOROFORCE_PRESET) {
   return (
     preset === VOROFORCE_PRESET.minimal || preset === VOROFORCE_PRESET.depth

@@ -547,19 +547,31 @@ test('a delayed pick selects the original poster, including cell zero', async ({
 test('geometry survives preset changes and applying settings clears link overrides', async ({
   page,
 }) => {
-  await page.goto('/?noLoaderUI=1&preset=depth&geometry=voronoi')
+  await page.goto(
+    '/?noLoaderUI=1&preset=depth&geometry=voronoi&meshRounding=145',
+  )
   await requirePosterSupport(page)
   await waitForPreview(page)
   await page.evaluate(async () => {
     const { store } = await import('/app/store/index.ts')
     store.getState().setSettingsOpen(true)
   })
+  const slider = page.getByRole('slider', { name: 'Mesh rounding' })
+  const number = page.getByRole('spinbutton', { name: 'Mesh rounding value' })
+  await expect(slider).toBeHidden()
   await page.locator('label[for="mesh"]').click()
+  await expect(number).toHaveValue('145')
+  await slider.press('End')
+  await expect(number).toHaveValue('200')
+  await number.fill('0')
+  await expect(slider).toHaveValue('0')
   await page.locator('label[for="chaos"]').click()
+  await expect(slider).toBeHidden()
   await expect(page.locator('#mesh')).toBeDisabled()
   await expect(page.locator('#voronoi')).toBeChecked()
   await page.locator('label[for="minimal"]').click()
   await expect(page.locator('#mesh')).toBeChecked()
+  await expect(number).toHaveValue('0')
   await page.locator('label[for="depth"]').click()
   await page.getByRole('button', { name: 'Apply' }).click()
   await page.waitForURL('**/?noLoaderUI=1')
@@ -568,10 +580,19 @@ test('geometry survives preset changes and applying settings clears link overrid
   expect(
     await page.evaluate(() => {
       const { display } = window.instance
-      const { preset, geometry } = JSON.parse(localStorage.settings)
-      return [preset, geometry, display.pipelines.mesh, !!display.edges]
+      const { preset, geometry, meshRounding } = JSON.parse(
+        localStorage.settings,
+      )
+      return [
+        preset,
+        geometry,
+        display.pipelines.mesh,
+        !!display.edges,
+        meshRounding,
+        display.config.display.renderer.meshRounding,
+      ]
     }),
-  ).toEqual(['depth', 'mesh', true, true])
+  ).toEqual(['depth', 'mesh', true, true, 0, 0])
 })
 
 test('legacy Mesh preferences migrate and unsupported presets use Voronoi', async ({

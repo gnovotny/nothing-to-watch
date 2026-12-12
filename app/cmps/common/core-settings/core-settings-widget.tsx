@@ -11,9 +11,12 @@ import { VOROFORCE_PRESET } from '../../../vf'
 import {
   CELL_LIMIT,
   CELL_LIMIT_ITEMS,
+  DEFAULT_MESH_ROUNDING,
   DEVICE_CLASS,
+  MAX_MESH_ROUNDING,
   PRESET_ITEMS,
   type PresetItem,
+  meshRoundingValue,
   supportsMesh,
 } from '../../../vf/consts'
 import { Button, type ButtonProps } from '../../ui/button'
@@ -42,6 +45,8 @@ export function CoreSettingsWidget({
     setStorePreset,
     storePreset,
     storeGeometry,
+    storeRounding,
+    setStoreRounding,
     setStoreGeometry,
     renderer,
     setStoreCellLimit,
@@ -52,6 +57,8 @@ export function CoreSettingsWidget({
     setStorePreset: state.setPreset,
     storePreset: state.preset,
     storeGeometry: state.geometry,
+    storeRounding: state.meshRounding,
+    setStoreRounding: state.setMeshRounding,
     setStoreGeometry: state.setGeometry,
     renderer: state.voroforce
       ? (state.voroforce.canvas.dataset.renderer ?? 'webgl')
@@ -114,6 +121,8 @@ export function CoreSettingsWidget({
   )
 
   const [geometry, setGeometry] = useState(storeGeometry)
+  const [rounding, setRounding] = useState(String(storeRounding))
+  const meshRounding = meshRoundingValue(rounding, storeRounding)
   const meshAvailable =
     supportsMesh(preset) &&
     'gpu' in navigator &&
@@ -124,6 +133,7 @@ export function CoreSettingsWidget({
   const isDirty =
     preset !== initial.preset ||
     geometry !== initial.geometry ||
+    meshRounding !== storeRounding ||
     cellLimit !== initial.cellLimit
   const [isSubmitted, setIsSubmitted] = useState(false)
 
@@ -158,6 +168,38 @@ export function CoreSettingsWidget({
           }
         />
       </div>
+      {meshAvailable && geometry === 'mesh' && (
+        <div className='space-y-1 max-md:hidden'>
+          <div className='flex items-center gap-3'>
+            <label htmlFor='mesh-rounding' className='font-semibold'>
+              Mesh rounding
+            </label>
+            <input
+              id='mesh-rounding'
+              type='range'
+              min={0}
+              max={MAX_MESH_ROUNDING}
+              value={meshRounding}
+              onChange={(event) => setRounding(event.target.value)}
+              className='min-w-0 flex-1 cursor-pointer accent-current'
+            />
+            <input
+              aria-label='Mesh rounding value'
+              type='number'
+              min={0}
+              max={MAX_MESH_ROUNDING}
+              value={rounding}
+              onChange={(event) => setRounding(event.target.value)}
+              onBlur={() => setRounding(String(meshRounding))}
+              className='w-18 rounded-md border border-current/30 bg-transparent px-2 py-1 text-right tabular-nums'
+            />
+          </div>
+          <p className='text-right text-xs opacity-75'>
+            0 square · 50 classic · {DEFAULT_MESH_ROUNDING} default ·{' '}
+            {MAX_MESH_ROUNDING} maximum
+          </p>
+        </div>
+      )}
       <CellLimitSelector
         className='max-md:hidden'
         value={cellLimit}
@@ -190,10 +232,12 @@ export function CoreSettingsWidget({
               url.searchParams.delete('depth')
             url.searchParams.delete('preset')
             url.searchParams.delete('geometry')
+            url.searchParams.delete('meshRounding')
             if (cellLimit !== initial.cellLimit)
               url.searchParams.delete('cells')
             window.history.replaceState(window.history.state, '', url)
             setStoreGeometry(geometry)
+            setStoreRounding(meshRounding)
             setStorePreset(newPreset)
             setStoreCellLimit(isDefined(cellLimit) ? cellLimit : CELL_LIMIT.sm)
             onSubmit?.()

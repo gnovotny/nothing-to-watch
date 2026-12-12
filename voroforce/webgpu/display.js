@@ -196,7 +196,11 @@ export async function prepareDisplay(config) {
               fragment: {
                 module,
                 entryPoint: 'meshFragment',
-                constants: { depth: Number(depth) },
+                constants: {
+                  depth: Number(depth),
+                  meshRounding:
+                    (config.display.renderer.meshRounding ?? 100) / 100,
+                },
                 targets: [
                   { format: depth ? DEPTH_COLOR : format },
                   { format: formats[0] },

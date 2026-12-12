@@ -87,6 +87,9 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
                     width, min(span, thickness), tile);
 }
 
+// 0 is square, 0.5 is the original rounded rectangle, 1 is the default.
+override meshRounding: f32 = 1.0;
+
 struct MeshPixel {
   @location(0) color: vec4f,
   @location(1) id: u32,
@@ -97,12 +100,14 @@ struct MeshPixel {
   let site = sites[v.index];
   let uv = v.uvq.xy / v.uvq.z;
   let width = v.width;
-  // Follow the poster's perspective. A rectangular tile has weight 0.5
-  // and radius 0.21. The wider end of a tapered tile gets rounder corners.
-  let radius = 0.37 - 0.32 / v.uvq.z;
+  // Round the corners first, then introduce the perspective-dependent
+  // contour. These controls are constant for the entire pipeline.
+  let corners = min(2.0 * meshRounding, 1.0);
+  let curve = clamp(2.0 * meshRounding - 1.0, 0.0, meshRounding);
+  let radius = mix(0.16 * corners, 0.37 - 0.32 / v.uvq.z, curve);
   // Bow the sides gently toward the corners without warping the poster.
   let offset = abs(uv - 0.5);
-  let curved = offset + 0.08 * offset.yx * offset.yx;
+  let curved = offset + (0.08 * curve) * offset.yx * offset.yx;
   let q = (curved - 0.5) * vec2f(1, 1.5) + radius;
   let edge = radius - length(max(q, vec2f(0))) - min(max(q.x, q.y), 0.0);
   let aa = max(0.001, 0.6 * fwidth(edge));

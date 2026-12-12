@@ -9,6 +9,7 @@ import {
   type Geometry,
   type VOROFORCE_MODE,
   VOROFORCE_PRESET,
+  meshRoundingValue,
   supportsMesh,
 } from '../consts'
 import type { VoroforceCell, VoroforceInstance } from '../types'
@@ -62,7 +63,7 @@ const handleCustomLinkParam = (
 
 export function resolveDisplaySettings(
   params: URLSearchParams,
-  saved: Pick<StoreState, 'preset' | 'geometry'>,
+  saved: Pick<StoreState, 'preset' | 'geometry' | 'meshRounding'>,
 ) {
   const requested = params.get('preset')
   const geometry = params.get('geometry')
@@ -79,7 +80,14 @@ export function resolveDisplaySettings(
       : legacy
         ? 'mesh'
         : saved.geometry
-  return { preset, geometry: preference }
+  return {
+    preset,
+    geometry: preference,
+    meshRounding: meshRoundingValue(
+      params.get('meshRounding'),
+      saved.meshRounding,
+    ),
+  }
 }
 
 export const getVoroforceConfig = (state: StoreState) => {
@@ -148,6 +156,7 @@ export const getVoroforceConfig = (state: StoreState) => {
         automatic: renderer === 'auto',
         preset,
         geometry: supportsMesh(preset) ? geometry : 'voronoi',
+        meshRounding: state.meshRounding,
         analyticDepth: urlParams.get('depthMode') === 'analytic',
         resolution: urlParams.get('resolution'),
         search: urlParams.get('search') ?? 'auto',
