@@ -529,14 +529,18 @@ test('a delayed pick selects the original poster, including cell zero', async ({
   expect(result).toEqual([0, 1])
 })
 
-test('Depth drawing and picking trace the same texel across the frame', async ({
+test('Depth has continuous poster surfaces and picks the drawn texels', async ({
   page,
 }) => {
   await page.goto('/?renderer=webgpu&preset=depth&cells=10000&resolution=full')
   await requirePosterSupport(page)
   await initPreview(page)
-  await page.waitForFunction(() => window.instance.cells.focused)
-  const mismatches = await page.evaluate(async () => {
+  await page.waitForFunction(
+    () =>
+      window.instance.cells.focused &&
+      window.instance.display.posters.frame > 60,
+  )
+  const [mismatches, cracks] = await page.evaluate(async () => {
     const { default: view } = await import('/voroforce/webgpu/view.wgsl?raw')
     const { default: trace } = await import('/voroforce/webgpu/trace.wgsl?raw')
     const { display } = window.instance
@@ -555,11 +559,32 @@ test('Depth drawing and picking trace the same texel across the frame', async ({
         return vec2u(hitUV(trace(p.xy))*vec2f(textureDimensions(edges)));
       }
       @group(0) @binding(3) var drawn:texture_2d<u32>;
-      @group(0) @binding(4) var<storage,read_write> errors:atomic<u32>;
+      @group(0) @binding(4) var<storage,read_write> errors:array<atomic<u32>,2>;
+      @group(0) @binding(5) var ids:texture_2d<u32>;
+      fn nearFocus(id:u32) -> bool {
+        let cols = u32(view.cols);
+        let focus = u32(view.focus);
+        let cell = vec2i(vec2u(id % cols, id / cols));
+        let center = vec2i(vec2u(focus % cols, focus / cols));
+        return all(abs(cell-center) <= vec2i(1));
+      }
       @compute @workgroup_size(8,8) fn check(@builtin(global_invocation_id) i:vec3u) {
         if(any(i.xy>=textureDimensions(drawn))){return;}
         if(any(textureLoad(drawn,vec2i(i.xy),0).xy!=pickPixel(i.xy))){
-          atomicAdd(&errors,1u);
+          atomicAdd(&errors[0],1u);
+        }
+        // Adjacent pixels within a poster should vary smoothly. Allow
+        // four CSS pixels for lens distortion and half-float rounding.
+        let p = vec2i(i.xy);
+        let id = textureLoad(ids,p,0).x;
+        if (id == 0u || !nearFocus(id-1u)) { return; }
+        let edge = textureLoad(edges,p,0).r;
+        for (var axis = 0; axis < 2; axis++) {
+          let q = p - vec2i(axis,1-axis);
+          if (all(q >= vec2i(0)) && textureLoad(ids,q,0).x == id &&
+              abs(edge-textureLoad(edges,q,0).r)*view.scale > 4.0) {
+            atomicAdd(&errors[1],1u);
+          }
         }
       }`,
     })
@@ -583,11 +608,11 @@ test('Depth drawing and picking trace the same texel across the frame', async ({
       })
       .createView()
     const errors = device.createBuffer({
-      size: 4,
+      size: 8,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
     })
     const read = device.createBuffer({
-      size: 4,
+      size: 8,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     })
     const inputs = [
@@ -607,18 +632,24 @@ test('Depth drawing and picking trace the same texel across the frame', async ({
     compare.setPipeline(check)
     compare.setBindGroup(
       0,
-      display.group(check, [...inputs, [3, drawn], [4, { buffer: errors }]]),
+      display.group(check, [
+        ...inputs,
+        [3, drawn],
+        [4, { buffer: errors }],
+        [5, display.targets[display.index][0].createView()],
+      ]),
     )
     compare.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8))
     compare.end()
-    encoder.copyBufferToBuffer(errors, 0, read, 0, 4)
+    encoder.copyBufferToBuffer(errors, 0, read, 0, 8)
     device.queue.submit([encoder.finish()])
     await read.mapAsync(GPUMapMode.READ)
     const error = await device.popErrorScope()
     if (error) throw error
-    return new Uint32Array(read.getMappedRange())[0]
+    return Array.from(new Uint32Array(read.getMappedRange()))
   })
   expect(mismatches).toBe(0)
+  expect(cracks).toBe(0)
 })
 
 test('WebGPU picks the displayed frame without waiting for another draw', async ({

@@ -346,6 +346,21 @@ fn mergePair(pool: ptr<function, Pool>, ids: vec2u, p: vec2f) {
   return shade(pixel.xy, q, pool);
 }
 
+fn roundedEdge(edge: f32, rounding: f32, diff: vec2f, gap: f32) -> f32 {
+  var slope = max(2.0 * length(diff * vec2f(view.aspect * view.aspect, 1.0)), 0.001);
+  // Chaos distance grows as radius^2.275. Correct the edge width for
+  // its steeper gradient as the cells grow.
+  if (chaos) { slope *= pow(0.25 * slope / view.scale, 0.275); }
+  let d = gap / slope;
+  let h = max(rounding - abs(edge - d), 0.0);
+  return min(edge, d) - 0.25 * h*h / rounding;
+}
+
+fn gridPosition(i: u32) -> vec2i {
+  let cols = u32(view.cols);
+  return vec2i(vec2u(i % cols, i / cols));
+}
+
 fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
   let screen = q.screen;
   let p = q.point;
@@ -356,14 +371,22 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
   for (var k = 1; k < 4; k++) {
     let j = pool.indices[k];
     if (j >= u32(view.count)) { break; }
-    let diff = (sites[j].center - site.center) * vec2f(view.aspect*view.aspect, 1.0);
-    var slope = max(2.0 * length(diff), 0.001);
-    // Chaos distance grows as radius^2.275. Correct the edge width for
-    // its steeper gradient as the cells grow.
-    if (chaos) { slope *= pow(0.25 * slope / view.scale, 0.275); }
-    let d = (pool.d[k] - pool.d.x) / slope;
-    let h = max(rounding - abs(edge - d), 0.0);
-    edge = min(edge, d) - 0.25 * h*h / rounding;
+    edge = roundedEdge(edge, rounding, sites[j].center - site.center, pool.d[k] - pool.d.x);
+  }
+  // Near focus, stretched cells can lose a bounding neighbor when the
+  // fourth closest site changes. Depth turns that height jump into a crack.
+  // Complete the local border without changing the four IDs used for picks.
+  let winner = pool.indices.x;
+  if (depth && view.focus >= 0.0 &&
+      all(abs(gridPosition(winner) - gridPosition(u32(view.focus))) <= vec2i(1))) {
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        let j = neighbor(winner, x, y);
+        if (j >= u32(view.count) || any(pool.indices == vec4u(j))) { continue; }
+        let gap = distanceToSite(j, p) - pool.d.x;
+        edge = roundedEdge(edge, rounding, sites[j].center - site.center, gap);
+      }
+    }
   }
   let inset = (1.0 - view.softness) * view.border;
   let t = max(edge, 0.0) / max(1.0, sqrt(site.width * view.scale) * 0.044);
