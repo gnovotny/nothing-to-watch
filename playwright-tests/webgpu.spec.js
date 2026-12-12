@@ -972,7 +972,7 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     })
     const staging = device.createBuffer({
-      size: 24,
+      size: 40,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     })
     const view = new Float32Array(display.uniforms.length)
@@ -997,15 +997,27 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
       [-2, -1, 1.2, 0.1, 2, 3, 4, 5, 6],
       // A turn can leave the focus and its nearest site beyond both rings.
       [-2, -1, 1.2, 2, 1.5, 0.1, 1.1, 2, 3],
+      // A thin folded row can bring column eight closer than column three.
+      [9, 7, 5, 1, 2, 3, 4, 5, 6],
+      // At the periphery the missing site is two columns and one row away.
+      [-4, -1, -3, 3, 4, 5, 6, 7, 8],
     ]
     grids.forEach((xs, index) => {
-      if (index === 2) {
-        view[9] = 0.5
-        view[12] = 15
-      }
+      view[4] = index >= 3 ? 0.55 : 0
+      view[9] = index < 2 ? 8 : 0.5
+      view[12] = index === 2 ? 15 : 9
       const sites = new Float32Array(27 * 8)
       for (let i = 0; i < 27; i++)
         sites.set([0.5 + xs[i % 9], 0.5 + 5 * (Math.floor(i / 9) - 1)], 8 * i)
+      if (index === 3) {
+        sites.set([-0.5, -0.5], 12 * 8)
+        sites.set([0.6, 0.6], 26 * 8)
+      }
+      if (index === 4) {
+        view[9] = 25
+        sites.set([-0.5, 1.5], 10 * 8)
+        sites.set([0.6, 0.4], 3 * 8)
+      }
       const pass = encoder.beginRenderPass({
         colorAttachments: [
           { view: target.createView(), loadOp: 'clear', storeOp: 'store' },
@@ -1032,9 +1044,9 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
     device.queue.submit([encoder.finish()])
     await staging.mapAsync(GPUMapMode.READ)
     const ids = new Uint16Array(staging.getMappedRange())
-    return [ids[0] - 1, ids[4] - 1, ids[8] - 1]
+    return grids.map((_, i) => ids[i * 4] - 1)
   })
-  expect(winners).toEqual([14, 12, 14])
+  expect(winners).toEqual([14, 12, 14, 26, 3])
 })
 
 test('Voronoi selection sends one outward pulse and a softer return after idle', async ({

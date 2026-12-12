@@ -141,10 +141,11 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
   // On a fast turn the expanded focus can cross multiple compressed
   // rows. Seed from its current neighborhood independently of history.
   let lensDistance = distance(p, view.center);
+  let fastSweep = view.blockSize == 1.0 && dot(view.drag, view.drag) > 0.16;
   if (!chaos && view.focus >= 0.0 && lensDistance < 0.6 * view.radius) {
     // Full history lacks the extra long-range probes and block merges.
     // Only widen its central seed while the lens trails a fast gesture.
-    let reach = select(1, 6, view.blockSize == 1.0 && dot(view.drag, view.drag) > 0.16);
+    let reach = select(1, 6, fastSweep);
     for (var y = -reach; y <= reach; y++) {
       for (var x = -reach; x <= reach; x++) {
         consider(&pool, neighbor(u32(view.focus), x, y), p);
@@ -158,9 +159,26 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
     pool = checkNeighbors(pool, p);
     if (chaos) { break; }
     if (previous != pool.indices.x) { continue; }
+    // During a sweep, neighboring rows can slide several columns apart.
+    // Check the row facing the pixel from the local winner, even when
+    // both sites are outside the focus seed. Near the lens the ring
+    // below already covers the first two columns on either side.
+    let peripheral = lensDistance >= 1.5 * view.radius;
+    if (fastSweep) {
+      let row = select(-1, 1, p.y >= sites[previous].center.y);
+      let first = select(3, 2, peripheral);
+      let last = select(6, 2, peripheral);
+      for (var x = first; x <= last; x++) {
+        consider(&pool, neighbor(previous, x, row), p);
+        consider(&pool, neighbor(previous, -x, row), p);
+      }
+    }
     // Compressed rows near the lens can put the true winner on the far
     // side of a local minimum. Resume the walk if the outer ring wins.
-    if (lensDistance >= 1.5 * view.radius) { break; }
+    if (peripheral) {
+      if (previous == pool.indices.x) { break; }
+      continue;
+    }
     for (var k = -2; k <= 2; k++) {
       consider(&pool, neighbor(previous, k, -2), p);
       consider(&pool, neighbor(previous, k, 2), p);
