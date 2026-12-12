@@ -31,7 +31,7 @@ export class GpuLattice {
     this.pipeline = pipeline
     this.frame = device.createBuffer({
       label: 'Lattice parameters',
-      size: 28 * 4,
+      size: 32 * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
     device.lost.then(({ message }) => {

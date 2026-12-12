@@ -25,6 +25,7 @@ struct MeshVertex {
   @location(0) uvq: vec3f,
   @location(1) @interpolate(flat) index: u32,
   @location(2) @interpolate(flat) width: f32,
+  @location(3) @interpolate(flat) edgeScale: f32,
 }
 
 fn meshCorner(col: u32, row: u32) -> vec2f {
@@ -56,13 +57,19 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
   // Keep clip w constant for identical edge rasterization across tiles.
   let det = cross2(d-a, c-b);
   let t = vec2f(cross2(b-a, c-b), cross2(b-a, d-a)) / max(det, 0.0001);
-  let weights = select(vec4f(0.5), vec4f(1-t.x, 1-t.y, t.y, t.x),
-                       all(t > vec2f(0.08)) && all(t < vec2f(0.92)));
+  // Limit extreme perspective continuously so the artwork never snaps to affine UVs.
+  let bounded = clamp(t, vec2f(0.16), vec2f(0.84));
+  let weights = vec4f(1-bounded.x, 1-bounded.y, bounded.y, bounded.x);
   let uv = vec2f(vec2u(vertexId & 1u, vertexId >> 1u));
   let p = array(a, b, c, d)[vertexId];
   let clip = (2.0 * p / view.size - 1.0) * vec2f(1,-1);
-  let width = 0.5 * (length(b-a) + length(d-c)) * view.pixelRatio.x;
-  return MeshVertex(vec4f(clip, 0, 1), vec3f(uv, 1) / weights[vertexId], i, width);
+  let span = 0.5 * (length(b-a) + length(d-c));
+  // det is twice the tile area. Limit relief by the perpendicular thickness
+  // of a sheared tile, while keeping its full span for poster detail.
+  let height = 0.5 * (length(c-a) + length(d-b));
+  let thickness = max(0.0, 0.5 * det) / max(0.001, max(height, 1.5 * span));
+  return MeshVertex(vec4f(clip, 0, 1), vec3f(uv, 1) / weights[vertexId], i,
+                    span * view.pixelRatio.x, min(span, thickness));
 }
 
 struct MeshPixel {
@@ -81,7 +88,7 @@ struct MeshPixel {
   let inset = 0.043 + 0.07 * (1.0 - smoothstep(6, 35, width));
   let mask = smoothstep(inset - aa, inset + aa, edge);
   let report = view.feedback > 0.0 && all((vec2u(v.position.xy) & vec2u(3)) == vec2u(0));
-  let distance = edge * width / view.pixelRatio.x;
+  let distance = edge * v.edgeScale;
   let image = poster(site.id, clamp(uv, vec2f(0.005), vec2f(0.995)), width, report, distance);
   let light = 0.26 + 0.74 * smoothstep(3, 55, width);
   let media = duotone(image, 0.75 * view.fade * (1.0 - site.weight));

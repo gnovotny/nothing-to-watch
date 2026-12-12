@@ -226,30 +226,37 @@ test('WebGPU softens center crossings without weakening distant cells', async ({
     const { GpuLattice } = await import('/voroforce/webgpu/lattice.js')
     const gpu = await GpuLattice.create()
     try {
-      const run = async (softRadius) => {
+      const run = async (softRadius, mesh = false) => {
         gpu.reset()
         const cells = [-25, -0.1, 0, 0.1, 25].map((x) => ({
           x,
-          ix: x,
+          ix: mesh ? -x : x,
           y: 0,
           iy: 0,
           vx: 0,
           vy: 0,
         }))
         // Isolate a radial push at the origin, without springs or drag.
-        const frame = new Float32Array(28)
+        const frame = new Float32Array(29)
         frame.set([5, 2])
+        frame[4] = 1
+        frame[28] = Number(mesh)
         frame.set([1, 1], 10)
         frame.set([100, 10000, 1, 0, 1, 1, 1, softRadius], 16)
         await gpu.step(cells, frame, () => {})
         return cells.map((cell) => cell.vx)
       }
-      return [await run(0), await run(20)]
+      return [await run(0), await run(20), await run(0, true)]
     } finally {
       gpu.dispose()
     }
   })
-  const [rest, moving] = results
+  const [rest, moving, mesh] = results
+  // After crossing the center, the mesh should push sites back to their
+  // original side, with a smaller impulse close to the crossing.
+  expect(mesh[3]).toBeLessThan(0)
+  expect(mesh[1]).toBeGreaterThan(0)
+  expect(Math.abs(mesh[3])).toBeLessThan(Math.abs(mesh[4]))
   expect(rest[3]).toBeGreaterThan(99)
   expect(moving[3]).toBeCloseTo(0.5, 2)
   expect(moving[1]).toBeCloseTo(-moving[3])

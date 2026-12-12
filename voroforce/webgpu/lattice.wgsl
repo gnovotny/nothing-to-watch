@@ -6,6 +6,7 @@ struct Frame {
   radius: f32, radiusSquared: f32, push: f32, stretch: f32,
   pushAxes: vec2f, focusFactor: f32, softRadius: f32,
   stretchLimit: vec2f, alignCols: f32, alignment: f32,
+  meshPreview: f32,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -73,7 +74,15 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (pushed) {
     let distance = sqrt(squared);
     // Fade to zero at the center so crossing it cannot reverse a full push.
-    let offset = delta * ((frame.radius - distance) / max(distance, frame.softRadius) * frame.push);
+    var offset = delta * ((frame.radius - distance) / max(distance, frame.softRadius) * frame.push);
+    if (frame.meshPreview > 0.0) {
+      // A moving push can fold narrow tiles if a displaced site crosses the
+      // center before its neighbors. Guide the direction with the rest grid,
+      // retaining some momentum and the simulated distance for the strength.
+      let radial = origin - frame.center + 0.1 * delta;
+      let direction = radial / max(length(radial), 2.5 * frame.linkSize.x);
+      offset = direction * ((frame.radius - distance) * frame.push);
+    }
     var impulse = offset * frame.pushAxes;
     if (frame.stretch > 0.0 && all(gap < frame.stretchLimit)) {
       let ratio = gap / frame.stretchLimit;

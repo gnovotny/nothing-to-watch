@@ -66,7 +66,7 @@ class DirectLattice extends GpuLattice {
   }
 
   originStep(cells, { strength, xFactor = 1, yFactor = 1 }, alpha, decay) {
-    const frame = new Float32Array(28)
+    const frame = new Float32Array(29)
     frame.set([this.cols, -1])
     frame.set(
       [1, 1 - decay, strength * alpha * xFactor, strength * alpha * yFactor],

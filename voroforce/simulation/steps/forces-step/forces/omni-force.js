@@ -386,6 +386,9 @@ export const omniForce = () => {
           pushCenterXStretchMaxLevelsY,
           pushAlignmentMaxLevelsX,
           alignmentPushYModMod,
+          Number(
+            smoothGestures && globalConfig.display.renderer.geometry === 'mesh',
+          ),
         ])
         const pending = gpu.step(cells, frame, publishGpuCell)
         if (pending) return pending.then(updateSharedData)
