@@ -4,6 +4,7 @@ import * as forceFunctions from './forces'
 
 export default class ForcesSimulationStep extends BaseSimulationStep {
   forces = []
+  latticeNeedsRefresh = true
 
   constructor(store, options) {
     super(store, options)
@@ -56,6 +57,8 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
       if ('enabled' in forcesConfig && !forcesConfig.enabled) return
       const props = {
         cells: this.cells,
+        refreshLattice:
+          this.latticeNeedsRefresh || !this.reusableSingleForceBlueprint,
         dimensions: this.dimensions,
         pointer: this.pointer,
         sharedData: this.sharedData,
@@ -75,6 +78,7 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
       let force = this.reusableSingleForceBlueprint
       if (force.init) force = force.init(props)
       this.forces = [force]
+      this.latticeNeedsRefresh = false
     } else {
       this.reusableSingleForceBlueprint = undefined
       this.forces = []
@@ -104,11 +108,14 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
   }
 
   refresh() {
+    this.latticeNeedsRefresh = true
     this.handleForcesConfig()
   }
 
   setConfig(config) {
-    super.setConfig(config)
+    this.updateConfig(config)
+    // Mode changes keep the current grid. Resizes go through refresh().
+    this.handleForcesConfig()
   }
 
   tick() {

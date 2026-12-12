@@ -99,6 +99,7 @@ export const omniForce = () => {
 
   function init({
     cells,
+    refreshLattice = true,
     dimensions,
     pointer,
     sharedData,
@@ -305,30 +306,20 @@ export const omniForce = () => {
       latticeCenterY = originLatticeY
     }
 
-    function initLocalCellProperties(cell) {
-      cell.localWeight = cell.weight
-      cell.localCol = cell.col
-      cell.localRow = cell.row
-      cell.localX = cell.x
-      cell.localY = cell.y
-      cell.localIx = cell.ix
-      cell.localIy = cell.iy
-    }
-
-    function resetPrimaryCellDependentTransientCellProperties(cell) {
-      cell.primaryCellIndex = undefined
-      cell.colLevelAdjacency = undefined
-      cell.rowLevelAdjacency = undefined
-      cell.latticeStrengthMod = undefined
-      cell.centerXStretchMod = undefined
-      cell.alignmentPushYMod = undefined
-    }
-
-    // primaryCellIndex = undefined
     for (let i = 0; i < cells.length; ++i) {
       const cell = cells[i]
-      initLocalCellProperties(cell)
-      resetPrimaryCellDependentTransientCellProperties(cell)
+      cell.localWeight = cell.weight
+      cell.localX = cell.x
+      cell.localY = cell.y
+      if (refreshLattice) {
+        cell.localCol = cell.col
+        cell.localRow = cell.row
+        cell.localIx = cell.ix
+        cell.localIy = cell.iy
+      }
+      // Invalidate the cache. Both force passes recompute every dependent
+      // value before reading it for the next primary cell.
+      cell.primaryCellIndex = undefined
     }
 
     function force(alpha) {
