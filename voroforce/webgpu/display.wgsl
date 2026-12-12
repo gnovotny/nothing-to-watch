@@ -307,15 +307,15 @@ fn project(pixel: vec2f) -> Projection {
   return shade(pixel.xy, q, search(q.priorPixel, q.point));
 }
 
-// Search once at the center of each 2x2 block. The intermediate texture
+// Search once at the center of each block. The intermediate texture
 // stores one-based IDs, with zero reserved for missing candidates.
 @fragment fn coarse(@builtin(position) pixel: vec4f) -> @location(0) vec4u {
-  let q = project(min(pixel.xy * 2.0, view.frameSize - 0.5));
+  let q = project(min(pixel.xy * view.blockSize, view.frameSize - 0.5));
   return search(q.priorPixel, q.point).indices + 1u;
 }
 
 fn mergeBlock(pool: ptr<function, Pool>, block: vec2i, p: vec2f) {
-  let limit = vec2i(ceil(view.frameSize * 0.5)) - 1;
+  let limit = vec2i(view.blockCount) - 1;
   let ids = textureLoad(history, clamp(block, vec2i(0), limit), 0) - 1u;
   consider(pool, ids.x, p);
   consider(pool, ids.y, p);
@@ -323,11 +323,12 @@ fn mergeBlock(pool: ptr<function, Pool>, block: vec2i, p: vec2f) {
 
 @fragment fn refine(@builtin(position) pixel: vec4f) -> Fragment {
   let q = project(pixel.xy);
-  let block = vec2i(pixel.xy) / 2;
+  let position = pixel.xy * view.inverseBlockSize;
+  let block = vec2i(position);
   var pool = initialPool(textureLoad(history, block, 0) - 1u, q.point);
   // Each pixel faces three adjacent blocks. Recheck their two nearest
   // sites at the actual pixel position to resolve boundaries at full detail.
-  let offset = (vec2i(pixel.xy) % 2) * 2 - 1;
+  let offset = select(vec2i(-1), vec2i(1), fract(position) >= vec2f(0.5));
   mergeBlock(&pool, block + vec2i(offset.x, 0), q.point);
   mergeBlock(&pool, block + vec2i(0, offset.y), q.point);
   mergeBlock(&pool, block + offset, q.point);

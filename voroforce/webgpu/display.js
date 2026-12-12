@@ -24,6 +24,22 @@ function stripStart(center, extent, native, compact) {
   return Math.min(native - span, Math.max(0, 2 * Math.round(start / 2)))
 }
 
+// Aim for at least nine search samples per poster on average. Keep the
+// smallest blocks in foveated mode because peripheral samples are farther apart.
+function blockGrid({ width, height }, count, foveated) {
+  const size = foveated
+    ? 2
+    : Math.max(
+        2,
+        Math.min(4, Math.floor(Math.sqrt((width * height) / count) / 3)),
+      )
+  return {
+    width: Math.ceil(width / size),
+    height: Math.ceil(height / size),
+    size,
+  }
+}
+
 class DirectLattice extends GpuLattice {
   reset(refresh, lattice) {
     if (!refresh) return
@@ -217,7 +233,7 @@ class GpuDisplay {
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     this.ids = this.device.createBuffer({ size: n * 4, usage: storage })
     this.cache = this.device.createBuffer({ size: n * 32, usage: storage })
-    this.uniforms = new Float32Array(60)
+    this.uniforms = new Float32Array(64)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -309,9 +325,20 @@ class GpuDisplay {
     this.renderGroups = this.targets.map((target) => sceneGroup(render, target))
     if (coarse) {
       this.blocks?.destroy()
+      const full = blockGrid(
+        this.sceneSize,
+        this.cells.length,
+        !!this.foveatedFrame,
+      )
+      const moving = this.motionFrame
+        ? blockGrid(this.motionFrame, this.cells.length, false)
+        : full
+      this.sceneGrid = full
+      this.motionGrid = moving
+      // The reduced frame can require more blocks when it uses a smaller size.
       this.blocks = this.target(blockFormat, {
-        width: Math.ceil(this.sceneSize.width / 2),
-        height: Math.ceil(this.sceneSize.height / 2),
+        width: Math.max(full.width, moving.width),
+        height: Math.max(full.height, moving.height),
       })
       this.coarseGroups = this.targets.map((target) =>
         sceneGroup(coarse, target),
@@ -422,6 +449,8 @@ class GpuDisplay {
         stripStart(y, height, this.canvas.height, frame.height),
       ]
     }
+    this.grid = frame === this.motionFrame ? this.motionGrid : this.sceneGrid
+    const blockSize = this.grid?.size ?? 1
     this.uniforms.set([
       width,
       height,
@@ -480,6 +509,10 @@ class GpuDisplay {
       this.frame.height,
       ...this.strip,
       ...previousStrip,
+      this.grid?.width ?? 0,
+      this.grid?.height ?? 0,
+      blockSize,
+      1 / blockSize,
     ])
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
@@ -535,14 +568,7 @@ class GpuDisplay {
         })),
       })
       if (pipeline === coarse)
-        pass.setViewport(
-          0,
-          0,
-          Math.ceil(frame.width / 2),
-          Math.ceil(frame.height / 2),
-          0,
-          1,
-        )
+        pass.setViewport(0, 0, this.grid.width, this.grid.height, 0, 1)
       else if (frame !== this.canvas && targets[0] !== canvas)
         pass.setViewport(0, 0, frame.width, frame.height, 0, 1)
       pass.setPipeline(pipeline)

@@ -403,6 +403,61 @@ test.describe('WebGPU resolution', () => {
     }
   })
 
+  test('shared search adjusts blocks for motion and odd viewport sizes', async ({
+    page,
+  }) => {
+    await page.goto(
+      '/?renderer=webgpu&preset=minimal&cells=22000&search=shared',
+    )
+    await requirePosterSupport(page)
+    await initPreview(page)
+    const checkGrid = async (size) => {
+      await page.waitForFunction((expected) => {
+        const { display } = window.instance
+        return (
+          display.grid?.size === expected &&
+          display.posters.highPipeline === display.pipelines.refine
+        )
+      }, size)
+      const result = await page.evaluate(async () => {
+        const { display, dimensions } = window.instance
+        const { grid, blocks, frame } = display
+        const pending = display.getPositionCellIndices({
+          x: dimensions.width - 0.1,
+          y: dimensions.height - 0.1,
+        })
+        return {
+          grid,
+          frame: [frame.width, frame.height],
+          capacity: [blocks.width, blocks.height],
+          ids: await pending,
+        }
+      })
+      expect(result.grid).toEqual({
+        size,
+        width: Math.ceil(result.frame[0] / size),
+        height: Math.ceil(result.frame[1] / size),
+      })
+      expect(result.capacity[0]).toBeGreaterThanOrEqual(result.grid.width)
+      expect(result.capacity[1]).toBeGreaterThanOrEqual(result.grid.height)
+      expect(new Set(result.ids).size).toBe(4)
+      expect(result.ids.every((id) => id >= 0 && id < 22000)).toBe(true)
+    }
+    await checkGrid(4)
+    await page.evaluate(() => {
+      const { controls } = window.instance
+      controls.attach()
+      controls.options.freezeOnJolt = false
+      controls.options.freezeOnShake = false
+      controls.rawPosition = { x: 1220, y: 540 }
+    })
+    await checkGrid(3)
+    await page.evaluate(() => window.instance.controls.freezePointer())
+    await checkGrid(4)
+    await page.setViewportSize({ width: 853, height: 479 })
+    await checkGrid(2)
+  })
+
   for (const preset of ['depth', 'minimal']) {
     test(`${preset} keeps the canvas and picks stable across high-DPI resolution changes`, async ({
       page,
