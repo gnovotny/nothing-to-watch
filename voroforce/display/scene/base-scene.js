@@ -57,8 +57,10 @@ export default class BaseScene {
     this.beforeUpdate()
 
     this.updateMedia()
-    this.updateMain()
+    // Offscreen post-processing reads the previous frame. Finish it before
+    // the main pass overwrites the shared color and edge textures.
     this.updatePost()
+    this.updateMain()
     this.updateDev()
 
     this.afterUpdate()
@@ -272,8 +274,11 @@ export default class BaseScene {
   }
 
   initRenderTargets(count = 1, options = {}) {
-    return [...Array(count)].map(
-      () => new NoDepthMultiRenderTarget(this.gl, options),
+    const sharedTextures = new Map()
+    return Array.from(
+      { length: count },
+      () =>
+        new NoDepthMultiRenderTarget(this.gl, { ...options, sharedTextures }),
     )
   }
 

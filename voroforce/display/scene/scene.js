@@ -20,11 +20,13 @@ export default class Scene extends BaseScene {
         },
         {
           name: 'output',
+          shared: true,
         },
         ...(this.config.post?.enabled
           ? [
               {
                 name: 'voroEdgeBuffer',
+                shared: true,
                 textureOptions: {
                   format: singleChannelEdge ? this.gl.RED : this.gl.RGBA,
                   internalFormat: singleChannelEdge
@@ -145,17 +147,9 @@ export default class Scene extends BaseScene {
     this.mainCustomUniforms.uVoroIndexBufferTexture.value =
       this.inactiveMainRenderTarget.voroIndexBuffer.texture // output to input
 
-    if (this.config.post?.enabled) {
-      this.postCustomUniforms.uMainOutputTexture.value =
-        this.inactiveMainRenderTarget.output.texture
-
-      this.postCustomUniforms.uVoroEdgeBufferTexture.value =
-        this.inactiveMainRenderTarget.voroEdgeBuffer.texture
-
-      if (this.config.post.voroIndexBuffer) {
-        this.postCustomUniforms.uVoroIndexBufferTexture.value =
-          this.inactiveMainRenderTarget.voroIndexBuffer.texture
-      }
+    if (this.config.post?.enabled && this.config.post.voroIndexBuffer) {
+      this.postCustomUniforms.uVoroIndexBufferTexture.value =
+        this.inactiveMainRenderTarget.voroIndexBuffer.texture
     }
   }
 

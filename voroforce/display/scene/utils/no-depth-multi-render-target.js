@@ -10,6 +10,7 @@ export class NoDepthMultiRenderTarget {
       height = gl.canvas.height,
       target = gl.FRAMEBUFFER,
       attachments = [{}],
+      sharedTextures = new Map(),
     } = {},
   ) {
     this.gl = gl
@@ -42,21 +43,24 @@ export class NoDepthMultiRenderTarget {
         premultiplyAlpha,
       } = attachment.textureOptions ?? {}
 
-      const texture = new Texture(gl, {
-        width,
-        height,
-        wrapS,
-        wrapT,
-        minFilter,
-        magFilter,
-        type,
-        format,
-        internalFormat,
-        unpackAlignment,
-        premultiplyAlpha,
-        flipY: false,
-        generateMipmaps: false,
-      })
+      const texture =
+        sharedTextures.get(attachment.name) ??
+        new Texture(gl, {
+          width,
+          height,
+          wrapS,
+          wrapT,
+          minFilter,
+          magFilter,
+          type,
+          format,
+          internalFormat,
+          unpackAlignment,
+          premultiplyAlpha,
+          flipY: false,
+          generateMipmaps: false,
+        })
+      if (attachment.shared) sharedTextures.set(attachment.name, texture)
       this.textures.push(texture)
       attachment.texture = texture
       texture.update()
@@ -85,6 +89,7 @@ export class NoDepthMultiRenderTarget {
 
     for (let i = 0; i < this.textures.length; i++) {
       const texture = this.textures[i]
+      if (texture.width === width && texture.height === height) continue
       texture.width = width
       texture.height = height
       texture.needsUpdate = true
