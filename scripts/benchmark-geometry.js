@@ -1,6 +1,8 @@
 // Start Vite first. Run with node scripts/benchmark-geometry.js.
 // Optional arguments are preset, geometry, cells and height, separated by commas.
+// Add --simulation to report per-pass GPU timings for four interaction states.
 import { chromium } from '@playwright/test'
+import { measureSimulation } from './measure-simulation.js'
 
 // Keep instrumentation out of the production renderer. At full resolution
 // Depth is the last render pass, even when Voronoi uses a coarse pass.
@@ -117,9 +119,11 @@ async function measure({ preset, geometry, width, height }) {
 }
 
 const cases = process.argv.slice(2)
+const simulation = cases[0] === '--simulation'
+if (simulation) cases.shift()
 if (!cases.length) {
-  for (const cells of [50000, 100000])
-    for (const height of [1080, 2160])
+  for (const cells of simulation ? [10000, 50000, 100000] : [50000, 100000])
+    for (const height of simulation ? [1080] : [1080, 2160])
       for (const preset of ['minimal', 'depth'])
         for (const geometry of ['voronoi', 'mesh'])
           cases.push([preset, geometry, cells, height].join(','))
@@ -150,12 +154,16 @@ try {
       timeout: 10000,
     })
     await page.waitForTimeout(1200)
-    const result = await page.evaluate(measure, {
-      preset,
-      geometry,
-      width,
-      height,
-    })
+    const result = await page.evaluate(
+      simulation ? measureSimulation : measure,
+      {
+        cells: Number(cells),
+        preset,
+        geometry,
+        width,
+        height,
+      },
+    )
     console.log(
       JSON.stringify({
         preset,
