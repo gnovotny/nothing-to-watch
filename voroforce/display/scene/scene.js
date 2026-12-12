@@ -1,4 +1,4 @@
-import { Texture } from 'ogl'
+import { Mesh, RenderTarget, Texture } from 'ogl'
 import BaseScene from './base-scene'
 import swap from './utils/swap'
 
@@ -58,6 +58,53 @@ export default class Scene extends BaseScene {
       this.activePostRenderTarget = this.postRenderTargets[0]
       this.inactivePostRenderTarget = this.postRenderTargets[0]
     }
+  }
+
+  initMain() {
+    super.initMain()
+    const main = this.config.main
+    if (!main?.enabled || main.defines?.PRECOMPUTE_MEDIA_BOUNDS !== 1) return
+
+    // One texel per cell, independent of canvas size and device pixel ratio.
+    const gl = this.gl
+    this.mediaBoundsTarget = new RenderTarget(gl, {
+      width: this.cellCoordsTexture.width,
+      height: this.cellCoordsTexture.height,
+      depth: false,
+      internalFormat: gl.RGBA32F,
+      type: gl.FLOAT,
+      minFilter: gl.NEAREST,
+    })
+    this.mainUniforms.uMediaBoundsTexture = {
+      value: this.mediaBoundsTarget.texture,
+    }
+    this.mediaBoundsMesh = new Mesh(gl, {
+      geometry: this.mainMesh.geometry,
+      program: this.initProgram(
+        { ...main, defines: { ...main.defines, MEDIA_BOUNDS_PASS: 1 } },
+        this.mainUniforms,
+      ),
+    })
+  }
+
+  updateMain() {
+    if (this.mediaBoundsMesh) {
+      this.app.renderer.instance.render({
+        scene: this.mediaBoundsMesh,
+        target: this.mediaBoundsTarget,
+        clear: false,
+      })
+    }
+    super.updateMain()
+  }
+
+  dispose() {
+    if (this.mediaBoundsTarget) {
+      this.mediaBoundsMesh.program.remove()
+      this.gl.deleteTexture(this.mediaBoundsTarget.texture.texture)
+      this.gl.deleteFramebuffer(this.mediaBoundsTarget.buffer)
+    }
+    super.dispose()
   }
 
   initCustomDataTextures() {

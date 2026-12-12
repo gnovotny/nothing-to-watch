@@ -9,6 +9,7 @@ export default {
     },
     main: {
       fragmentShader: mainFrag,
+      defines: { PRECOMPUTE_MEDIA_BOUNDS: 1 },
       uniforms: {
         iForcedMaxNeighborLevel: { value: 0 },
         fPixelSearchRadiusMod: {

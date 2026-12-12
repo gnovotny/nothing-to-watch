@@ -58,6 +58,7 @@ precision highp int;
 #define X_DIST_SCALING_EDGE_ASPECT_CORRECTION 1 // sometimes looks better without it due to extreme vertical elongation and small sizes
 
 #define MEDIA_ENABLED 1
+#define PRECOMPUTE_MEDIA_BOUNDS 0
 #define MEDIA_HIDDEN 0
 #define MEDIA_GAMMA_CONVERSION_FACTOR 2
 #define MEDIA_GRAYSCALE 0
@@ -152,11 +153,17 @@ uniform float fNoiseCenterOffsetMod;
 
 in vec2 vUv;
 
+#ifdef MEDIA_BOUNDS_PASS
+layout(location = 0) out vec4 boundsColor;
+#else
+uniform highp sampler2D uMediaBoundsTexture;
 layout(location = 0) out vec4 voroIndexBufferColor;
 layout(location = 1) out vec4 outputColor;
 layout(location = 2) out vec4 voroEdgeBufferColor;
 #if DOUBLE_INDEX_POOL == 1 && DOUBLE_INDEX_POOL_BUFFER == 1
     layout(location = 3) out vec4 voroIndexBuffer2Color;
+#endif
+
 #endif
 
 struct Plot {
@@ -946,12 +953,17 @@ void applyMediaBboxBulge(inout vec4 cellCoords, inout float mediaBulgeFactor, in
 }
 #endif
 
-vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inout float mediaBulgeFactor, in float edgeBorder, in float mediaWeightOffsetScale) {
+float getWeightOffsetScale() {
+    return WEIGHT_OFFSET_SCALE * fWeightOffsetScaleMod * min(resolutionScale, 0.1);
+}
+
+// Only the center and uncompensated size are shared across a cell.
+vec4 cellMediaBounds(uint index, vec4 cellCoords) {
     vec4 mediaBbox = vec4(vec2(1.), vec2(-1.));
     vec2 midSum = vec2(0.0);
-
-    #if BULGE == 1
-        applyMediaBboxBulge(cellCoords, mediaBulgeFactor, bulgeFactor);
+    #if WEIGHTED_DIST == 1
+        float mediaWeightOffsetScale = getWeightOffsetScale() * WEIGHT_OFFSET_SCALE_MEDIA_MOD * fWeightOffsetScaleMediaMod;
+        float mediaWeight = mediaWeightOffsetScale * weightTexData(index);
     #endif
 
     uint neighborsPosition = neighborsTexData(index*2u);
@@ -965,13 +977,12 @@ vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inou
 
         #if BULGE == 1 && MEDIA_BULGE_MODE == 2
             neighborMediaBulgeFactor = 1.;
-            applyMediaBboxBulge(neighborCoords, neighborMediaBulgeFactor, bulgeFactor);
+            applyMediaBboxBulge(neighborCoords, neighborMediaBulgeFactor, 1.);
 //            neighborNCoords = (neighborNCoords - centerForceNCoords) / mediaBulgeFactor + centerForceNCoords;
         #endif
 
         float midFactor = 0.5;
         #if WEIGHTED_DIST == 1
-            float mediaWeight = mediaWeightOffsetScale * weightTexData(index);
             float neighborMediaWeight = mediaWeightOffsetScale * weightTexData(neighborIndex);
             midFactor += (mediaWeight - neighborMediaWeight);
         #endif
@@ -989,23 +1000,39 @@ vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inou
         mediaBbox.zw = max(mediaBbox.zw, mid);
     }
 
-    vec2 avgCenter = midSum / float(neighborsLength);
-//    avgCenter = (avgCenter - centerForceNCoords) * mediaBulgeFactor + centerForceNCoords;
-//    vec2 avgCenterDiff = (avgCenter - cellCoords.zw);
-//    mediaBbox.xy = min(mediaBbox.xy, mediaBbox.xy + avgCenterDiff);
-//    mediaBbox.zw = max(mediaBbox.zw, mediaBbox.zw + avgCenterDiff);
+    return vec4(midSum / float(max(neighborsLength, 1u)), mediaBbox.zw - mediaBbox.xy);
+}
 
-    float bbX = mediaBbox.z - mediaBbox.x;
-    float bbY = mediaBbox.w - mediaBbox.y;
-
-
-    // TODO
-    //    #if EDGE_CELL_SCALING == 1
-    //    #if EDGE_CELL_SCALING_MODE == 1
-    //    // cellScale = min(bbX, bbY) / 2.;
-    //    // cellScale = (bbX + bbY) * 0.5 / 2.;
-    //    #endif
-    //    #endif
+#ifdef MEDIA_BOUNDS_PASS
+void renderMediaBounds() {
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    uint index = uint(pixel.y * textureSize(uCellCoordsTexture, 0).x + pixel.x);
+    if (index >= uint(iNumCells)) {
+        boundsColor = vec4(0.);
+        return;
+    }
+    vec4 coords = fetchCellCoords(index);
+    #if BULGE == 1 && MEDIA_BULGE_MODE == 2
+        float factor = 1.;
+        applyMediaBboxBulge(coords, factor, 1.);
+    #endif
+    boundsColor = cellMediaBounds(index, coords);
+}
+#else
+vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inout float mediaBulgeFactor, in float edgeBorder) {
+    #if BULGE == 1
+        applyMediaBboxBulge(cellCoords, mediaBulgeFactor, bulgeFactor);
+    #endif
+    #if PRECOMPUTE_MEDIA_BOUNDS == 1
+        int width = textureSize(uMediaBoundsTexture, 0).x;
+        ivec2 pixel = ivec2(int(index) % width, int(index) / width);
+        vec4 bounds = texelFetch(uMediaBoundsTexture, pixel, 0);
+    #else
+        vec4 bounds = cellMediaBounds(index, cellCoords);
+    #endif
+    vec2 avgCenter = bounds.xy;
+    float bbX = bounds.z;
+    float bbY = bounds.w;
 
     #if MEDIA_BBOX_EDGE_BORDER_COMPENSATION == 1
     bbX -= edgeBorder;
@@ -1028,6 +1055,7 @@ vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inou
 
     //    offset *= mediaBulgeFactor;
 
+    vec4 mediaBbox;
     mediaBbox.xy = avgCenter - offset;
     mediaBbox.zw = avgCenter + offset;
 
@@ -1290,11 +1318,9 @@ Plot plot() {
 
     float prevMaxWeight;
     float weightOffsetScale = 1.;
-    float mediaWeightOffsetScale = 1.;
 
     #if WEIGHTED_DIST == 1
-        weightOffsetScale = WEIGHT_OFFSET_SCALE * fWeightOffsetScaleMod * min(resolutionScale, 0.1)/* * 1./float(iNumCells)*/;
-        mediaWeightOffsetScale = weightOffsetScale * WEIGHT_OFFSET_SCALE_MEDIA_MOD * fWeightOffsetScaleMediaMod;
+        weightOffsetScale = getWeightOffsetScale();
         prevMaxWeight = max(weightTexData(prevIndices.x), weightTexData(prevIndices.y));
     #endif
 
@@ -1348,7 +1374,7 @@ Plot plot() {
 
     vec2 mediaUv;
     #if MEDIA_ENABLED == 1
-        vec4 mediaBbox = calcMediaBbox(index, cellCoords, bulgeFactor, mediaBulgeFactor, edgeStepStart*2., mediaWeightOffsetScale);
+        vec4 mediaBbox = calcMediaBbox(index, cellCoords, bulgeFactor, mediaBulgeFactor, edgeStepStart*2.);
         mediaUv = calcMediaUv(mediaBbox, index, mediaBulgeFactor);
     #endif
 
@@ -1407,8 +1433,7 @@ void colorOutput(in vec3 c, in float a, in Plot plot) {
     }
 }
 
-void main() {
-    initGlobals();
+void renderScene() {
     Plot plot = plot();
 
     vec3 c;
@@ -1423,4 +1448,14 @@ void main() {
         edgesColor(c, a, plot);
     #endif
     colorOutput(c, a, plot);
+}
+#endif
+
+void main() {
+    initGlobals();
+    #ifdef MEDIA_BOUNDS_PASS
+        renderMediaBounds();
+    #else
+        renderScene();
+    #endif
 }
