@@ -35,6 +35,7 @@ export default {
   multiThreading: {
     enabled: true,
     renderInParallel: true,
+    webgpu: false,
   },
   devTools: {
     enabled: false,

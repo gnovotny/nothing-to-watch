@@ -37,6 +37,8 @@ export default class MultiThreadedSimulation extends BaseSimulation {
   }
 
   update() {
+    // Keep one readback in flight. The next tick samples the latest pointer.
+    if (this.globalConfig.multiThreading.webgpu && this.pendingUpdates) return
     this.pendingUpdates++
     this.forceWorker.postMessage({ type: 'update' })
   }

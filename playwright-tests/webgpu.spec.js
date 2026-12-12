@@ -1,0 +1,112 @@
+import { expect, test } from '@playwright/test'
+
+test('GPU lattice tracks CPU motion through focus, zoom and mode changes', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const supported = await page.evaluate(
+    async () => !!(await navigator.gpu?.requestAdapter()),
+  )
+  test.skip(!supported, 'No WebGPU adapter')
+
+  const metrics = await page.evaluate(async () => {
+    const { GpuLattice } = await import('/voroforce/webgpu/lattice.js')
+    const { omniForce } = await import(
+      '/voroforce/simulation/steps/forces-step/forces/omni-force.js'
+    )
+    const { previewForceSimulationStepConfig: preview } = await import(
+      '/app/vf/config/simulation/force/preview-force.ts'
+    )
+    const { selectForceSimulationStepConfig: select } = await import(
+      '/app/vf/config/simulation/force/select-force.ts'
+    )
+    const { packLattice } = await import('/voroforce/common/lattice/lattice.js')
+    const { initSharedCellData } = await import(
+      '/voroforce/common/data/init-shared-cell-data.js'
+    )
+    const count = 2101 // partial last row and workgroup
+    const lattice = {
+      cols: 65,
+      rows: 33,
+      cellWidth: 6,
+      cellHeight: 8,
+      latticeWidth: 390,
+      latticeHeight: 264,
+    }
+    const globalConfig = {
+      lattice,
+      media: { enabled: true, versions: [0, 1, 2, 3] },
+    }
+    const pointer = { x: 180, y: 120, speedScale: 0, zoom: 1 }
+    const gpu = await GpuLattice.create()
+    const pair = [undefined, gpu].map((device) => {
+      const { cells } = initSharedCellData(count, globalConfig)
+      packLattice(cells, lattice, true)
+      const blueprint = omniForce()
+      return {
+        cells,
+        init({ forces, parameters }) {
+          const force = blueprint.init({
+            cells,
+            globalConfig,
+            pointer,
+            sharedData: {},
+            gpu: device,
+            config: forces,
+            dimensions: { get: () => 470 },
+            handleMedia() {},
+            handleEnd(cell) {
+              cell.localX = cell.x += cell.vx *= 1 - parameters.velocityDecay
+              cell.localY = cell.y += cell.vy *= 1 - parameters.velocityDecay
+              cell.initialVx = cell.vx
+              cell.initialVy = cell.vy
+            },
+          })
+          return () => force(parameters.alpha, parameters.velocityDecay)
+        },
+      }
+    })
+    let worst = 0,
+      maxMotion = 0,
+      mediaDifferences = 0,
+      time = 1000
+    Object.defineProperty(performance, 'now', {
+      configurable: true,
+      value: () => time,
+    })
+    try {
+      for (const mode of [preview, select, preview]) {
+        gpu.reset()
+        const [cpuStep, gpuStep] = pair.map((sim) => sim.init(mode))
+        for (let tick = 0; tick < 60; tick++) {
+          time += 16
+          const index = [undefined, 0, 1050, 1051, 2100, undefined][
+            Math.floor(tick / 10)
+          ]
+          pointer.indices = [index, index === 2100 ? 2099 : index + 1]
+          pointer.speedScale = (tick % 9) / 10
+          pointer.zoom = 1 + (tick % 8) / 50
+          pointer.x = 180 + Math.sin(tick / 5) * 80
+          for (const sim of pair) sim.cells.focusedIndex = index
+          cpuStep()
+          await gpuStep()
+          for (let i = 0; i < count; i++) {
+            const a = pair[0].cells[i],
+              b = pair[1].cells[i]
+            worst = Math.max(worst, Math.abs(a.x - b.x), Math.abs(a.y - b.y))
+            maxMotion = Math.max(maxMotion, Math.abs(b.x - b.ix))
+            if (a.targetMediaVersion !== b.targetMediaVersion)
+              mediaDifferences++
+          }
+        }
+      }
+      return { worst, maxMotion, mediaDifferences }
+    } finally {
+      Reflect.deleteProperty(performance, 'now')
+      gpu.dispose()
+    }
+  })
+  expect(metrics.maxMotion).toBeGreaterThan(10)
+  expect(metrics.worst).toBeLessThan(1)
+  expect(metrics.mediaDifferences).toBe(0)
+})

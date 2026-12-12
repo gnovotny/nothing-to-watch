@@ -9,6 +9,7 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
   constructor(store, options) {
     super(store, options)
 
+    this.gpu = options?.gpu
     this.initMediaProperties()
 
     this.initializeCells()
@@ -50,6 +51,7 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
   }
 
   handleForcesConfig() {
+    this.gpu?.reset()
     const forcesConfig = this.config.forces
     this.isReusableSingleForceConfig = !Array.isArray(forcesConfig)
 
@@ -67,6 +69,8 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
         simulationConfig: this.simulationConfig,
         globalConfig: this.globalConfig,
         handleEnd: this.handleEnd.bind(this),
+        gpu: this.gpu,
+        handleMedia: this.handleCellTargetMediaVersion.bind(this),
       }
       if (
         !this.reusableSingleForceBlueprint ||
@@ -143,7 +147,14 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
     }
 
     for (let i = 0; i < this.forces.length; i++) {
-      this.forces[i](this.parameters.alpha)
+      // Only the single omni force can dispatch asynchronously.
+      const pending = this.forces[i](
+        this.parameters.alpha,
+        this.parameters.velocityDecay,
+      )
+      if (pending) {
+        return pending.then(() => this.handleMediaVersionLayerLoadRequests())
+      }
     }
 
     this.handleMediaVersionLayerLoadRequests()
@@ -233,6 +244,6 @@ export default class ForcesSimulationStep extends BaseSimulationStep {
   }
 
   update() {
-    this.running && this.tick()
+    if (this.running) return this.tick()
   }
 }

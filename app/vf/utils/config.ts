@@ -92,6 +92,10 @@ export const getVoroforceConfig = (state: StoreState) => {
     config.devTools.enabled = !!userConfig.devTools
   }
 
+  if (urlParams.get('simulation') === 'webgpu') {
+    config.multiThreading.webgpu = true
+  }
+
   return config
 }
 

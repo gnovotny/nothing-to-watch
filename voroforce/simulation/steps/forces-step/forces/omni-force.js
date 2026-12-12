@@ -288,6 +288,8 @@ export const omniForce = () => {
       } = {},
     } = {},
     handleEnd = () => {},
+    gpu,
+    handleMedia,
   }) {
     const selectPrimary = (cells) => cells[primarySelector]
 
@@ -322,9 +324,64 @@ export const omniForce = () => {
       cell.primaryCellIndex = undefined
     }
 
-    function force(alpha) {
+    function publishGpuCell(cell, pushed) {
+      if (cell.index !== primaryCellIndex) {
+        if (pushed && requestMediaVersions) {
+          handleCellMediaVersions(
+            cell,
+            pointerSpeedScale,
+            abs(cell.localCol - primaryCellCol),
+            abs(cell.localRow - primaryCellRow),
+          )
+        }
+        if (cell.localWeight !== 0) {
+          cell.weight = cell.localWeight = minLerp(
+            cell.localWeight,
+            0,
+            defaultLerpFactor * 4,
+          )
+        }
+      }
+      handleMedia(cell)
+    }
+
+    function force(alpha, velocityDecay) {
       handlePrimaryCellChange(alpha)
       forceSetup(alpha)
+      if (gpu && cellsLen === cells.length) {
+        // Matches Frame in lattice.wgsl. Use the same smoothed controls as the CPU.
+        const frame = new Float32Array([
+          latticeCols,
+          primaryCellIndex ?? -1,
+          latticeMaxLevelsFromPrimary,
+          alpha * latticeStrength * (1 - (1 - breathingPushMod) * 5),
+          latticeCellSizeX,
+          latticeCellSizeY,
+          latticeXFactor,
+          latticeYFactor,
+          latticeCenterX,
+          latticeCenterY,
+          latticeScale,
+          1 - velocityDecay,
+          originXFactor * commonOriginMod,
+          originYFactor * commonOriginMod,
+          centerX ?? 0,
+          centerY ?? 0,
+          pushRadius,
+          pushRadiusSquared,
+          commonPushDistMod,
+          pushCenterXStretchMod,
+          commonPushXMod,
+          commonPushYMod,
+          primaryCellPushFactorX,
+          primaryCellPushFactorY,
+          pushCenterXStretchMaxLevelsX,
+          pushCenterXStretchMaxLevelsY,
+          pushAlignmentMaxLevelsX,
+          alignmentPushYModMod,
+        ])
+        return gpu.step(cells, frame, publishGpuCell).then(updateSharedData)
+      }
       latticeForcePass(alpha) // lattice pass must run in isolation (for reasons)
       mainForcePass(alpha)
       updateSharedData()
