@@ -1174,6 +1174,19 @@ void calcEdge(in uvec4 indices, in uvec4 indices2, in vec2 cellCoords, in vec2 p
     edge = max(vec2(edge.x, edge.y), 0.);
 }
 
+// The candidate beats the last entry. Shift only the entries it beats,
+// preserving the order of candidates at equal distances.
+void insertCandidate(inout vec4 distances, inout uvec4 indices, float d, uint index) {
+    bvec3 closer = lessThan(vec3(d), distances.xyz);
+    distances = vec4(min(d, distances.x), clamp(vec3(d), distances.xyz, distances.yzw));
+    indices = uvec4(
+        closer.x ? index : indices.x,
+        closer.x ? indices.x : (closer.y ? index : indices.y),
+        closer.y ? indices.y : (closer.z ? index : indices.z),
+        closer.z ? indices.z : index
+    );
+}
+
 void sortClosest(
     inout vec4 distances,
     inout vec4 distances2,
@@ -1202,32 +1215,12 @@ void sortClosest(
 
     float d = dist(p, site.xy, weight, weightOffset);
 
-    if (d < distances.x) {
-        distances = vec4(d, distances.xyz);
-        indices = uvec4(index, indices.xyz);
-    } else if (d < distances.y) {
-        distances = vec4(distances.x, d, distances.yz);
-        indices = uvec4(indices.x, index, indices.yz);
-    } else if (d < distances.z) {
-        distances = vec4(distances.xy, d, distances.z);
-        indices = uvec4(indices.xy, index, indices.z);
-    } else if (d < distances.w) {
-        distances = vec4(distances.xyz, d);
-        indices = uvec4(indices.xyz, index);
+    if (d < distances.w) {
+        insertCandidate(distances, indices, d, index);
     }
     #if DOUBLE_INDEX_POOL == 1
-    else if (d < distances2.x) {
-        distances2 = vec4(d, distances2.xyz);
-        indices2 = uvec4(index, indices2.xyz);
-    } else if (d < distances2.y) {
-        distances2 = vec4(distances2.x, d, distances2.yz);
-        indices2 = uvec4(indices2.x, index, indices2.yz);
-    } else if (d < distances2.z) {
-        distances2 = vec4(distances2.xy, d, distances2.z);
-        indices2 = uvec4(indices2.xy, index, indices2.z);
-    } else if (d < distances2.w) {
-        distances2 = vec4(distances2.xyz, d);
-        indices2 = uvec4(indices2.xyz, index);
+    else if (d < distances2.w) {
+        insertCandidate(distances2, indices2, d, index);
     }
     #endif
 }
