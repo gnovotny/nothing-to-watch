@@ -61,15 +61,24 @@ export default class Scene extends BaseScene {
   }
 
   initMain() {
-    super.initMain()
     const main = this.config.main
-    if (!main?.enabled || main.defines?.PRECOMPUTE_MEDIA_BOUNDS !== 1) return
+    const cacheEnabled =
+      main?.enabled && main.defines?.PRECOMPUTE_MEDIA_BOUNDS === 1
+    if (cacheEnabled) {
+      // A constant power of two lets the shader use shifts and masks for lookups.
+      main.defines.CELL_CACHE_WIDTH = 256
+      // Empty edge slots used to sample this column in row zero of the
+      // square texture. Preserve that startup behavior after repacking.
+      main.defines.EMPTY_SITE_INDEX = 0xffffffff % this.cellCoordsTexture.width
+    }
+    super.initMain()
+    if (!cacheEnabled) return
 
     // One texel per cell, independent of canvas size and device pixel ratio.
     const gl = this.gl
     this.mediaBoundsTarget = new RenderTarget(gl, {
-      width: this.cellCoordsTexture.width,
-      height: this.cellCoordsTexture.height,
+      width: main.defines.CELL_CACHE_WIDTH,
+      height: Math.ceil(this.numCells / main.defines.CELL_CACHE_WIDTH),
       color: 2,
       depth: false,
       internalFormat: gl.RGBA32F,

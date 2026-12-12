@@ -1015,14 +1015,14 @@ vec4 cellMediaBounds(uint index, vec4 cellCoords) {
 #ifdef MEDIA_BOUNDS_PASS
 void renderMediaBounds() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    uint index = uint(pixel.y * textureSize(uCellCoordsTexture, 0).x + pixel.x);
+    uint index = uint(pixel.y * CELL_CACHE_WIDTH + pixel.x);
     if (index >= uint(iNumCells)) {
         boundsColor = vec4(0.);
         siteColor = vec4(0.);
         return;
     }
     // Keep the original coordinates so distance calculations round as before.
-    vec2 position = texelFetch(uCellCoordsTexture, pixel, 0).xy;
+    vec2 position = coordsTexData(int(index));
     siteColor = vec4(position, weightTexData(index), 0.);
     vec4 coords = cellCoordsFromRaw(rawCoords(position));
     #if BULGE == 1 && MEDIA_BULGE_MODE == 2
@@ -1032,14 +1032,19 @@ void renderMediaBounds() {
     boundsColor = cellMediaBounds(index, coords);
 }
 #else
+#if PRECOMPUTE_MEDIA_BOUNDS == 1
+ivec2 cellCachePixel(uint index) {
+    const uint width = uint(CELL_CACHE_WIDTH);
+    return ivec2(index % width, index / width);
+}
+#endif
+
 vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inout float mediaBulgeFactor, in float edgeBorder) {
     #if BULGE == 1
         applyMediaBboxBulge(cellCoords, mediaBulgeFactor, bulgeFactor);
     #endif
     #if PRECOMPUTE_MEDIA_BOUNDS == 1
-        int width = textureSize(uMediaBoundsTexture, 0).x;
-        ivec2 pixel = ivec2(int(index) % width, int(index) / width);
-        vec4 bounds = texelFetch(uMediaBoundsTexture, pixel, 0);
+        vec4 bounds = texelFetch(uMediaBoundsTexture, cellCachePixel(index), 0);
     #else
         vec4 bounds = cellMediaBounds(index, cellCoords);
     #endif
@@ -1077,9 +1082,7 @@ vec4 calcMediaBbox(in uint index, in vec4 cellCoords, in float bulgeFactor, inou
 
 vec3 fetchCellSite(uint index) {
     #if PRECOMPUTE_MEDIA_BOUNDS == 1
-        int width = textureSize(uCellSiteTexture, 0).x;
-        ivec2 pixel = ivec2(int(index) % width, int(index) / width);
-        vec3 site = texelFetch(uCellSiteTexture, pixel, 0).xyz;
+        vec3 site = texelFetch(uCellSiteTexture, cellCachePixel(index), 0).xyz;
         return vec3(aspectCoords(rawCoords(site.xy)), site.z);
     #else
         return vec3(fetchAspectCellCoords(index), weightTexData(index));
@@ -1087,7 +1090,12 @@ vec3 fetchCellSite(uint index) {
 }
 
 void processNeighborEdge(in uint neighborIndex, in vec2 cellCoords, in vec2 p, inout vec2 edge, in float weight, in float weightOffset, in float weightOffsetScale, in float borderRoundness, in float bulgeFactor) {
-    vec3 neighbor = fetchCellSite(neighborIndex);
+    uint siteIndex = neighborIndex;
+    #if PRECOMPUTE_MEDIA_BOUNDS == 1
+        // The first frames can have fewer candidates than edge slots.
+        if (indexIsUndefined(siteIndex)) siteIndex = uint(EMPTY_SITE_INDEX);
+    #endif
+    vec3 neighbor = fetchCellSite(siteIndex);
     vec2 neighborCellCoords = neighbor.xy;
 
     #if WEIGHTED_DIST == 1 || X_DIST_SCALING == 1
