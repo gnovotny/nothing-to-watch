@@ -92,7 +92,7 @@ struct MeshPixel {
   let image = poster(site.id, clamp(uv, vec2f(0.005), vec2f(0.995)), width, report, distance);
   let light = 0.26 + 0.74 * smoothstep(3, 55, width);
   let media = duotone(image, 0.75 * view.fade * (1.0 - site.weight));
-  if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, distance / view.scale); }
+  if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, meshSurface(distance / view.scale)); }
   let bevel = smoothstep(0.0, 0.03, edge) * (1.0 - smoothstep(0.03, 0.08, edge));
   let rim = vec3f(0.06,0.08,0.12) * bevel * (1.0 - uv.y);
   let color = mix(view.background + rim, media * light, mask);

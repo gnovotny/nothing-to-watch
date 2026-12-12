@@ -13,6 +13,7 @@ import pick from './pick.wgsl?raw'
 import { Picker } from './picking'
 import { Posters } from './posters'
 import presentShader from './present.wgsl?raw'
+import profileShader from './profile.wgsl?raw'
 import sceneShader from './scene.wgsl?raw'
 import site from './site.wgsl?raw'
 import traceShader from './trace.wgsl?raw'
@@ -142,11 +143,11 @@ export async function prepareDisplay(config) {
         site +
         view +
         sceneShader +
-        (mesh ? meshShader : history + shader),
+        (mesh ? profileShader + meshShader : history + shader),
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const coordinates = depth
-      ? view + traceShader
+      ? `${view}const mesh = ${mesh};\n${profileShader}${traceShader}`
       : `${view}fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }`
     const blockFormat = formats.length === 2 ? 'rgba32uint' : formats[0]
     const scenePipeline = (entryPoint) =>

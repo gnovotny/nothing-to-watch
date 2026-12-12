@@ -808,11 +808,17 @@ test('Depth delays neighbor downloads and reuses cached detail across focus chan
   expect(result.replaced).toEqual([5])
 })
 
-test('Depth has continuous poster surfaces and picks the drawn texels', async ({
-  page,
-}) => {
+for (const geometry of ['voronoi', 'mesh']) {
+  test(`Depth ${geometry} picks the drawn texels and validates the surface`, async ({
+    page,
+  }) => {
+    await checkDepthSurface(page, geometry)
+  })
+}
+
+async function checkDepthSurface(page, geometry) {
   await page.goto(
-    '/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=full',
+    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=full&geometry=${geometry}`,
   )
   await requirePosterSupport(page)
   await waitForPreview(page)
@@ -823,6 +829,9 @@ test('Depth has continuous poster surfaces and picks the drawn texels', async ({
   )
   const [mismatches, cracks] = await page.evaluate(async () => {
     const { default: view } = await import('/voroforce/webgpu/view.wgsl?raw')
+    const { default: profile } = await import(
+      '/voroforce/webgpu/profile.wgsl?raw'
+    )
     const { default: trace } = await import('/voroforce/webgpu/trace.wgsl?raw')
     const { display } = window.instance
     const { device } = display
@@ -832,6 +841,8 @@ test('Depth has continuous poster surfaces and picks the drawn texels', async ({
       code: `
       const foveated=false;
       ${view}
+      const mesh=${display.pipelines.mesh};
+      ${profile}
       ${trace}
       @vertex fn vertex(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
         return vec4f(f32((i << 1u) & 2u)*2-1, f32(i & 2u)*2-1, 0, 1);
@@ -860,6 +871,11 @@ test('Depth has continuous poster surfaces and picks the drawn texels', async ({
         let id = textureLoad(ids,p,0).x;
         if (id == 0u || !nearFocus(id-1u)) { return; }
         let edge = textureLoad(edges,p,0).r;
+        if (mesh) {
+          // Mesh stores signed height instead of a CSS distance.
+          if (!(abs(edge) <= maxHeight)) { atomicAdd(&errors[1],1u); }
+          return;
+        }
         for (var axis = 0; axis < 2; axis++) {
           let q = p - vec2i(axis,1-axis);
           if (all(q >= vec2i(0)) && textureLoad(ids,q,0).x == id &&
@@ -931,7 +947,7 @@ test('Depth has continuous poster surfaces and picks the drawn texels', async ({
   })
   expect(mismatches).toBe(0)
   expect(cracks).toBe(0)
-})
+}
 
 test('WebGPU picks the displayed frame without waiting for another draw', async ({
   page,

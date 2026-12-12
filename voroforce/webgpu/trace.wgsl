@@ -1,18 +1,9 @@
 @group(0) @binding(1) var edges: texture_2d<f32>;
 @group(0) @binding(2) var filtering: sampler;
 
-const maxHeight = 0.65;
-
-fn profile(edge: f32) -> f32 {
-  let h = max(edge, 0.0) * 51.5;
-  // Reuse one exponential per ray step. The dip's weight is zero below
-  // its start, so the shifted exponential needs no clamp there.
-  const dipStart = 0.845;
-  let decay = exp(-2.0 * h);
-  let squared = decay * decay;
-  let rim = 1.0 - squared * squared;
-  let dip = smoothstep(dipStart, 1.345, h) * (1.0 - decay * exp(2.0 * dipStart));
-  return maxHeight * (rim - dip);
+fn surfaceHeight(value: f32) -> f32 {
+  if (mesh) { return maxHeight - abs(value); }
+  return profile(value);
 }
 
 // Advance rays in uncompressed coordinates. Only texture lookups warp.
@@ -26,7 +17,7 @@ fn edgeUV(uv: vec2f) -> vec2f {
 }
 
 fn height(uv: vec2f, limit: vec2f) -> f32 {
-  return profile(textureSampleLevel(edges, filtering, min(edgeUV(uv), limit), 0).r);
+  return surfaceHeight(textureSampleLevel(edges, filtering, min(edgeUV(uv), limit), 0).r);
 }
 
 struct Hit {
