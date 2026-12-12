@@ -117,8 +117,7 @@ fn sortRound(pool: Pool) -> Pool {
 
 // The local history already contains distinct IDs, so evaluate all four
 // distances independently before merging candidates from nearby pixels.
-fn initialPool(pixel: vec2i, p: vec2f) -> Pool {
-  let ids = historyAt(pixel);
+fn initialPool(ids: vec4u, p: vec2f) -> Pool {
   let d = vec4f(initialDistance(ids.x, p), initialDistance(ids.y, p),
                 initialDistance(ids.z, p), initialDistance(ids.w, p));
   return sortRound(sortRound(Pool(d, ids)));
@@ -137,7 +136,7 @@ fn probe(pool: ptr<function, Pool>, pixel: vec2i, p: vec2f) {
 }
 
 fn search(pixel: vec2i, p: vec2f) -> Pool {
-  var pool = initialPool(pixel, p);
+  var pool = initialPool(historyAt(pixel), p);
   let radius = i32(view.probe);
   probe(&pool, pixel + vec2i(radius, 0), p);
   probe(&pool, pixel - vec2i(radius, 0), p);
@@ -276,7 +275,11 @@ fn blendZoom(a: f32, b: f32) -> f32 {
   return max(a, b) + 0.25 * h * h / max(k, 0.00001);
 }
 
-@fragment fn fragment(@builtin(position) pixel: vec4f) -> Fragment {
+struct Projection {
+  screen: vec2f, priorPixel: vec2i, point: vec2f, zoom: f32,
+}
+
+fn project(pixel: vec2f) -> Projection {
   var screen = pixel.xy * (view.size / view.frameSize);
   var priorPixel = vec2i(pixel.xy * (view.historySize / view.frameSize));
   if (foveated) {
@@ -296,9 +299,45 @@ fn blendZoom(a: f32, b: f32) -> f32 {
     let wave = sin(30.0 * r - view.time * 2.0) * envelope * envelope;
     zoom -= (1.0 - zoom) * wave * 0.01 * view.strength * view.force * view.ripple;
   }
-  let p = screen - delta * zoom;
-  // A scale transition still seeds from the last displayed scene.
-  let pool = search(priorPixel, p);
+  return Projection(screen, priorPixel, screen - delta * zoom, zoom);
+}
+
+@fragment fn fragment(@builtin(position) pixel: vec4f) -> Fragment {
+  let q = project(pixel.xy);
+  return shade(pixel.xy, q, search(q.priorPixel, q.point));
+}
+
+// Search once at the center of each 2x2 block. The intermediate texture
+// stores one-based IDs, with zero reserved for missing candidates.
+@fragment fn coarse(@builtin(position) pixel: vec4f) -> @location(0) vec4u {
+  let q = project(min(pixel.xy * 2.0, view.frameSize - 0.5));
+  return search(q.priorPixel, q.point).indices + 1u;
+}
+
+fn mergeBlock(pool: ptr<function, Pool>, block: vec2i, p: vec2f) {
+  let limit = vec2i(ceil(view.frameSize * 0.5)) - 1;
+  let ids = textureLoad(history, clamp(block, vec2i(0), limit), 0) - 1u;
+  consider(pool, ids.x, p);
+  consider(pool, ids.y, p);
+}
+
+@fragment fn refine(@builtin(position) pixel: vec4f) -> Fragment {
+  let q = project(pixel.xy);
+  let block = vec2i(pixel.xy) / 2;
+  var pool = initialPool(textureLoad(history, block, 0) - 1u, q.point);
+  // Each pixel faces three adjacent blocks. Recheck their two nearest
+  // sites at the actual pixel position to resolve boundaries at full detail.
+  let offset = (vec2i(pixel.xy) % 2) * 2 - 1;
+  mergeBlock(&pool, block + vec2i(offset.x, 0), q.point);
+  mergeBlock(&pool, block + vec2i(0, offset.y), q.point);
+  mergeBlock(&pool, block + offset, q.point);
+  return shade(pixel.xy, q, pool);
+}
+
+fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
+  let screen = q.screen;
+  let p = q.point;
+  let zoom = q.zoom;
   let site = sites[pool.indices.x];
   var edge = 1e10;
   let rounding = max(0.5 * view.roundness * sqrt(site.width), 0.001);

@@ -111,6 +111,7 @@ export const getVoroforceConfig = (state: StoreState) => {
       preset,
       resolution: urlParams.get('resolution'),
       fastSearch: urlParams.get('search') === 'fast',
+      sharedSearch: urlParams.get('search') === 'shared',
     }
   }
   return config

@@ -69,7 +69,8 @@ function historyFormats(count) {
 
 export async function prepareDisplay(config) {
   const { cells: count, media } = config
-  const { fastSearch, preset, resolution } = config.display.renderer
+  const { fastSearch, sharedSearch, preset, resolution } =
+    config.display.renderer
   const foveated = resolution === 'foveated'
   const view = `const foveated = ${foveated};\n${viewShader}`
   const depth = preset === 'depth'
@@ -98,58 +99,67 @@ export async function prepareDisplay(config) {
     const coordinates = depth
       ? view + traceShader
       : `${view}fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }`
-    const [prepare, render, picking, post, present] = await Promise.all([
-      device.createComputePipelineAsync({
-        layout: 'auto',
-        compute: { module, entryPoint: 'prepare' },
-      }),
+    const blockFormat = formats.length === 2 ? 'rgba32uint' : formats[0]
+    const scenePipeline = (entryPoint) =>
       device.createRenderPipelineAsync({
         layout: 'auto',
         vertex: { module, entryPoint: 'vertex' },
         fragment: {
           module,
-          entryPoint: 'fragment',
+          entryPoint,
           constants: {
             fastSearch: Number(fastSearch),
             depth: Number(depth),
             chaos: Number(preset === 'chaos'),
           },
-          targets: [
-            { format: depth ? DEPTH_COLOR : format },
-            ...formats.map((format) => ({ format })),
-            ...(depth ? [{ format: DEPTH_EDGE }] : []),
-          ],
+          targets:
+            entryPoint === 'coarse'
+              ? [{ format: blockFormat }]
+              : [
+                  { format: depth ? DEPTH_COLOR : format },
+                  ...formats.map((format) => ({ format })),
+                  ...(depth ? [{ format: DEPTH_EDGE }] : []),
+                ],
         },
-      }),
-      createComputePipeline(
-        device,
-        'Pick cells',
-        cell + site + coordinates + history + pick,
-      ),
-      depth &&
+      })
+    const [prepare, render, coarse, refine, picking, post, present] =
+      await Promise.all([
+        device.createComputePipelineAsync({
+          layout: 'auto',
+          compute: { module, entryPoint: 'prepare' },
+        }),
+        scenePipeline('fragment'),
+        sharedSearch && scenePipeline('coarse'),
+        sharedSearch && scenePipeline('refine'),
+        createComputePipeline(
+          device,
+          'Pick cells',
+          cell + site + coordinates + history + pick,
+        ),
+        depth &&
+          device.createRenderPipelineAsync({
+            layout: 'auto',
+            vertex: { module, entryPoint: 'vertex' },
+            fragment: {
+              module: device.createShaderModule({
+                code: coordinates + depthShader,
+              }),
+              entryPoint: 'fragment',
+              targets: [{ format }],
+            },
+          }),
         device.createRenderPipelineAsync({
           layout: 'auto',
           vertex: { module, entryPoint: 'vertex' },
           fragment: {
             module: device.createShaderModule({
-              code: coordinates + depthShader,
+              code: view + presentShader,
             }),
-            entryPoint: 'fragment',
+            entryPoint: 'present',
             targets: [{ format }],
           },
         }),
-      device.createRenderPipelineAsync({
-        layout: 'auto',
-        vertex: { module, entryPoint: 'vertex' },
-        fragment: {
-          module: device.createShaderModule({
-            code: view + presentShader,
-          }),
-          entryPoint: 'present',
-          targets: [{ format }],
-        },
-      }),
-    ])
+      ])
     media.compressionFormat = device.features.has('texture-compression-bc')
       ? 'dds'
       : 'ktx'
@@ -159,6 +169,9 @@ export async function prepareDisplay(config) {
         new GpuDisplay(store, gpu, {
           prepare,
           render,
+          coarse,
+          refine,
+          blockFormat,
           picking,
           format,
           historyFormats: formats,
@@ -271,12 +284,17 @@ class GpuDisplay {
     )
     this.index = 0
     this.prepareGroups = new Map()
-    this.renderGroups = this.targets.map(([texture, highBits]) =>
-      this.group(this.pipelines.render, [
+    const sceneGroup = (pipeline, [texture, highBits]) => {
+      const inputs = [
         [0, { buffer: this.view }],
         [4, { buffer: this.cache }],
         [5, texture.createView()],
         ...(highBits ? [[9, highBits.createView()]] : []),
+      ]
+      if (pipeline === this.pipelines.coarse)
+        return this.group(pipeline, inputs)
+      return this.group(pipeline, [
+        ...inputs,
         [6, this.sampler],
         ...this.posters.textures.map((t, i) => [
           7 + i,
@@ -285,8 +303,23 @@ class GpuDisplay {
         [10, { buffer: this.posters.resident }],
         [11, { buffer: this.posters.wanted }],
         [12, this.posters.detail.createView()],
-      ]),
-    )
+      ])
+    }
+    const { render, coarse, refine, blockFormat } = this.pipelines
+    this.renderGroups = this.targets.map((target) => sceneGroup(render, target))
+    if (coarse) {
+      this.blocks?.destroy()
+      this.blocks = this.target(blockFormat, {
+        width: Math.ceil(this.sceneSize.width / 2),
+        height: Math.ceil(this.sceneSize.height / 2),
+      })
+      this.coarseGroups = this.targets.map((target) =>
+        sceneGroup(coarse, target),
+      )
+      this.refineGroup = sceneGroup(refine, [this.blocks])
+      // Let full-resolution history settle after creation or resize.
+      this.warmup = 12
+    }
     this.pickBindings = [{ binding: 0, resource: { buffer: this.pickView } }]
     if (this.pipelines.post) {
       this.colors?.destroy()
@@ -460,7 +493,7 @@ class GpuDisplay {
     if (this.picker.requests.length && this.previousMotion)
       this.device.queue.writeBuffer(this.pickView, 0, this.uniforms)
     this.updateView(frame)
-    const { prepare, render } = this.pipelines
+    const { prepare, render, coarse, refine } = this.pipelines
     if (!this.prepareGroups.has(motion))
       this.prepareGroups.set(
         motion,
@@ -501,20 +534,33 @@ class GpuDisplay {
           storeOp: 'store',
         })),
       })
-      if (frame !== this.canvas && targets[0] !== canvas)
+      if (pipeline === coarse)
+        pass.setViewport(
+          0,
+          0,
+          Math.ceil(frame.width / 2),
+          Math.ceil(frame.height / 2),
+          0,
+          1,
+        )
+      else if (frame !== this.canvas && targets[0] !== canvas)
         pass.setViewport(0, 0, frame.width, frame.height, 0, 1)
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
-      if (pipeline === render)
-        pass.setBindGroup(1, this.posters.highGroup(render))
+      if (pipeline === render || pipeline === refine)
+        pass.setBindGroup(1, this.posters.highGroup(pipeline))
       pass.draw(3)
       pass.end()
     }
-    const group = this.renderGroups[this.index]
+    const shared = coarse && this.warmup === 0
+    if (shared) draw(coarse, this.coarseGroups[this.index], this.blocks)
+    else if (coarse) this.warmup--
+    const scene = shared ? refine : render
+    const group = shared ? this.refineGroup : this.renderGroups[this.index]
     if (this.pipelines.post) {
-      draw(render, group, this.colors, ...output, this.edges)
+      draw(scene, group, this.colors, ...output, this.edges)
       draw(this.pipelines.post, this.postGroup, color)
-    } else draw(render, group, color, ...output)
+    } else draw(scene, group, color, ...output)
     if (color !== canvas)
       draw(this.pipelines.present, this.presentGroup, canvas)
     this.posters.encode(encoder)

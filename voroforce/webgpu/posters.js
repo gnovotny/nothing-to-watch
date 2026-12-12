@@ -74,6 +74,11 @@ export class Posters {
   }
 
   highGroup(pipeline) {
+    // Auto layouts belong to the pipeline that created them.
+    if (this.highPipeline !== pipeline) {
+      this.highPipeline = pipeline
+      this.group = null
+    }
     // Unused bindings alias a valid view. Only published slots are sampled.
     this.group ??= this.device.createBindGroup({
       layout: pipeline.getBindGroupLayout(1),

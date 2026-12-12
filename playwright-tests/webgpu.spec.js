@@ -134,6 +134,8 @@ async function initPreview(page) {
 
 for (const [preset, count, search, format] of [
   ['minimal', 10000, 'fast', 'rgba16uint'],
+  ['minimal', 50000, 'shared', 'rgba16uint'],
+  ['depth', 100000, 'shared', 'rgba16uint+r8uint'],
   ['minimal', 100000, 'full', 'rgba16uint+r8uint'],
   ['depth', 50000, 'full', 'rgba16uint'],
   ['depth', 100000, 'full', 'rgba16uint+r8uint'],
@@ -166,8 +168,19 @@ for (const [preset, count, search, format] of [
         return streamed && (!single || detailId === cells.focused.id)
       })
     }
-    const check = async () =>
-      page.evaluate(async () => {
+    const check = async () => {
+      if (search === 'shared') {
+        await page.waitForFunction(() => {
+          const { display } = window.instance
+          return (
+            display.blocks &&
+            display.posters.highPipeline === display.pipelines.refine &&
+            display.blocks.width === Math.ceil(display.canvas.width / 2) &&
+            display.blocks.height === Math.ceil(display.canvas.height / 2)
+          )
+        })
+      }
+      return page.evaluate(async () => {
         const { display, dimensions, cells } = window.instance
         // The bottom of the 100k grid exercises the extra bits on all four IDs.
         const large = cells.length === 100000
@@ -194,6 +207,7 @@ for (const [preset, count, search, format] of [
           failed: !!display.gpu.failure,
         }
       })
+    }
     expect(await check()).toEqual({
       format,
       displaced: preset === 'depth',
