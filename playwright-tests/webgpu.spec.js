@@ -972,7 +972,7 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     })
     const staging = device.createBuffer({
-      size: 40,
+      size: 80,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     })
     const view = new Float32Array(display.uniforms.length)
@@ -980,7 +980,6 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
     view.set([0.5, 8, 10, 0], 8)
     view[15] = 1
     view.set([1, 1, 1, 1], 52)
-    view[62] = 1
     const buffer = (data, usage) => {
       const result = device.createBuffer({
         size: data.byteLength,
@@ -1002,7 +1001,11 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
       // At the periphery the missing site is two columns and one row away.
       [-4, -1, -3, 3, 4, 5, 6, 7, 8],
     ]
-    grids.forEach((xs, index) => {
+    // Exercise both full-resolution history and the 2x2 block search.
+    const cases = [...grids, ...grids]
+    cases.forEach((xs, slot) => {
+      const index = slot % grids.length
+      view[62] = slot < grids.length ? 1 : 2
       view[4] = index >= 3 ? 0.55 : 0
       view[9] = index < 2 ? 8 : 0.5
       view[12] = index === 2 ? 15 : 9
@@ -1037,16 +1040,16 @@ test('Voronoi recovers stale winners and crosses a compressed row at the lens ed
       pass.end()
       encoder.copyTextureToBuffer(
         { texture: target },
-        { buffer: staging, offset: index * 8 },
+        { buffer: staging, offset: slot * 8 },
         [1, 1],
       )
     })
     device.queue.submit([encoder.finish()])
     await staging.mapAsync(GPUMapMode.READ)
     const ids = new Uint16Array(staging.getMappedRange())
-    return grids.map((_, i) => ids[i * 4] - 1)
+    return cases.map((_, i) => ids[i * 4] - 1)
   })
-  expect(winners).toEqual([14, 12, 14, 26, 3])
+  expect(winners).toEqual([14, 12, 14, 26, 3, 14, 12, 14, 26, 3])
 })
 
 test('Voronoi selection sends one outward pulse and a softer return after idle', async ({

@@ -141,11 +141,11 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
   // On a fast turn the expanded focus can cross multiple compressed
   // rows. Seed from its current neighborhood independently of history.
   let lensDistance = distance(p, view.center);
-  let fastSweep = view.blockSize == 1.0 && dot(view.drag, view.drag) > 0.16;
+  let fastSweep = dot(view.drag, view.drag) > 0.16;
   if (!chaos && view.focus >= 0.0 && lensDistance < 0.6 * view.radius) {
     // Full history lacks the extra long-range probes and block merges.
     // Only widen its central seed while the lens trails a fast gesture.
-    let reach = select(1, 6, fastSweep);
+    let reach = select(1, 6, fastSweep && view.blockSize == 1.0);
     for (var y = -reach; y <= reach; y++) {
       for (var x = -reach; x <= reach; x++) {
         consider(&pool, neighbor(u32(view.focus), x, y), p);
@@ -164,7 +164,7 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
     // both sites are outside the focus seed. Near the lens the ring
     // below already covers the first two columns on either side.
     let peripheral = lensDistance >= 1.5 * view.radius;
-    if (fastSweep) {
+    if (fastSweep && view.blockSize <= 2.0) {
       let row = select(-1, 1, p.y >= sites[previous].center.y);
       let first = select(3, 2, peripheral);
       let last = select(6, 2, peripheral);
