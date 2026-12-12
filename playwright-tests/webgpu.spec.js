@@ -1193,6 +1193,85 @@ for (const preset of ['minimal', 'chaos', 'depth']) {
   })
 }
 
+test('Depth shared corners match per-pixel color and relief at a partial block', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.addInitScript(() => {
+    if (!window.GPUDevice) return
+    const create = GPUDevice.prototype.createTexture
+    GPUDevice.prototype.createTexture = function (desc) {
+      if (['rgb10a2unorm', 'r16float'].includes(desc.format))
+        desc.usage |= GPUTextureUsage.COPY_SRC
+      return create.call(this, desc)
+    }
+  })
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=full&search=blocks',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(() => {
+    const { display, cells } = window.instance
+    return (
+      cells.focused &&
+      display.extras &&
+      display.posters.highPipeline === display.pipelines.drawCorners
+    )
+  })
+  const result = await page.evaluate(async () => {
+    const { display, ticker } = window.instance
+    ticker.kill()
+    const { device, colors, edges, blockFrames, index, pipelines, posters } =
+      display
+    const encoder = device.createCommandEncoder()
+    // Replay the original refinement on the exact grid the screen just used.
+    const pixels = colors.width * colors.height
+    const buffer = device.createBuffer({
+      size: pixels * 12,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    })
+    const capture = (offset) => {
+      for (const [texture, start, stride] of [
+        [colors, 0, 4],
+        [edges, pixels * 4, 2],
+      ])
+        encoder.copyTextureToBuffer(
+          { texture },
+          {
+            buffer,
+            offset: offset + start,
+            bytesPerRow: texture.width * stride,
+          },
+          [texture.width, texture.height],
+        )
+    }
+    capture(0)
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [colors, edges].map((texture) => ({
+        view: texture.createView(),
+        loadOp: 'clear',
+        storeOp: 'store',
+      })),
+    })
+    pass.setPipeline(pipelines.refine)
+    pass.setBindGroup(0, blockFrames[index].refine)
+    pass.setBindGroup(1, posters.highGroup(pipelines.refine))
+    pass.draw(3)
+    pass.end()
+    capture(pixels * 6)
+    device.queue.submit([encoder.finish()])
+    await buffer.mapAsync(GPUMapMode.READ)
+    const data = new Uint32Array(buffer.getMappedRange())
+    const half = data.length / 2
+    const match = data.subarray(0, half).every((v, i) => v === data[i + half])
+    buffer.unmap()
+    buffer.destroy()
+    return [display.grid.size, match, !!display.gpu.failure]
+  })
+  expect(result).toEqual([3, true, false])
+})
+
 test('WebGPU picks the displayed frame without waiting for another draw', async ({
   page,
 }) => {

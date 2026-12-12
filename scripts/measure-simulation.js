@@ -33,6 +33,8 @@ export async function measureSimulation({
     [pipelines.render, 'scene'],
     [pipelines.coarse, 'coarse'],
     [pipelines.refine, 'refine'],
+    [pipelines.junction, 'junction'],
+    [pipelines.drawCorners, 'refine'],
     [pipelines.post, 'depth'],
     [pipelines.present, 'present'],
   ])

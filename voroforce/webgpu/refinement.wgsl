@@ -23,6 +23,11 @@ fn considerSite(pool: ptr<function, Pool>, i: u32, p: vec2f, checkFirst: bool) {
   let d = distanceToSite(i, p);
   let old = (*pool).d;
   if (d >= old.w || (!checkFirst && any((*pool).indices == vec4u(i)))) { return; }
+  insertSite(pool, i, d);
+}
+
+fn insertSite(pool: ptr<function, Pool>, i: u32, d: f32) {
+  let old = (*pool).d;
   // Refinement often changes only the last slot. Insert from the back
   // and keep existing candidates ahead of newcomers on equal distances.
   let ids = (*pool).indices;
@@ -150,15 +155,20 @@ fn mergeBlock(pool: ptr<function, Pool>, ids: vec4u, p: vec2f) {
 fn refinePool(imageIds: texture_2d<u32>, pixel: vec2f, q: Projection) -> Pool {
   let position = pixel.xy * view.inverseBlockSize;
   let block = vec2i(position);
-  var pool = initialPool(textureLoad(imageIds, block, 0) - 1u, q.point);
   // Score candidates from the three facing blocks at the actual pixel.
   let offset = select(vec2i(-1), vec2i(1), fract(position) >= vec2f(0.5));
+  var pool = mergeFacing(imageIds, block, offset, q.point);
+  if (depth) { pool = checkNeighbors(pool, q.point); }
+  return pool;
+}
+
+fn mergeFacing(imageIds: texture_2d<u32>, block: vec2i, offset: vec2i, p: vec2f) -> Pool {
+  var pool = initialPool(textureLoad(imageIds, block, 0) - 1u, p);
   let horizontal = blockCandidates(imageIds, block + vec2i(offset.x, 0));
   let vertical = blockCandidates(imageIds, block + vec2i(0, offset.y));
   let diagonal = blockCandidates(imageIds, block + offset);
-  mergeBlock(&pool, horizontal, q.point);
-  mergeBlock(&pool, vertical, q.point);
-  mergeBlock(&pool, diagonal, q.point);
-  if (depth) { pool = checkNeighbors(pool, q.point); }
+  mergeBlock(&pool, horizontal, p);
+  mergeBlock(&pool, vertical, p);
+  mergeBlock(&pool, diagonal, p);
   return pool;
 }

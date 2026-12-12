@@ -3,6 +3,7 @@ import { createComputePipeline } from './compute'
 import depthShader from './depth.wgsl?raw'
 import shader from './display.wgsl?raw'
 import historyShader from './history.wgsl?raw'
+import junctionShader from './junction.wgsl?raw'
 import { GpuLattice } from './lattice'
 import meshPick from './mesh-pick.wgsl?raw'
 import meshShader from './mesh.wgsl?raw'
@@ -123,6 +124,7 @@ export async function prepareDisplay(config) {
       (search === 'auto' &&
         !fixedFocus &&
         (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
+  const shareCorners = blockHistory && depth
   const view = `const foveated = ${foveated};\n${viewShader}`
   const analyticDepth = depth && config.display.renderer.analyticDepth === true
   const formats = mesh
@@ -159,14 +161,19 @@ export async function prepareDisplay(config) {
         profileShader +
         (mesh
           ? meshShader
-          : `const blockHistory = ${blockHistory};\n${history}${refinement}${shader}`),
+          : `const blockHistory = ${blockHistory};\n${history}${refinement}${shader}${shareCorners ? junctionShader : ''}`),
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const coordinates = depth
       ? `${view}${profileShader}const mesh = ${mesh}; const analyticDepth = ${analyticDepth};\n${traceShader}`
       : `${view}fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }`
     const blockFormat = formats.length === 2 ? 'rgba32uint' : formats[0]
-    const scenePipeline = (entryPoint) =>
+    const sceneTargets = (history) => [
+      { format: depth ? DEPTH_COLOR : format },
+      ...(history ? formats.map((format) => ({ format })) : []),
+      ...(depth ? [{ format: DEPTH_EDGE }] : []),
+    ]
+    const scenePipeline = (entryPoint, targets) =>
       device.createRenderPipelineAsync({
         layout: 'auto',
         vertex: { module, entryPoint: 'vertex' },
@@ -178,16 +185,7 @@ export async function prepareDisplay(config) {
             depth: Number(depth),
             chaos: Number(preset === 'chaos'),
           },
-          targets:
-            entryPoint === 'coarse'
-              ? [{ format: blockFormat }]
-              : [
-                  { format: depth ? DEPTH_COLOR : format },
-                  ...(entryPoint === 'drawBlocks'
-                    ? []
-                    : formats.map((format) => ({ format }))),
-                  ...(depth ? [{ format: DEPTH_EDGE }] : []),
-                ],
+          targets,
         },
       })
     const [
@@ -199,6 +197,8 @@ export async function prepareDisplay(config) {
       post,
       present,
       blockPicking,
+      junction,
+      drawCorners,
     ] = await Promise.all([
       device.createComputePipelineAsync({
         layout: 'auto',
@@ -232,9 +232,13 @@ export async function prepareDisplay(config) {
               ],
             },
           })
-        : scenePipeline('fragment'),
-      sharedSearch && scenePipeline('coarse'),
-      sharedSearch && scenePipeline(blockHistory ? 'drawBlocks' : 'refine'),
+        : scenePipeline('fragment', sceneTargets(true)),
+      sharedSearch && scenePipeline('coarse', [{ format: blockFormat }]),
+      sharedSearch &&
+        scenePipeline(
+          blockHistory ? 'drawBlocks' : 'refine',
+          sceneTargets(!blockHistory),
+        ),
       createComputePipeline(
         device,
         'Pick cells',
@@ -278,6 +282,8 @@ export async function prepareDisplay(config) {
         }
         ${pick}`,
         ),
+      shareCorners && scenePipeline('junction', [{ format: 'rgba32uint' }]),
+      shareCorners && scenePipeline('drawCorners', sceneTargets(false)),
     ])
     if (gpu.failure) throw gpu.failure
     media.compressionFormat = device.features.has('texture-compression-bc')
@@ -296,6 +302,8 @@ export async function prepareDisplay(config) {
           coarse,
           refine,
           blockFormat,
+          junction,
+          drawCorners,
           blockPicking,
           picking,
           format,
@@ -435,6 +443,8 @@ class GpuDisplay {
     this.picker.pipeline = this.pipelines.picking
     // In block mode both grids belong to targets and are released below.
     if (!this.blockFrames) this.blocks?.destroy()
+    this.extras?.destroy()
+    this.extras = null
     this.blockFrames = null
     this.blocks = this.coarseGroup = this.refineGroup = null
     this.grids = new Map()
@@ -521,6 +531,8 @@ class GpuDisplay {
       ...(highBits ? [[9, highBits.createView()]] : []),
     ]
     if (pipeline === this.pipelines.coarse) return this.group(pipeline, inputs)
+    if (pipeline === this.pipelines.drawCorners)
+      inputs.push([13, this.extras.createView()])
     return this.group(pipeline, [
       ...inputs,
       [6, this.sampler],
@@ -556,10 +568,25 @@ class GpuDisplay {
   // The first coarse draw uses the populated full-resolution history.
   // Thereafter alternate two small grids and reconstruct IDs only for picks.
   useBlockHistory() {
-    const { coarse, refine, blockFormat, blockPicking, historyFormats } =
-      this.pipelines
+    const {
+      coarse,
+      refine,
+      blockFormat,
+      blockPicking,
+      historyFormats,
+      junction,
+      drawCorners,
+    } = this.pipelines
     for (const texture of this.targets[0]) texture.destroy()
     this.targets = [[this.blocks], [this.target(blockFormat, this.blocks)]]
+    // A corner belongs to four blocks. Share their union only when enough
+    // pixels reuse it to offset the extra pass. Smaller motion grids bypass it.
+    const grids = [...this.grids.values()].filter((grid) => grid.size >= 3)
+    if (junction && grids.length)
+      this.extras = this.target('rgba32uint', {
+        width: Math.max(...grids.map((grid) => grid.width)) + 1,
+        height: Math.max(...grids.map((grid) => grid.height)) + 1,
+      })
     this.blockFrames = this.targets.map(([texture]) => ({
       // Packed warmup history needs binding 9. The block path reads only
       // binding 5, so both can point at the same read-only texture now.
@@ -568,6 +595,13 @@ class GpuDisplay {
         historyFormats.length === 2 ? [texture, texture] : [texture],
       ),
       refine: this.sceneGroup(refine, [texture]),
+      junction:
+        this.extras &&
+        this.group(junction, [
+          [0, { buffer: this.view }],
+          [5, texture.createView()],
+        ]),
+      corners: this.extras && this.sceneGroup(drawCorners, [texture]),
     }))
     this.picker.pipeline = blockPicking
     this.coarseGroup = this.refineGroup = null
@@ -784,7 +818,8 @@ class GpuDisplay {
     // before replacing the displayed frame's projection and site data.
     this.flushPicks()
     this.updateView(frame)
-    const { prepare, render, coarse, refine } = this.pipelines
+    const { prepare, render, coarse, refine, junction, drawCorners } =
+      this.pipelines
     if (!this.prepareGroups.has(motion))
       this.prepareGroups.set(
         motion,
@@ -821,6 +856,8 @@ class GpuDisplay {
       })
       if (pipeline === coarse)
         pass.setViewport(0, 0, this.grid.width, this.grid.height, 0, 1)
+      else if (pipeline === junction)
+        pass.setViewport(0, 0, this.grid.width + 1, this.grid.height + 1, 0, 1)
       // Mesh triangles cannot bend across a strip boundary. Keep their
       // rasterization native and compress only the Depth post pass.
       else if (
@@ -831,7 +868,11 @@ class GpuDisplay {
         pass.setViewport(0, 0, frame.width, frame.height, 0, 1)
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
-      if (pipeline === render || pipeline === refine)
+      if (
+        pipeline === render ||
+        pipeline === refine ||
+        pipeline === drawCorners
+      )
         pass.setBindGroup(1, this.posters.highGroup(pipeline))
       if (this.pipelines.mesh && pipeline === render)
         pass.draw(4, this.cells.length)
@@ -844,10 +885,15 @@ class GpuDisplay {
         this.blockFrames?.[this.index].coarse ?? this.coarseGroup,
         this.blockFrames ? this.targets[next][0] : this.blocks,
       )
-    const scene = shared ? refine : render
-    const group = shared
-      ? (this.blockFrames?.[next].refine ?? this.refineGroup)
-      : this.renderGroups[this.index]
+    const blocks = this.blockFrames?.[next]
+    const corners = this.extras && this.grid.size >= 3
+    if (corners) draw(junction, blocks.junction, this.extras)
+    const scene = corners ? drawCorners : shared ? refine : render
+    const group = corners
+      ? blocks.corners
+      : shared
+        ? (blocks?.refine ?? this.refineGroup)
+        : this.renderGroups[this.index]
     if (this.pipelines.post) {
       draw(scene, group, this.colors, ...output, this.edges)
       draw(this.pipelines.post, this.postGroup, color)

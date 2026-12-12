@@ -50,14 +50,14 @@ async function measure({ preset, geometry, width, height }) {
   sweep()
   await new Promise((resolve) => setTimeout(resolve, 1000))
   const { device } = display
-  const queries = device.createQuerySet({ type: 'timestamp', count: 6 })
+  const queries = device.createQuerySet({ type: 'timestamp', count: 8 })
   const resolveBuffer = device.createBuffer({
-    size: 48,
+    size: 64,
     usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.QUERY_RESOLVE,
   })
   const buffers = Array.from({ length: 8 }, () =>
     device.createBuffer({
-      size: 48,
+      size: 64,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     }),
   )
