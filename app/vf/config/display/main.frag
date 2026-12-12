@@ -1272,16 +1272,14 @@ void sortClosest(
 ) {
     if (indexIsUndefined(index) || any(equal(indices, uvec4(index)))) return;
 
-    #if DOUBLE_INDEX_POOL == 1
-        if (any(equal(indices2, uvec4(index)))) return;
-    #endif
-
     float d = candidateDistance(index, p, weightOffsetScale, prevMaxWeight);
     if (d < distances.w) {
         insertCandidate(distances, indices, d, index);
     }
     #if DOUBLE_INDEX_POOL == 1
-    else if (d < distances2.w) {
+    // The first pool’s cutoff only decreases, so a repeat from the second pool
+    // cannot enter the first. The strict distance test also excludes slot w.
+    else if (d < distances2.w && !any(equal(indices2.xyz, uvec3(index)))) {
         insertCandidate(distances2, indices2, d, index);
     }
     #endif
