@@ -81,6 +81,16 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
   probe(&pool, pixel - vec2i(radius, 0), p);
   probe(&pool, pixel + vec2i(0, radius), p);
   probe(&pool, pixel - vec2i(0, radius), p);
+  // Rapid lens motion can carry sites beyond the four axial probes.
+  // Near the lens, sample just the winner on each longer diagonal so
+  // missing sites do not cut block-sized steps into the Depth surface.
+  if (blockHistory && depth && distance(p, view.center) < 2.0 * view.radius) {
+    let step = 4 * radius;
+    consider(&pool, historyAt(pixel + vec2i(step, step)).x, p);
+    consider(&pool, historyAt(pixel - vec2i(step, step)).x, p);
+    consider(&pool, historyAt(pixel + vec2i(step, -step)).x, p);
+    consider(&pool, historyAt(pixel - vec2i(step, -step)).x, p);
+  }
   if (pool.indices.x == 0xffffffffu || view.radius == 0.0) {
     // During the intro the whole grid contracts. Seed from its current extent.
     let last = sites[u32(view.count) - 1u].center;
