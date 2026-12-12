@@ -1,5 +1,6 @@
 const PAGE_COUNT = 8
 const IDLE_SAMPLES = 50
+const STARTUP_FRAMES = 30
 
 // Zero is missing. Subtracting one leaves the page and slice in separate
 // 16-bit halves so the shader can address a poster without division.
@@ -10,6 +11,7 @@ function address(page, slice) {
 export class Posters {
   constructor(device, store, depth = false) {
     this.device = device
+    this.depth = depth
     // Depth hides most distant posters behind their frames.
     this.warmPages = depth ? 1 : 2
     this.loader = store.get('loader')
@@ -137,6 +139,24 @@ export class Posters {
       offset * 4,
       new Uint32Array([address(page, slice)]),
     )
+  }
+
+  startupLayers(requested, frame) {
+    // Depth briefly exposes distant artwork as the initial grid expands.
+    // During a burst, keep the focus and its neighbors. The GPU reports
+    // any layers still visible on the next feedback pass.
+    if (
+      !this.depth ||
+      frame > STARTUP_FRAMES ||
+      requested.length <= this.pageSize / 2
+    )
+      return requested
+    if (!this.cells.focused) return []
+    const { cols, rows, layers } = this.high
+    const nearby = this.detailTargets().map(
+      (id) => Math.floor(id / (cols * rows)) % layers,
+    )
+    return requested.filter((layer) => nearby.includes(layer))
   }
 
   trackHigh(requested) {
@@ -290,6 +310,7 @@ export class Posters {
 
   submit(onReady) {
     if (!this.feedback) return
+    const frame = this.frame
     const buffer = this.staging
     buffer.mapAsync(GPUMapMode.READ).then(
       () => {
@@ -297,13 +318,16 @@ export class Posters {
         onReady?.()
         const bits = new Uint32Array(buffer.getMappedRange())
         this.versions.forEach(({ layers }, version) => {
-          const requested = []
+          let requested = []
           const start = this.layout[version * 4 + 3]
           for (let i = 0; i < layers; i++) {
             const bit = start + i
             if (bits[bit >>> 5] & (1 << (bit & 31))) requested.push(i)
           }
-          if (version === 2) this.trackHigh(requested)
+          if (version === 2) {
+            this.trackHigh(requested)
+            requested = this.startupLayers(requested, frame)
+          }
           this.loader.requestMediaLayerLoad(version, requested)
         })
         buffer.unmap()

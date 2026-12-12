@@ -1031,16 +1031,19 @@ test.describe('WebGPU resolution', () => {
     await waitForPreview(page)
     await page.waitForFunction(() => {
       const { display, cells } = window.instance
-      return display.blocks && cells.focused
+      return (
+        display.blocks && cells.focused && display.posters.stableFrames >= 30
+      )
     })
     const selected = await page.evaluate(() => {
       const { controls, cells } = window.instance
-      controls.attach()
-      controls.selectCell(cells.focusedIndex)
+      controls.requestSelection({ index: cells.focusedIndex })
       return cells.selectedIndex
     })
+    expect(selected).toBeGreaterThanOrEqual(0)
     await page.waitForFunction(
-      () => window.instance.display.posters.stableFrames >= 30,
+      (frame) => window.instance.display.posters.frame >= frame + 30,
+      await page.evaluate(() => window.instance.display.posters.frame),
     )
     const check = () =>
       page.evaluate(async () => {
