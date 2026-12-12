@@ -29,6 +29,7 @@ export async function measureSimulation({
   const names = new Map([
     [gpu.pipeline, 'physics'],
     [pipelines.prepare, 'prepare'],
+    [pipelines.wake, 'wake'],
     [pipelines.picking, 'pick'],
     [pipelines.blockPicking, 'pick'],
     [pipelines.render, 'scene'],
