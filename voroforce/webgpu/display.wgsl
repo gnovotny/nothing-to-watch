@@ -78,10 +78,13 @@ fn distanceToSite(i: u32, p: vec2f) -> f32 {
 }
 
 fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
-  if (i >= u32(view.count) || any((*pool).indices == vec4u(i))) { return; }
+  // Chaos uses powers, so reject duplicates before computing its distance.
+  // For squared distances, let the GPU start the site load independently
+  // of the previous insertion and check duplicates only for contenders.
+  if (i >= u32(view.count) || (chaos && any((*pool).indices == vec4u(i)))) { return; }
   let d = distanceToSite(i, p);
   let old = (*pool).d;
-  if (d >= old.w) { return; }
+  if (d >= old.w || (!chaos && any((*pool).indices == vec4u(i)))) { return; }
   let before = vec4f(d) < old;
   let shift = vec4<bool>(false, before.xyz);
   (*pool).d = select(select(old, vec4f(d), before), old.xxyz, shift);
