@@ -1,4 +1,4 @@
-import cell from './cell.wgsl?raw'
+import bridgeCell from './bridge-cell.wgsl?raw'
 import {
   createComputePipeline,
   createFloatBuffer,
@@ -6,26 +6,27 @@ import {
 } from './compute'
 import shader from './lattice.wgsl?raw'
 
-const STRIDE = 5
+const bridgeLayout = { cell: bridgeCell, stride: 5 }
 
 export class GpuLattice {
-  static async create(selectFeatures) {
+  static async create(selectFeatures, layout = bridgeLayout) {
     const device = await requestDevice(selectFeatures)
     try {
       const pipeline = await createComputePipeline(
         device,
         'Lattice forces',
-        cell + shader,
+        layout.cell + shader,
       )
       // biome-ignore lint/complexity/noThisInStatic: DirectLattice shares this factory.
-      return new this(device, pipeline)
+      return new this(device, pipeline, layout.stride)
     } catch (error) {
       device.destroy()
       throw error
     }
   }
 
-  constructor(device, pipeline) {
+  constructor(device, pipeline, stride) {
+    this.stride = stride
     this.device = device
     this.pipeline = pipeline
     this.frame = device.createBuffer({
@@ -50,14 +51,15 @@ export class GpuLattice {
   }
 
   seed(cells) {
-    const state = new Float32Array(cells.length * STRIDE)
+    const { stride } = this
+    const state = new Float32Array(cells.length * stride)
     const origins = new Float32Array(cells.length * 2)
     for (let i = 0; i < cells.length; i++) {
       const cell = cells[i]
-      state[i * STRIDE] = cell.x
-      state[i * STRIDE + 1] = cell.y
-      state[i * STRIDE + 2] = cell.vx
-      state[i * STRIDE + 3] = cell.vy
+      state[i * stride] = cell.x
+      state[i * stride + 1] = cell.y
+      state[i * stride + 2] = cell.vx
+      state[i * stride + 3] = cell.vy
       origins[i * 2] = cell.ix
       origins[i * 2 + 1] = cell.iy
     }
@@ -103,7 +105,7 @@ export class GpuLattice {
   }
 
   async step(cells, frame, publish) {
-    const { device } = this
+    const { device, stride } = this
     const encoder = device.createCommandEncoder()
     const output = this.encode(encoder, cells, frame)
     this.readback ??= device.createBuffer({
@@ -120,7 +122,7 @@ export class GpuLattice {
       const data = new Float32Array(readback.getMappedRange())
       for (let i = 0; i < cells.length; i++) {
         const cell = cells[i]
-        const offset = i * STRIDE
+        const offset = i * stride
         cell.localX = cell.x = data[offset]
         cell.localY = cell.y = data[offset + 1]
         cell.initialVx = cell.vx = data[offset + 2]

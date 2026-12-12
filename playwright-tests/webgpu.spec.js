@@ -186,6 +186,9 @@ for (const [preset, count, search, format] of [
             ),
           direct:
             !display.gpu.readback &&
+            display.gpu.states.every(
+              (state) => state.size === cells.length * 16,
+            ) &&
             display.gpu.states.includes(display.previousMotion),
           failed: !!display.gpu.failure,
         }

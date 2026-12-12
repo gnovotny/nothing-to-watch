@@ -64,15 +64,18 @@ export async function prepareDisplay(config) {
     Array.isArray(count) ? count.length : Math.abs(count),
   )
   const history = formats.length === 2 ? packedHistoryShader : historyShader
-  const gpu = await DirectLattice.create((features) => {
-    const bc = 'texture-compression-bc'
-    const etc = 'texture-compression-etc2'
-    const compression =
-      media.compressionFormat === 'ktx' ? [etc, bc] : [bc, etc]
-    const format = compression.find((f) => features.has(f))
-    if (!format) throw new Error('No supported poster compression format')
-    return [format]
-  })
+  const gpu = await DirectLattice.create(
+    (features) => {
+      const bc = 'texture-compression-bc'
+      const etc = 'texture-compression-etc2'
+      const compression =
+        media.compressionFormat === 'ktx' ? [etc, bc] : [bc, etc]
+      const format = compression.find((f) => features.has(f))
+      if (!format) throw new Error('No supported poster compression format')
+      return [format]
+    },
+    { cell, stride: 4 },
+  )
   const { device } = gpu
   try {
     const module = device.createShaderModule({

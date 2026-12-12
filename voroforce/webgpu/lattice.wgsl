@@ -86,5 +86,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   velocity *= frame.damping;
   let moved = position + velocity;
-  next[i] = Cell(moved.x, moved.y, velocity.x, velocity.y, select(0.0, 1.0, pushed));
+  next[i] = updatedCell(moved, velocity, pushed);
 }
