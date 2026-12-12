@@ -13,9 +13,9 @@ fn profile(edge: f32) -> f32 {
   return maxHeight * (rim - dip);
 }
 
-// Mesh stores the distance below the crest, signed so the two sides of
+// Store the distance below the crest, signed so the two sides of
 // the rim stay distinguishable after filtering in the same R16F texture.
-fn meshSurface(edge: f32) -> f32 {
+fn encodeSurface(edge: f32) -> f32 {
   let drop = maxHeight - profile(edge);
   return select(-drop, drop, edge * profileScale > dipStart);
 }

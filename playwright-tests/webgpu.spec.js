@@ -865,6 +865,17 @@ async function checkDepthSurface(page, geometry) {
       @group(0) @binding(3) var drawn:texture_2d<u32>;
       @group(0) @binding(4) var<storage,read_write> errors:array<atomic<u32>,2>;
       @group(0) @binding(5) var ids:texture_2d<u32>;
+      // Invert the signed profile over its visible range to keep checking
+      // continuity in CSS pixels. The flat bottom saturates in R16F.
+      fn distanceFromEdge(value:f32) -> f32 {
+        var lo = 0.0;
+        var hi = 0.06;
+        for (var i = 0; i < 14; i++) {
+          let mid = (lo + hi) * 0.5;
+          if (encodeSurface(mid) < value) { lo = mid; } else { hi = mid; }
+        }
+        return lo * view.scale;
+      }
       fn nearFocus(id:u32) -> bool {
         let cols = u32(view.cols);
         let focus = u32(view.focus);
@@ -883,15 +894,13 @@ async function checkDepthSurface(page, geometry) {
         let id = textureLoad(ids,p,0).x;
         if (id == 0u || !nearFocus(id-1u)) { return; }
         let edge = textureLoad(edges,p,0).r;
-        if (mesh) {
-          // Mesh stores signed height instead of a CSS distance.
-          if (!(abs(edge) <= maxHeight)) { atomicAdd(&errors[1],1u); }
-          return;
-        }
+        if (!(abs(edge) <= maxHeight)) { atomicAdd(&errors[1],1u); }
+        if (mesh) { return; }
+        let distance = distanceFromEdge(edge);
         for (var axis = 0; axis < 2; axis++) {
           let q = p - vec2i(axis,1-axis);
           if (all(q >= vec2i(0)) && textureLoad(ids,q,0).x == id &&
-              abs(edge-textureLoad(edges,q,0).r)*view.scale > 4.0) {
+              abs(distance-distanceFromEdge(textureLoad(edges,q,0).r)) > 4.0) {
             atomicAdd(&errors[1],1u);
           }
         }

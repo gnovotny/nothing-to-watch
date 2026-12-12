@@ -143,11 +143,12 @@ export async function prepareDisplay(config) {
         site +
         view +
         sceneShader +
-        (mesh ? profileShader + meshShader : history + shader),
+        profileShader +
+        (mesh ? meshShader : history + shader),
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const coordinates = depth
-      ? `${view}const mesh = ${mesh};\n${profileShader}${traceShader}`
+      ? view + profileShader + traceShader
       : `${view}fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }`
     const blockFormat = formats.length === 2 ? 'rgba32uint' : formats[0]
     const scenePipeline = (entryPoint) =>

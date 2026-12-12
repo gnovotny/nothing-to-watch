@@ -114,7 +114,7 @@ struct MeshPixel {
   // Artwork starts at 0.02 * scale. The maximum edge distance is half
   // the tile thickness. Leave half the rim as a margin for filtering.
   if (depth && v.edgeScale < 0.02 * view.scale) {
-    return MeshPixel(vec4f(0, 0, 0, 1), v.index + 1u, meshSurface(distance / view.scale));
+    return MeshPixel(vec4f(0, 0, 0, 1), v.index + 1u, encodeSurface(distance / view.scale));
   }
   let st = clamp(uv, vec2f(0.005), vec2f(0.995));
   var image: vec3f;
@@ -147,7 +147,7 @@ struct MeshPixel {
   }
   let light = 0.26 + 0.74 * smoothstep(3, 55, width);
   let media = duotone(image, 0.75 * view.fade * (1.0 - site.weight));
-  if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, meshSurface(distance / view.scale)); }
+  if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, encodeSurface(distance / view.scale)); }
   let bevel = smoothstep(0.0, 0.03, edge) * (1.0 - smoothstep(0.03, 0.08, edge));
   let rim = vec3f(0.06,0.08,0.12) * bevel * (1.0 - uv.y);
   let color = mix(view.background + rim, media * light, mask);

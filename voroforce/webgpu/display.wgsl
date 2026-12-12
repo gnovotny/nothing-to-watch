@@ -340,7 +340,7 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
     return scenePixel(chaosColor(screen, color, t, blend), pool.indices, 0);
   }
   color = duotone(color, 0.75 * fade);
-  if (depth) { return scenePixel(color, pool.indices, edge / view.scale); }
+  if (depth) { return scenePixel(color, pool.indices, encodeSurface(edge / view.scale)); }
   color = mix(view.background, color, blend);
   if (view.debug > 0.0 && length(p - site.center) < 1.5) { color = vec3f(1, 0, 0); }
   return scenePixel(color, pool.indices, 0);

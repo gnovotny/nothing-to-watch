@@ -16,8 +16,7 @@
   // Fade the artwork into the frame where the inner slope turns away.
   // Otherwise the rim light amplifies a thin strip of compressed poster color.
   let back = max(dot(normal.xy, ray.xy), 0.0);
-  var bounds = vec2f(0.02, 0.0225);
-  if (mesh) { bounds = vec2f(meshSurface(bounds.x), meshSurface(bounds.y)); }
+  let bounds = vec2f(encodeSurface(0.02), encodeSurface(0.0225));
   let blend = smoothstep(bounds.x, bounds.y, edge) * (1.0 - smoothstep(0.02, 0.1, back));
   var color = vec3f(0.05);
   if (blend > 0.0) {

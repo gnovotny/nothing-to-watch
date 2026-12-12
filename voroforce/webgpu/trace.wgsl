@@ -2,8 +2,7 @@
 @group(0) @binding(2) var filtering: sampler;
 
 fn surfaceHeight(value: f32) -> f32 {
-  if (mesh) { return maxHeight - abs(value); }
-  return profile(value);
+  return maxHeight - abs(value);
 }
 
 // Advance rays in uncompressed coordinates. Only texture lookups warp.
