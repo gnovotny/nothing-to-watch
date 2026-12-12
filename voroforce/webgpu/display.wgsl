@@ -1,4 +1,5 @@
 @group(0) @binding(5) var history: texture_2d<u32>;
+@group(0) @binding(16) var<storage, read_write> lensShape: vec4f;
 override chaos: bool = false;
 
 fn neighbor(i: u32, x: i32, y: i32) -> u32 {
@@ -36,6 +37,26 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
     }
   }
   let span = max(hi - lo, vec2f(1));
+  // One writer per frame. Use the same neighbor midpoints as poster
+  // framing, before the focus weight artificially expands the artwork.
+  if (f32(i) == view.focus || (view.focus < 0.0 && i == 0u)) {
+    var fit = vec4f(0);
+    if (view.focus >= 0.0 && n == 8.0 && view.strength > 0.0) {
+      let extent = span * vec2f(view.aspect, 1.0);
+      let aspect = (extent.x - extent.y) / (extent.x + extent.y);
+      let bias = (sum / n - p) / span;
+      // Favor the more open side without moving the optical center.
+      let lean = 0.80 * bias / max(1.0, 10.0 * length(bias));
+      fit = vec4f(lean, clamp(0.42 * aspect, -0.09, 0.09), 0.0);
+    }
+    // Follow simulation ticks, including frames with zero or two steps.
+    let fitted = mix(fit.xyz, lensShape.xyz, view.weightDecay * view.weightDecay);
+    // Reduce the entire response during a fast turn. Clipping individual
+    // directions would put a crease in the Depth lighting.
+    let amplitude = length(fitted.xy) + abs(fitted.z);
+    let room = max(0.0, 0.18 - length(view.stretch));
+    lensShape = vec4f(fitted, min(1.0, room / max(amplitude, 0.001)));
+  }
   let width = max(max(span.x, span.y / 1.5), sqrt(view.power * weight) * 1.5);
   // Keep poster framing independent of the geometry used for edges and picks.
   let inset = (1.0 - view.softness) * view.border;

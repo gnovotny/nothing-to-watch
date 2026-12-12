@@ -27,6 +27,7 @@ import wakeShader from './wake.wgsl?raw'
 // Keep the repeated ray samples independent of the poster color lookup.
 const DEPTH_COLOR = 'rgb10a2unorm'
 const DEPTH_EDGE = 'r16float'
+const LENS_SHAPE_OFFSET = 72
 
 // Snap to pairs of canvas pixels to keep the outer sampling grid stable.
 function stripStart(center, extent, native, compact) {
@@ -370,12 +371,18 @@ class GpuDisplay {
     })
     this.previousCenter = new Float64Array(9)
     this.renderCenter = new Float64Array(9)
-    this.uniforms = new Float32Array(72)
-    this.uniforms.fill(-1, 68, 72)
+    this.uniforms = new Float32Array(LENS_SHAPE_OFFSET + 4)
+    this.uniforms.fill(-1, 68, LENS_SHAPE_OFFSET)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
+    // The focused site produces the final vec4 of View on the GPU.
+    if (!pipelines.mesh)
+      this.lensShape = this.device.createBuffer({
+        size: 16,
+        usage: storage | GPUBufferUsage.COPY_SRC,
+      })
     this.sampler = this.device.createSampler({
       minFilter: 'linear',
       magFilter: 'linear',
@@ -402,6 +409,11 @@ class GpuDisplay {
     this.wakeBindings = []
     if (this.pipelines.wake) {
       this.lens = new LensSpring()
+      this.device.queue.writeBuffer(
+        this.lensShape,
+        0,
+        this.uniforms.subarray(LENS_SHAPE_OFFSET),
+      )
       this.wake = new Wake(this.device, this.pipelines.wake, width, height)
       this.wakeBindings = [
         [14, this.wake.view],
@@ -912,6 +924,7 @@ class GpuDisplay {
           [1, { buffer: motion }],
           [2, { buffer: this.siteState }],
           [3, { buffer: this.cache }],
+          ...(this.lensShape ? [[16, { buffer: this.lensShape }]] : []),
         ]),
       )
     this.previousMotion = motion
@@ -923,6 +936,14 @@ class GpuDisplay {
     compute.setBindGroup(0, this.prepareGroups.get(motion))
     compute.dispatchWorkgroups(Math.ceil(this.cells.length / 128))
     compute.end()
+    if (this.lens)
+      encoder.copyBufferToBuffer(
+        this.lensShape,
+        0,
+        this.view,
+        LENS_SHAPE_OFFSET * 4,
+        16,
+      )
     const shared = !!this.blocks
     const next = this.targets.length === 1 ? 0 : 1 - this.index
     const compact = shared && !!this.pipelines.blockPicking

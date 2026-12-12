@@ -16,6 +16,7 @@ struct View {
   blockCount: vec2f, blockSize: f32, inverseBlockSize: f32,
   ahead: f32, weightDecay: f32, stretch: vec2f,
   extraDetailIds: vec4f,
+  lensShape: vec4f,
 }
 @group(0) @binding(0) var<uniform> view: View;
 
@@ -55,7 +56,8 @@ fn lensFalloff(delta: vec2f, lift: f32) -> f32 {
   // The spring stretches the direction of travel and squeezes across
   // it. Keep the response bounded even through repeated sharp turns.
   let axis = vec2f(axes.x - axes.y, 2.0 * direction.x * direction.y);
-  let elastic = clamp(dot(view.stretch, axis), -0.14, 0.14);
+  let fit = dot(view.lensShape.xyz, vec3f(direction, axis.x));
+  let elastic = clamp(dot(view.stretch, axis), -0.14, 0.14) + fit * view.lensShape.w;
   // Open only toward the approaching poster. During a reversal the
   // slower trails can overlap the new lead, so cap the combined reach.
   let lead = max(0.0, dot(direction, view.lead));
