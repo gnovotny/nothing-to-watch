@@ -7,7 +7,7 @@ import { GpuLattice } from './lattice'
 import meshPick from './mesh-pick.wgsl?raw'
 import meshShader from './mesh.wgsl?raw'
 import { MotionClock } from './motion-clock'
-import { MotionQuality } from './motion-quality'
+import { MotionQuality, MotionTimer } from './motion-quality'
 import packedHistoryShader from './packed-history.wgsl?raw'
 import pick from './pick.wgsl?raw'
 import { Picker } from './picking'
@@ -134,7 +134,9 @@ export async function prepareDisplay(config) {
         media.compressionFormat === 'ktx' ? [etc, bc] : [bc, etc]
       const format = compression.find((f) => features.has(f))
       if (!format) throw new Error('No supported poster compression format')
-      return [format]
+      return features.has('timestamp-query')
+        ? [format, 'timestamp-query']
+        : [format]
     },
     { cell, stride: 4 },
   )
@@ -429,6 +431,8 @@ class GpuDisplay {
       if (!shared || search === 'shared' || enoughPixels(lower))
         frames.push(lower)
       this.quality = new MotionQuality(frames)
+      if (this.device.features.has('timestamp-query'))
+        this.timer ??= new MotionTimer(this.device)
     }
     if (shared) {
       for (const frame of frames) {
@@ -725,7 +729,10 @@ class GpuDisplay {
         ]),
       )
     this.previousMotion = motion
-    const compute = encoder.beginComputePass()
+    // Time preparation through the final canvas draw on feedback frames only.
+    const quality = this.moving && this.posters.feedback && this.quality
+    const timer = quality ? this.timer : null
+    const compute = encoder.beginComputePass({ timestampWrites: timer?.start })
     compute.setPipeline(prepare)
     compute.setBindGroup(0, this.prepareGroups.get(motion))
     compute.dispatchWorkgroups(Math.ceil(this.cells.length / 128))
@@ -737,6 +744,7 @@ class GpuDisplay {
     const color = frame === this.canvas ? canvas : this.reduced
     const draw = (pipeline, group, ...targets) => {
       const pass = encoder.beginRenderPass({
+        timestampWrites: targets[0] === canvas ? timer?.end : undefined,
         colorAttachments: targets.map((texture) => ({
           view: texture.createView(),
           loadOp: 'clear',
@@ -774,12 +782,15 @@ class GpuDisplay {
     this.posters.encode(encoder)
     // Piggyback on the existing six-frame feedback readback. A callback
     // from before a resize can only affect the old quality controller.
-    const quality = this.moving && this.posters.feedback && this.quality
+    timer?.resolve(encoder, this.posters.staging)
     const start = quality && performance.now()
     this.device.queue.submit([encoder.finish()])
     this.gpu.encoder = null
     this.posters.submit(
-      quality ? () => quality.sample(performance.now() - start) : undefined,
+      quality
+        ? (data) =>
+            quality.sample(performance.now() - start, timer?.milliseconds(data))
+        : undefined,
     )
     this.frame = frame
     this.index = next

@@ -1421,7 +1421,7 @@ test.describe('WebGPU resolution', () => {
     await requirePosterSupport(page)
     await waitForPreview(page)
     await page.waitForFunction(() => window.instance.cells.focused)
-    const widths = await page.evaluate(async () => {
+    const { widths, timed, supported } = await page.evaluate(async () => {
       const { display, controls } = window.instance
       controls.attach()
       // Keep motion constant and supply deterministic completion times
@@ -1444,8 +1444,10 @@ test.describe('WebGPU resolution', () => {
         20,
       ]
       const widths = []
+      const timed = new Set()
       await new Promise((resolve) => {
-        quality.sample = () => {
+        quality.sample = (_, gpuMs) => {
+          if (gpuMs > 0) timed.add(display.frame.width)
           if (!samples.length) return
           widths.push(display.frame.width)
           sample(samples.shift())
@@ -1457,8 +1459,13 @@ test.describe('WebGPU resolution', () => {
       controls.freezePointer()
       await new Promise(requestAnimationFrame)
       widths.push(display.frame.width)
-      return widths
+      return {
+        widths,
+        timed: [...timed],
+        supported: display.device.features.has('timestamp-query'),
+      }
     })
+    if (supported) expect(timed).toEqual([2560, 1920, 3840])
     expect(widths).toEqual([
       ...Array(5).fill(2560),
       ...Array(8).fill(1920),

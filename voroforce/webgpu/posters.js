@@ -45,8 +45,10 @@ export class Posters {
         GPUBufferUsage.COPY_SRC |
         GPUBufferUsage.COPY_DST,
     })
+    // Reserve two timestamps ahead of the poster bits for motion samples.
+    this.feedbackOffset = device.features.has('timestamp-query') ? 16 : 0
     this.staging = device.createBuffer({
-      size,
+      size: size + this.feedbackOffset,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     })
     this.frame = 0
@@ -303,7 +305,7 @@ export class Posters {
         this.wanted,
         0,
         this.staging,
-        0,
+        this.feedbackOffset,
         this.wanted.size,
       )
   }
@@ -315,8 +317,9 @@ export class Posters {
     buffer.mapAsync(GPUMapMode.READ).then(
       () => {
         if (this.disposed) return
-        onReady?.()
-        const bits = new Uint32Array(buffer.getMappedRange())
+        const data = buffer.getMappedRange()
+        onReady?.(data)
+        const bits = new Uint32Array(data, this.feedbackOffset)
         this.versions.forEach(({ layers }, version) => {
           let requested = []
           const start = this.layout[version * 4 + 3]
