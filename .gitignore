@@ -39,3 +39,6 @@ public/tmp.webm
 # Local design documents
 /doc/
 /docs/
+
+# Local prototypes
+/app/prototypes/
