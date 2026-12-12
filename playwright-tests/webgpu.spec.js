@@ -301,10 +301,10 @@ for (const [preset, count, search, format] of [
     if (preset === 'depth') {
       await page.waitForFunction(() => {
         const { display, loader, cells } = window.instance
-        const { single, detailId, versions } = display.posters
+        const { single, detailIds, versions } = display.posters
         const streamed =
           versions.every((v) => v.layers === 1) || loader.loadedIndex > 3
-        return streamed && (!single || detailId === cells.focused.id)
+        return streamed && (!single || detailIds.includes(cells.focused.id))
       })
     }
     const check = async () => {
@@ -527,6 +527,71 @@ test('a delayed pick selects the original poster, including cell zero', async ({
     return [controls.cells.selectedIndex, controls.rawPosition.index]
   })
   expect(result).toEqual([0, 1])
+})
+
+test('Depth delays neighbor downloads and reuses cached detail across focus changes', async ({
+  page,
+}) => {
+  await page.goto('/?renderer=webgpu&preset=depth&cells=10000')
+  await requirePosterSupport(page)
+  await initPreview(page)
+  test.skip(
+    !(await page.evaluate(() => !!window.instance.display.posters.single)),
+    'No individual JPEGs configured',
+  )
+  await page.waitForFunction(() => {
+    const { posters } = window.instance.display
+    return (
+      posters.stableFrames >= 24 &&
+      posters
+        .detailTargets()
+        .every(
+          (id) =>
+            id == null ||
+            id >= posters.single.layers ||
+            posters.detailIds.includes(id),
+        )
+    )
+  })
+  const result = await page.evaluate(async () => {
+    const { ticker, display } = window.instance
+    ticker.kill()
+    await new Promise(requestAnimationFrame)
+    const posters = display.posters
+    posters.refresh()
+    posters.detailIds.fill(-1)
+    // Exercise a 3-column grid with a partial last row and a duplicate poster.
+    const cells = [0, 1, 2, 3, 4, 5, 3, 7].map((id) => ({ id }))
+    posters.cells = cells
+    posters.config = { lattice: { cols: 3 } }
+    const requests = []
+    posters.loadDetail = (id, layer, signal) =>
+      requests.push({ id, layer, signal })
+    const tick = (index, frames) => {
+      cells.focusedIndex = index
+      cells.focused = cells[index]
+      for (let i = 0; i < frames; i++) posters.update({ clearBuffer() {} })
+      return requests.map((r) => r.id)
+    }
+    const sweep = tick(0, 5)
+    const focus = tick(4, 23)
+    const settled = tick(4, 1)
+    for (const { id, layer } of requests.slice().reverse())
+      posters.detailIds[layer] = id
+    const cached = Array.from(posters.detailIds)
+    const previous = requests.splice(0)
+    const edge = tick(3, 24)
+    const cancelled = previous.every((r) => r.signal.aborted)
+    const replaced = requests.map((r) => cached[r.layer])
+    return { sweep, focus, settled, cached, edge, cancelled, replaced }
+  })
+  expect(result.sweep).toEqual([])
+  expect(result.focus).toEqual([4])
+  expect(result.settled).toEqual([4, 3, 5, 1, 7])
+  expect(result.cached).toEqual(result.settled)
+  expect(result.edge).toEqual([0])
+  expect(result.cancelled).toBe(true)
+  expect(result.replaced).toEqual([5])
 })
 
 test('Depth has continuous poster surfaces and picks the drawn texels', async ({

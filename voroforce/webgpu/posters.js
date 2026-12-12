@@ -10,7 +10,7 @@ function address(page, slice) {
 }
 
 export class Posters {
-  constructor(device, store) {
+  constructor(device, store, depth = false) {
     this.device = device
     this.loader = store.get('loader')
     this.cells = store.get('cells')
@@ -48,10 +48,15 @@ export class Posters {
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     })
     this.frame = 0
-    this.detailId = -1
     this.single = this.config.media.versions[3]
+    this.detailIds = new Int32Array(depth && this.single ? 5 : 1).fill(-1)
+    this.extraDetailIds = this.detailIds.subarray(1)
     this.detail = device.createTexture({
-      size: [this.single?.tileWidth ?? 1, this.single?.tileHeight ?? 1],
+      size: [
+        this.single?.tileWidth ?? 1,
+        this.single?.tileHeight ?? 1,
+        this.detailIds.length,
+      ],
       format: 'rgba8unorm',
       usage:
         GPUTextureUsage.TEXTURE_BINDING |
@@ -190,20 +195,30 @@ export class Posters {
 
   refresh() {
     this.lastFocus = undefined
+    this.lastIndex = undefined
     this.stableFrames = 0
     this.controller?.abort()
   }
 
-  // Keep just the focused JPEG. A rapid pointer sweep should not start a
-  // download for every poster crossed or replace a newer image on completion.
-  async loadDetail(id) {
-    const controller = new AbortController()
-    this.controller = controller
+  // Gather the focus first, then the four adjacent posters without wrapping rows.
+  detailTargets() {
+    const i = this.cells.focusedIndex
+    const targets = [this.cells.focused.id]
+    if (this.detailIds.length > 1) {
+      const { cols } = this.config.lattice
+      if (i % cols > 0) targets.push(this.cells[i - 1].id)
+      if (i % cols < cols - 1) targets.push(this.cells[i + 1]?.id)
+      targets.push(this.cells[i - cols]?.id, this.cells[i + cols]?.id)
+    }
+    return targets
+  }
+
+  async loadDetail(id, layer, signal) {
     const { layerSrcFormat, layerIndexStart = 0 } = this.single
     const path = layerSrcFormat.replaceAll('{INDEX}', id + layerIndexStart)
     try {
       const response = await fetch(this.config.media.baseUrl + path, {
-        signal: controller.signal,
+        signal,
       })
       if (!response.ok) return
       const bitmap = await createImageBitmap(await response.blob(), {
@@ -211,18 +226,18 @@ export class Posters {
         resizeHeight: this.detail.height,
       })
       try {
-        if (controller.signal.aborted) return
+        if (signal.aborted) return
         this.device.queue.copyExternalImageToTexture(
           { source: bitmap },
-          { texture: this.detail },
+          { texture: this.detail, origin: [0, 0, layer] },
           [bitmap.width, bitmap.height],
         )
-        this.detailId = id
+        this.detailIds[layer] = id
       } finally {
         bitmap.close()
       }
     } catch (error) {
-      if (!controller.signal.aborted) console.warn('Using atlas poster', error)
+      if (!signal.aborted) console.warn('Using atlas poster', error)
     }
   }
 
@@ -231,18 +246,35 @@ export class Posters {
       this.frame++ % 6 === 0 && this.staging.mapState === 'unmapped'
     if (this.feedback) encoder.clearBuffer(this.wanted)
     const id = this.cells.focused?.id
-    if (id !== this.lastFocus) {
+    if (id !== this.lastFocus || this.cells.focusedIndex !== this.lastIndex) {
       this.refresh()
       this.lastFocus = id
+      this.lastIndex = this.cells.focusedIndex
     }
-    if (
-      this.single &&
-      id != null &&
-      id < this.single.layers &&
-      id !== this.detailId &&
-      ++this.stableFrames === 6
-    )
-      void this.loadDetail(id)
+    if (!this.single || id == null) return
+    // Load the focus first. Wait out short pauses before fetching neighbors.
+    if (++this.stableFrames === 6) {
+      this.controller = new AbortController()
+      const targets = new Set(
+        this.detailTargets().filter(
+          (target) => target >= 0 && target < this.single.layers,
+        ),
+      )
+      this.pending = []
+      // Reserve distinct layers up front, keeping any cached target in place.
+      let layer = 0
+      for (const target of targets) {
+        if (this.detailIds.includes(target)) continue
+        while (targets.has(this.detailIds[layer])) layer++
+        if (target === id)
+          void this.loadDetail(target, layer, this.controller.signal)
+        else this.pending.push({ id: target, layer })
+        layer++
+      }
+    } else if (this.stableFrames === 24) {
+      for (const { id, layer } of this.pending)
+        void this.loadDetail(id, layer, this.controller.signal)
+    }
   }
 
   encode(encoder) {

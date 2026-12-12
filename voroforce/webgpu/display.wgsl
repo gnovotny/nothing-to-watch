@@ -17,7 +17,7 @@
 @group(0) @binding(10) var<storage, read> resident: array<u32>;
 
 @group(0) @binding(11) var<storage, read_write> wanted: array<atomic<u32>>;
-@group(0) @binding(12) var detail: texture_2d<f32>;
+@group(0) @binding(12) var detail: texture_2d_array<f32>;
 
 override depth: bool = false;
 override chaos: bool = false;
@@ -225,7 +225,14 @@ fn lookup(grid: vec4f, layer: u32, report: bool, trackUsage: bool) -> u32 {
 
 fn poster(id: u32, uv: vec2f, width: f32, report: bool) -> vec3f {
   if (view.detailId == f32(id) && width > 80.0) {
-    return textureSampleLevel(detail, filtering, uv, 0).rgb;
+    return textureSampleLevel(detail, filtering, uv, 0, 0).rgb;
+  }
+  if (depth && width > 80.0) {
+    let matches = view.extraDetailIds == vec4f(f32(id));
+    if (any(matches)) {
+      let layer = dot(select(vec4u(0), vec4u(1,2,3,4), matches), vec4u(1));
+      return textureSampleLevel(detail, filtering, uv, i32(layer), 0).rgb;
+    }
   }
   let h = atlasLayer(id, view.high);
   let m = atlasLayer(id, view.mid);

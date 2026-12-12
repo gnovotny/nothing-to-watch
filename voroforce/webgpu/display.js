@@ -249,7 +249,8 @@ class GpuDisplay {
     this.cache = this.device.createBuffer({ size: n * 32, usage: storage })
     this.previousCenter = new Float64Array(9)
     this.renderCenter = new Float64Array(9)
-    this.uniforms = new Float32Array(68)
+    this.uniforms = new Float32Array(72)
+    this.uniforms.fill(-1, 68)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -258,7 +259,7 @@ class GpuDisplay {
       minFilter: 'linear',
       magFilter: 'linear',
     })
-    this.posters = new Posters(this.device, store)
+    this.posters = new Posters(this.device, store, !!pipelines.post)
     try {
       this.resize()
     } catch (error) {
@@ -398,7 +399,7 @@ class GpuDisplay {
       ]),
       [10, { buffer: this.posters.resident }],
       [11, { buffer: this.posters.wanted }],
-      [12, this.posters.detail.createView()],
+      [12, this.posters.detail.createView({ dimension: '2d-array' })],
     ])
   }
 
@@ -578,7 +579,7 @@ class GpuDisplay {
       performance.now() / 1000,
       u.fRippleMod.value,
       this.debug ? 1 : 0,
-      this.posters.detailId,
+      this.posters.detailIds[0],
       display.scene.post.uniforms.fGrayscaleMod?.value ?? 0,
       scale,
       this.posters.feedback ? 1 : 0,
@@ -603,6 +604,7 @@ class GpuDisplay {
       ahead,
       0.9 ** steps,
     ])
+    this.uniforms.set(this.posters.extraDetailIds, 68)
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
 
