@@ -15,10 +15,10 @@ const initSharedCellMediaVersionsData = (cellOptions, config) => {
   const sharedCellMediaVersionsBuffer = arrayBuffer(
     sharedCellMediaVersionsTextureHeight *
       sharedCellMediaVersionsTextureWidth *
-      4, // Uint16Array = 2 bytes per element, but we have RG (media version & target media version)
+      2, // One byte each for the current and target media versions.
     config.multiThreading?.enabled,
   )
-  const sharedCellMediaVersions = new Uint16Array(sharedCellMediaVersionsBuffer)
+  const sharedCellMediaVersions = new Uint8Array(sharedCellMediaVersionsBuffer)
 
   return {
     sharedCellMediaVersionsBuffer,

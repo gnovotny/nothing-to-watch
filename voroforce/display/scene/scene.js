@@ -271,9 +271,9 @@ export default class Scene extends BaseScene {
       height: this.store.get('sharedCellMediaVersionsTextureHeight'),
       image: this.store.get('sharedCellMediaVersions'),
       format: this.gl.RG_INTEGER,
-      internalFormat: this.gl.RG16UI,
-      type: this.gl.UNSIGNED_SHORT,
-      // type: this.gl.UNSIGNED_INT,
+      internalFormat: this.gl.RG8UI,
+      type: this.gl.UNSIGNED_BYTE,
+      unpackAlignment: 2, // Odd-width rows still end on a two-byte boundary.
       wrapS: this.gl.CLAMP_TO_EDGE,
       wrapT: this.gl.CLAMP_TO_EDGE,
       minFilter: this.gl.NEAREST,
