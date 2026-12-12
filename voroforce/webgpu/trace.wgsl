@@ -8,8 +8,18 @@ fn profile(edge: f32) -> f32 {
   return 0.65 * (rim - dip);
 }
 
+// Advance rays in uncompressed coordinates. Only texture lookups warp.
+fn edgeUV(uv: vec2f) -> vec2f {
+  if (foveated) {
+    let start = view.strip / view.frameSize;
+    let span = stripWidth() / view.frameSize;
+    return 0.5 * (uv + clamp(uv - start, vec2f(0), span));
+  }
+  return uv;
+}
+
 fn height(uv: vec2f, limit: vec2f) -> f32 {
-  return profile(textureSampleLevel(edges, filtering, min(uv, limit), 0).r);
+  return profile(textureSampleLevel(edges, filtering, min(edgeUV(uv), limit), 0).r);
 }
 
 struct Hit {
@@ -17,8 +27,13 @@ struct Hit {
 }
 
 fn trace(pixel: vec2f) -> Hit {
-  let size = view.frameSize;
-  let u = (pixel / size * 2.0 - 1.0) * view.size / view.size.y;
+  var size = view.frameSize;
+  var point = pixel;
+  if (foveated) {
+    size = canvasSize();
+    point = expand(pixel);
+  }
+  let u = (point / size * 2.0 - 1.0) * view.size / view.size.y;
   let focus = (view.center * 2.0 - view.size) * 0.85 / view.size.y;
   let strength = 1.0 - (min(1.0, length(u - focus)) + 0.3) * (0.45 / 1.3);
   let relief = strength * strength * strength;
@@ -27,7 +42,7 @@ fn trace(pixel: vec2f) -> Hit {
   // March in texture coordinates so each height lookup stays inside the
   // active viewport and the final color and ID use the same location.
   let textureSize = vec2f(textureDimensions(edges));
-  let limit = (size - 0.5) / textureSize;
+  let limit = (view.frameSize - 0.5) / textureSize;
   let halfFrame = size * 0.5 / textureSize;
   let scale = halfFrame * view.size.y / view.size;
   let direction = vec3f(ray.xy * scale, ray.z);
@@ -42,7 +57,7 @@ fn trace(pixel: vec2f) -> Hit {
 }
 
 fn hitUV(hit: Hit) -> vec2f {
-  return clamp(hit.uv, vec2f(0), hit.limit);
+  return clamp(edgeUV(hit.uv), vec2f(0), hit.limit);
 }
 
 fn pickPixel(pixel: vec2u) -> vec2u {

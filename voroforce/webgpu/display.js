@@ -17,6 +17,13 @@ import viewShader from './view.wgsl?raw'
 const DEPTH_COLOR = 'rgb10a2unorm'
 const DEPTH_EDGE = 'r16float'
 
+// Snap to pairs of canvas pixels to keep the outer sampling grid stable.
+function stripStart(center, extent, native, compact) {
+  const span = 2 * compact - native
+  const start = (center * native) / extent - span / 2
+  return Math.min(native - span, Math.max(0, 2 * Math.round(start / 2)))
+}
+
 class DirectLattice extends GpuLattice {
   reset(refresh, lattice) {
     if (!refresh) return
@@ -62,7 +69,9 @@ function historyFormats(count) {
 
 export async function prepareDisplay(config) {
   const { cells: count, media } = config
-  const { fastSearch, preset } = config.display.renderer
+  const { fastSearch, preset, resolution } = config.display.renderer
+  const foveated = resolution === 'foveated'
+  const view = `const foveated = ${foveated};\n${viewShader}`
   const depth = preset === 'depth'
   const formats = historyFormats(
     Array.isArray(count) ? count.length : Math.abs(count),
@@ -83,12 +92,12 @@ export async function prepareDisplay(config) {
   const { device } = gpu
   try {
     const module = device.createShaderModule({
-      code: cell + site + viewShader + history + shader,
+      code: cell + site + view + history + shader,
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const coordinates = depth
-      ? viewShader + traceShader
-      : 'fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }'
+      ? view + traceShader
+      : `${view}fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }`
     const [prepare, render, picking, post, present] = await Promise.all([
       device.createComputePipelineAsync({
         layout: 'auto',
@@ -134,7 +143,7 @@ export async function prepareDisplay(config) {
         vertex: { module, entryPoint: 'vertex' },
         fragment: {
           module: device.createShaderModule({
-            code: viewShader + presentShader,
+            code: view + presentShader,
           }),
           entryPoint: 'present',
           targets: [{ format }],
@@ -195,16 +204,15 @@ class GpuDisplay {
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     this.ids = this.device.createBuffer({ size: n * 4, usage: storage })
     this.cache = this.device.createBuffer({ size: n * 32, usage: storage })
-    this.uniforms = new Float32Array(56)
+    this.uniforms = new Float32Array(60)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
-    if (pipelines.post)
-      this.pickView = this.device.createBuffer({
-        size: this.uniforms.byteLength,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      })
+    this.pickView = this.device.createBuffer({
+      size: this.uniforms.byteLength,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    })
     this.sampler = this.device.createSampler({
       minFilter: 'linear',
       magFilter: 'linear',
@@ -216,14 +224,25 @@ class GpuDisplay {
     this.picker.reset()
     this.previousMotion = null
     this.center = null
+    this.strip = [0, 0]
     const { width, height, pixelRatio } = this.dimensions
     this.canvas.width = Math.max(1, Math.round(width * pixelRatio))
     this.canvas.height = Math.max(1, Math.round(height * pixelRatio))
     const pixels = this.canvas.width * this.canvas.height
     const resolution = this.config.display.renderer.resolution
+    // Native detail over the middle third of each axis, half density outside.
+    this.foveatedFrame =
+      resolution === 'foveated'
+        ? {
+            width: Math.ceil((this.canvas.width * 2) / 3),
+            height: Math.ceil((this.canvas.height * 2) / 3),
+          }
+        : null
+    this.sceneSize = this.foveatedFrame ?? this.canvas
     const adaptive =
-      resolution === 'adaptive' ||
-      (resolution !== 'full' && pixels >= 2560 * 1440)
+      !this.foveatedFrame &&
+      (resolution === 'adaptive' ||
+        (resolution !== 'full' && pixels >= 2560 * 1440))
     const scale = pixels >= 3840 * 2160 ? 2 / 3 : 0.75
     this.motionFrame = adaptive
       ? {
@@ -231,7 +250,7 @@ class GpuDisplay {
           height: Math.round(this.canvas.height * scale),
         }
       : null
-    this.frame = this.canvas
+    this.frame = this.sceneSize
     this.fastFrames = 0
     this.reduced?.destroy()
     this.reduced = this.presentGroup = null
@@ -268,6 +287,7 @@ class GpuDisplay {
         [12, this.posters.detail.createView()],
       ]),
     )
+    this.pickBindings = [{ binding: 0, resource: { buffer: this.pickView } }]
     if (this.pipelines.post) {
       this.colors?.destroy()
       this.edges?.destroy()
@@ -280,15 +300,14 @@ class GpuDisplay {
         [2, this.sampler],
         [3, this.colors.createView()],
       ])
-      this.depthBindings = [
-        { binding: 0, resource: { buffer: this.pickView } },
+      this.pickBindings.push(
         { binding: 1, resource: edges },
         { binding: 2, resource: this.sampler },
-      ]
+      )
     }
   }
 
-  target(format, size = this.canvas) {
+  target(format, size = this.sceneSize) {
     return this.device.createTexture({
       size: [size.width, size.height],
       format,
@@ -298,6 +317,7 @@ class GpuDisplay {
   }
 
   nextFrame() {
+    if (this.foveatedFrame) return this.outputFrame(this.foveatedFrame)
     if (!this.motionFrame) return this.canvas
     const controls = this.store.get('controls')
     const speed = controls?.pointer.speedScale ?? 0
@@ -311,12 +331,16 @@ class GpuDisplay {
     this.fastFrames = speed >= 0.7 ? this.fastFrames + 1 : 0
     if (this.fastFrames < 3) return this.canvas
 
+    return this.outputFrame(this.motionFrame)
+  }
+
+  outputFrame(frame) {
     // Depth writes its final color in a separate pass, so it can use a
     // smaller target. Other presets share a pass with full-size history.
     if (!this.reduced) {
       this.reduced = this.target(
         this.pipelines.format,
-        this.pipelines.post ? this.motionFrame : this.canvas,
+        this.pipelines.post ? frame : this.sceneSize,
       )
       this.presentGroup = this.group(this.pipelines.present, [
         [0, { buffer: this.view }],
@@ -324,7 +348,7 @@ class GpuDisplay {
         [2, this.sampler],
       ])
     }
-    return this.motionFrame
+    return frame
   }
 
   group(pipeline, entries) {
@@ -358,6 +382,13 @@ class GpuDisplay {
     this.center[5] += (strength - this.center[5]) * 0.075
     const radius = u.fCenterForceBulgeRadius.value * scale
     const zoom = 0.5 * u.fCenterForceBulgeStrength.value
+    const previousStrip = this.strip
+    if (this.foveatedFrame) {
+      this.strip = [
+        stripStart(x, width, this.canvas.width, frame.width),
+        stripStart(y, height, this.canvas.height, frame.height),
+      ]
+    }
     this.uniforms.set([
       width,
       height,
@@ -392,7 +423,7 @@ class GpuDisplay {
           resolution *
           cellScale *
           u.fPixelSearchRadiusMod.value *
-          this.frame.width) /
+          (this.foveatedFrame ? this.canvas.width : this.frame.width)) /
           (1.208 * this.canvas.width),
       ),
       performance.now() / 1000,
@@ -414,6 +445,8 @@ class GpuDisplay {
       frame.height,
       this.frame.width,
       this.frame.height,
+      ...this.strip,
+      ...previousStrip,
     ])
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
@@ -423,8 +456,8 @@ class GpuDisplay {
     if (!encoder || this.gpu.failure) return
     this.posters.update(encoder)
     const frame = this.nextFrame()
-    // Depth picks retrace the displayed frame before its edges are overwritten.
-    if (this.pickView && this.picker.requests.length && this.previousMotion)
+    // Picks use the projection of the frame still on screen.
+    if (this.picker.requests.length && this.previousMotion)
       this.device.queue.writeBuffer(this.pickView, 0, this.uniforms)
     this.updateView(frame)
     const { prepare, render } = this.pipelines
@@ -445,10 +478,10 @@ class GpuDisplay {
         this.targets[this.index],
         this.previousMotion,
         this.dimensions,
-        this.frame,
+        this.canvas,
         this.cache,
         this.store.get('controls')?.pinnedPosition?.index,
-        this.depthBindings,
+        this.pickBindings,
       )
     }
     this.previousMotion = motion

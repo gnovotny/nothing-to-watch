@@ -5,7 +5,6 @@
 // Clamp to the final texel center so filtering cannot touch the unused area.
 @fragment fn present(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let size = vec2f(textureDimensions(image));
-  let canvas = round(view.size * view.pixelRatio);
-  let source = min(pixel.xy * (view.frameSize / canvas), view.frameSize - 0.5);
+  let source = sourcePixel(pixel.xy);
   return textureSampleLevel(image, filtering, source / size, 0);
 }

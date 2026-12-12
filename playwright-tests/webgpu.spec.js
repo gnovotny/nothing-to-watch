@@ -177,7 +177,7 @@ for (const [preset, count, search, format] of [
         })
         return {
           format: display.targets[0].map((t) => t.format).join('+'),
-          displaced: !!display.depthBindings,
+          displaced: !!display.edges,
           valid:
             ids.length === 4 &&
             (!large || ids.every((i) => i > 0xffff)) &&
@@ -308,8 +308,86 @@ test('GPU picks preserve click order when readbacks finish out of order', async 
   expect(order).toEqual([1, 2, 1])
 })
 
-test.describe('WebGPU motion resolution', () => {
+test.describe('WebGPU resolution', () => {
   test.use({ viewport: { width: 1291, height: 727 }, deviceScaleFactor: 2 })
+
+  test('foveated picks match the rendered IDs as the focus moves', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      if (!window.GPUDevice) return
+      const create = GPUDevice.prototype.createTexture
+      GPUDevice.prototype.createTexture = function (desc) {
+        if (desc.format === 'rgba16uint') desc.usage |= GPUTextureUsage.COPY_SRC
+        return create.call(this, desc)
+      }
+    })
+    await page.goto(
+      '/?renderer=webgpu&preset=minimal&cells=10000&resolution=foveated',
+    )
+    await requirePosterSupport(page)
+    await initPreview(page)
+    await page.waitForFunction(() => window.instance.cells.focused)
+    const start = await page.evaluate(() => {
+      const { controls, display } = window.instance
+      controls.attach()
+      controls.options.freezeOnJolt = controls.options.freezeOnShake = false
+      controls.rawPosition = { x: 1220, y: 540 }
+      return display.strip[0]
+    })
+    await page.waitForFunction(
+      (x) => Math.abs(window.instance.display.strip[0] - x) > 20,
+      start,
+    )
+    const results = await page.evaluate(async () => {
+      const { display, canvas } = window.instance
+      const { device, frame } = display
+      // Independently locate the texel on either side of each native strip.
+      function texel(pixel, native, compact, start) {
+        if (pixel < start) return Math.floor(pixel / 2)
+        if (pixel < start + 2 * compact - native) return pixel - start / 2
+        return compact - Math.ceil((native - pixel) / 2)
+      }
+      const samples = []
+      for (const [x, y] of [
+        [0, 0],
+        [1291, 727],
+        [2581, 1453],
+      ]) {
+        const [left, top] = display.strip
+        const origin = [
+          texel(x, canvas.width, frame.width, left),
+          texel(y, canvas.height, frame.height, top),
+        ]
+        const texture = display.targets[display.index][0]
+        const buffer = device.createBuffer({
+          size: 8,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        })
+        const encoder = device.createCommandEncoder()
+        encoder.copyTextureToBuffer({ texture, origin }, { buffer }, [1, 1])
+        device.queue.submit([encoder.finish()])
+        const [ids] = await Promise.all([
+          display.getPositionCellIndices({ x: x / 2, y: y / 2 }),
+          buffer.mapAsync(GPUMapMode.READ),
+        ])
+        samples.push({
+          picked: Array.from(ids),
+          rendered: Array.from(
+            new Uint16Array(buffer.getMappedRange()),
+            (id) => id - 1,
+          ),
+        })
+        buffer.destroy()
+      }
+      return { samples, size: [frame.width, frame.height] }
+    })
+    expect(results.size).toEqual([1722, 970])
+    for (const { picked, rendered } of results.samples) {
+      expect(rendered[0]).toBeGreaterThanOrEqual(0)
+      expect(picked).toEqual(rendered)
+    }
+  })
 
   for (const preset of ['depth', 'minimal']) {
     test(`${preset} keeps the canvas and picks stable across high-DPI resolution changes`, async ({

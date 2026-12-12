@@ -12,7 +12,8 @@ struct Pick {
 @group(0) @binding(7) var<storage, read> sites: array<Site>;
 
 @compute @workgroup_size(1) fn main() {
-  let indices = readHistory(image, vec2i(pickPixel(request.xy)));
+  let source = sourcePixel(vec2f(request.xy) + 0.5);
+  let indices = readHistory(image, vec2i(pickPixel(vec2u(source))));
   result.indices = indices;
   for (var k = 0; k < 4; k++) {
     if (indices[k] < arrayLength(&states)) {

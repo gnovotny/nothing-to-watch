@@ -12,5 +12,29 @@ struct View {
   posterScale: f32, mediaWeight: f32, softness: f32, force: f32,
   smoothBulge: vec2f, slowBulge: vec2f,
   frameSize: vec2f, historySize: vec2f,
+  strip: vec2f, previousStrip: vec2f,
 }
 @group(0) @binding(0) var<uniform> view: View;
+
+fn canvasSize() -> vec2f {
+  return round(view.size * view.pixelRatio);
+}
+
+// The native strip has one sample per pixel. Outside it, pairs share a
+// sample. Snap the strip to even pixels so moving it leaves both grids fixed.
+fn stripWidth() -> vec2f {
+  return 2.0 * view.frameSize - canvasSize();
+}
+
+fn compress(pixel: vec2f, start: vec2f) -> vec2f {
+  return 0.5 * (pixel + clamp(pixel - start, vec2f(0), stripWidth()));
+}
+
+fn expand(pixel: vec2f) -> vec2f {
+  return 2.0 * pixel - clamp(pixel - 0.5 * view.strip, vec2f(0), stripWidth());
+}
+
+fn sourcePixel(pixel: vec2f) -> vec2f {
+  if (foveated) { return compress(pixel, view.strip); }
+  return min(pixel * (view.frameSize / canvasSize()), view.frameSize - 0.5);
+}

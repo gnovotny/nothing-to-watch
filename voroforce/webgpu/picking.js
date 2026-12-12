@@ -47,10 +47,10 @@ export class Picker {
     [image, highBits],
     states,
     dimensions,
-    frame,
+    canvas,
     cache,
     pinned,
-    depthBindings = [],
+    pickBindings,
   ) {
     const { device, pipeline } = this
     for (const request of this.requests) {
@@ -58,18 +58,14 @@ export class Picker {
       this.encoded.push(slot)
       slot.request = request
       request.pinned = pinned
-      // Match the texel under the center of the presented canvas pixel.
-      const coord = (v, extent, native, active) => {
-        const pixel = Math.floor((v * native) / extent)
-        const source = Math.floor(((pixel + 0.5) * active) / native)
-        return Math.max(0, Math.min(active - 1, source))
-      }
+      const coord = (v, extent, native) =>
+        Math.max(0, Math.min(native - 1, Math.floor((v * native) / extent)))
       device.queue.writeBuffer(
         slot.pixel,
         0,
         new Uint32Array([
-          coord(request.x, dimensions.width, image.width, frame.width),
-          coord(request.y, dimensions.height, image.height, frame.height),
+          coord(request.x, dimensions.width, canvas.width),
+          coord(request.y, dimensions.height, canvas.height),
           pinned ?? -1,
           0,
         ]),
@@ -81,7 +77,7 @@ export class Picker {
         device.createBindGroup({
           layout: pipeline.getBindGroupLayout(0),
           entries: [
-            ...depthBindings,
+            ...pickBindings,
             { binding: 3, resource: image.createView() },
             ...(highBits
               ? [{ binding: 9, resource: highBits.createView() }]

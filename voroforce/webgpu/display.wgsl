@@ -90,7 +90,9 @@ fn consider(pool: ptr<function, Pool>, i: u32, p: vec2f) {
 }
 
 fn historyAt(pixel: vec2i) -> vec4u {
-  let samplePixel = clamp(pixel, vec2i(0), vec2i(view.historySize) - 1);
+  var coord = pixel;
+  if (foveated) { coord = vec2i(floor(compress(vec2f(pixel) + 0.5, view.previousStrip))); }
+  let samplePixel = clamp(coord, vec2i(0), vec2i(view.historySize) - 1);
   return readHistory(history, samplePixel);
 }
 
@@ -231,11 +233,16 @@ fn poster(id: u32, uv: vec2f, width: f32, pixel: vec2u) -> vec3f {
 
 // Shade the web in the same pass as the posters. Derivatives provide the
 // surface normal without additional neighbor searches or texture reads.
-fn chaosColor(media: vec3f, edge: f32, width: f32) -> vec3f {
+fn chaosColor(screen: vec2f, media: vec3f, edge: f32, width: f32) -> vec3f {
   let radius = max(1.0, sqrt(width * view.scale) * 0.044);
   let t = max(edge, 0.0) / radius;
   let relief = sin(min(t, 1.0) * 3.14159);
-  let normal = normalize(vec3f(dpdx(relief), dpdy(relief), 0.75));
+  var slope = vec2f(dpdx(relief), dpdy(relief));
+  if (foveated) {
+    // Keep lighting consistent where adjacent samples span two pixels.
+    slope /= vec2f(dpdx(screen.x), dpdy(screen.y)) * view.pixelRatio;
+  }
+  let normal = normalize(vec3f(slope, 0.75));
   let cool = max(dot(normal, normalize(vec3f(-1,-1,2))), 0.0);
   let warm = max(dot(normal, normalize(vec3f(1,1,2))), 0.0);
   let light = vec3f(0.5,0.7,1) * cool + vec3f(1,0.7,0.5) * warm;
@@ -267,7 +274,13 @@ fn blendZoom(a: f32, b: f32) -> f32 {
 }
 
 @fragment fn fragment(@builtin(position) pixel: vec4f) -> Fragment {
-  let screen = pixel.xy * (view.size / view.frameSize);
+  var screen = pixel.xy * (view.size / view.frameSize);
+  var priorPixel = vec2i(pixel.xy * (view.historySize / view.frameSize));
+  if (foveated) {
+    let native = expand(pixel.xy);
+    screen = native * (view.size / canvasSize());
+    priorPixel = vec2i(native);
+  }
   let delta = screen - view.center;
   var zoom = 0.0;
   if (view.radius > 0.0 && view.strength > 0.0) {
@@ -282,7 +295,6 @@ fn blendZoom(a: f32, b: f32) -> f32 {
   }
   let p = screen - delta * zoom;
   // A scale transition still seeds from the last displayed scene.
-  let priorPixel = vec2i(pixel.xy * (view.historySize / view.frameSize));
   let pool = search(priorPixel, p);
   let site = sites[pool.indices.x];
   var edge = 1e10;
@@ -306,7 +318,7 @@ fn blendZoom(a: f32, b: f32) -> f32 {
   let fade = view.fade * (1.0 - site.weight);
   if (chaos) {
     color = mix(color, view.background, 0.5 * fade);
-    return scenePixel(chaosColor(color, edge, site.width), pool.indices, 0);
+    return scenePixel(chaosColor(screen, color, edge, site.width), pool.indices, 0);
   }
   color = duotone(color, 0.75 * fade);
   if (depth) { return scenePixel(color, pool.indices, edge / view.scale); }
