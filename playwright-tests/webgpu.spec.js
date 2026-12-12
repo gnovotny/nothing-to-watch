@@ -1113,7 +1113,7 @@ async function startWake(page) {
 async function checkDepthSurface(page, geometry, mode) {
   const resolution = mode === 'adaptive-foveated' ? mode : 'full'
   await page.goto(
-    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=${resolution}&geometry=${geometry}${mode === 'analytic' ? '&depthMode=analytic' : ''}`,
+    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&search=full&resolution=${resolution}&geometry=${geometry}${mode === 'analytic' ? '&depthMode=analytic' : ''}`,
   )
   await requirePosterSupport(page)
   await waitForPreview(page)
@@ -1587,9 +1587,11 @@ test.describe('WebGPU resolution', () => {
   for (const [preset, query, shared, count = 50000, compact = false] of [
     ['minimal', '', true, 50000, true],
     ['chaos', '', true],
-    ['minimal', '', false, 110000],
+    ['minimal', '', true, 100000, true],
+    ['minimal', '', false, 160000],
     ['depth', '', true, 50000, true],
-    ['depth', '', false, 110000],
+    ['depth', '', true, 100000, true],
+    ['depth', '', false, 160000],
     ['depth', '&search=full', false],
     ['mobile', '', false],
     ['minimal', '&search=full', false],
@@ -1644,7 +1646,11 @@ test.describe('WebGPU resolution', () => {
       await check(2582, shared)
       if (shared) {
         await page.setViewportSize({ width: 800, height: 450 })
-        await check(1600, false)
+        await check(1600, compact)
+        await page.setViewportSize({ width: 640, height: 360 })
+        await check(1280, compact && count === 50000)
+        await page.setViewportSize({ width: 639, height: 360 })
+        await check(1278, false)
         await page.setViewportSize({ width: 960, height: 540 })
         await check(1920, true)
       }
@@ -2195,7 +2201,9 @@ test.describe('WebGPU resolution', () => {
       await page.waitForFunction(() => window.instance.cells.focused)
       await page.evaluate(holdPointerMotion)
       await page.waitForFunction(() => {
-        const { display, canvas } = window.instance
+        const { controls, display, canvas } = window.instance
+        // Startup focus can detach the synthetic pointer before motion starts.
+        if (controls.isDetached()) controls.attach()
         return display.frame.width < canvas.width
       })
       const moving = await page.evaluate(async () => {

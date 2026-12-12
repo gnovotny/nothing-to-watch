@@ -507,10 +507,13 @@ class GpuDisplay {
     this.renderGroups = this.targets.map((target) =>
       this.sceneGroup(render, this.pipelines.mesh ? [] : target),
     )
-    // Choose once per resize using the normal motion viewport. Require
-    // at least 1080p and an average of 20 pixels per poster.
-    const enoughPixels = ({ width, height }) =>
-      width * height >= Math.max(1920 * 1080, 20 * this.cells.length)
+    // Compact history pays off at 720p with at least 14 pixels per site.
+    // Keep the existing gate for per-pixel history and foveated sampling.
+    const minimumPixels =
+      this.pipelines.blockPicking && !this.pipelines.foveated
+        ? Math.max(1280 * 720, 14 * this.cells.length)
+        : Math.max(1920 * 1080, 20 * this.cells.length)
+    const enoughPixels = ({ width, height }) => width * height >= minimumPixels
     const forced = search === 'shared' || search === 'blocks'
     // Foveated Depth still uses per-pixel history and retains its 4K gate.
     const foveatedDepth = this.pipelines.post && this.pipelines.foveated
