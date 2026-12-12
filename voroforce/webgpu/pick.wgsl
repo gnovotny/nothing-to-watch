@@ -4,15 +4,15 @@ struct Pick {
   motion: array<vec4f, 5>,
   weights: vec4f,
 }
-@group(0) @binding(0) var image: texture_2d<u32>;
-@group(0) @binding(1) var<storage, read> states: array<Cell>;
-@group(0) @binding(2) var<uniform> request: vec4u;
-@group(0) @binding(3) var<storage, read_write> result: Pick;
+@group(0) @binding(3) var image: texture_2d<u32>;
+@group(0) @binding(4) var<storage, read> states: array<Cell>;
+@group(0) @binding(5) var<uniform> request: vec4u;
+@group(0) @binding(6) var<storage, read_write> result: Pick;
 
-@group(0) @binding(4) var<storage, read> sites: array<Site>;
+@group(0) @binding(7) var<storage, read> sites: array<Site>;
 
 @compute @workgroup_size(1) fn main() {
-  let indices = textureLoad(image, request.xy, 0) - 1u;
+  let indices = textureLoad(image, pickPixel(request.xy), 0) - 1u;
   result.indices = indices;
   for (var k = 0; k < 4; k++) {
     if (indices[k] < arrayLength(&states)) {

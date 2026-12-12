@@ -8,6 +8,7 @@ import { Picker } from './picking'
 import { Posters } from './posters'
 import presentShader from './present.wgsl?raw'
 import site from './site.wgsl?raw'
+import traceShader from './trace.wgsl?raw'
 import viewShader from './view.wgsl?raw'
 
 class DirectLattice extends GpuLattice {
@@ -66,6 +67,9 @@ export async function prepareDisplay(config) {
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const targets = [{ format }, { format: historyFormat }]
+    const coordinates = depth
+      ? viewShader + traceShader
+      : 'fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }'
     const [prepare, render, picking, post, present] = await Promise.all([
       device.createComputePipelineAsync({
         layout: 'auto',
@@ -85,17 +89,21 @@ export async function prepareDisplay(config) {
           targets: depth ? [{ format: 'rgba16float' }, targets[1]] : targets,
         },
       }),
-      createComputePipeline(device, 'Pick cells', cell + site + pick),
+      createComputePipeline(
+        device,
+        'Pick cells',
+        cell + site + coordinates + pick,
+      ),
       depth &&
         device.createRenderPipelineAsync({
           layout: 'auto',
           vertex: { module, entryPoint: 'vertex' },
           fragment: {
             module: device.createShaderModule({
-              code: viewShader + depthShader,
+              code: coordinates + depthShader,
             }),
             entryPoint: 'fragment',
-            targets,
+            targets: [{ format }],
           },
         }),
       device.createRenderPipelineAsync({
@@ -169,6 +177,11 @@ class GpuDisplay {
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
+    if (pipelines.post)
+      this.pickView = this.device.createBuffer({
+        size: this.uniforms.byteLength,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      })
     this.sampler = this.device.createSampler({
       minFilter: 'linear',
       magFilter: 'linear',
@@ -231,17 +244,18 @@ class GpuDisplay {
     )
     if (this.pipelines.post) {
       this.surface?.destroy()
-      this.visible?.destroy()
       this.surface = this.target('rgba16float')
-      this.visible = this.target(this.pipelines.historyFormat)
-      this.postGroups = this.targets.map((t) =>
-        this.group(this.pipelines.post, [
-          [0, { buffer: this.view }],
-          [1, this.surface.createView()],
-          [2, t.createView()],
-          [3, this.sampler],
-        ]),
-      )
+      const surface = this.surface.createView()
+      this.postGroup = this.group(this.pipelines.post, [
+        [0, { buffer: this.view }],
+        [1, surface],
+        [2, this.sampler],
+      ])
+      this.depthBindings = [
+        { binding: 0, resource: { buffer: this.pickView } },
+        { binding: 1, resource: surface },
+        { binding: 2, resource: this.sampler },
+      ]
     }
   }
 
@@ -377,6 +391,9 @@ class GpuDisplay {
     if (!encoder || this.gpu.failure) return
     this.posters.update(encoder)
     const frame = this.nextFrame()
+    // Depth picks retrace the displayed frame before its surface is overwritten.
+    if (this.pickView && this.picker.requests.length && this.previousMotion)
+      this.device.queue.writeBuffer(this.pickView, 0, this.uniforms)
     this.updateView(frame)
     const { prepare, render } = this.pipelines
     if (!this.prepareGroups.has(motion))
@@ -393,12 +410,13 @@ class GpuDisplay {
     if (this.previousMotion) {
       this.picker.encode(
         encoder,
-        this.visible ?? this.targets[this.index],
+        this.targets[this.index],
         this.previousMotion,
         this.dimensions,
         this.frame,
         this.cache,
         this.store.get('controls')?.pinnedPosition?.index,
+        this.depthBindings,
       )
     }
     this.previousMotion = motion
@@ -426,14 +444,7 @@ class GpuDisplay {
       pass.end()
     }
     draw(render, this.renderGroups[this.index], this.surface ?? color, output)
-    // History stays in scene coordinates. Only picks follow the displaced image.
-    if (this.visible)
-      draw(
-        this.pipelines.post,
-        this.postGroups[1 - this.index],
-        color,
-        this.visible,
-      )
+    if (this.pipelines.post) draw(this.pipelines.post, this.postGroup, color)
     if (color !== canvas)
       draw(this.pipelines.present, this.presentGroup, canvas)
     this.posters.encode(encoder)

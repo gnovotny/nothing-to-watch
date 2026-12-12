@@ -172,7 +172,7 @@ for (const [preset, count, search, format] of [
         const ids = await display.getPositionCellIndices(position)
         return {
           format: display.targets[0].format,
-          displaced: !!display.visible,
+          displaced: !!display.depthBindings,
           valid:
             ids.length === 4 &&
             new Set(ids).size === 4 &&

@@ -42,7 +42,16 @@ export class Picker {
     return slot
   }
 
-  encode(encoder, image, states, dimensions, frame, cache, pinned) {
+  encode(
+    encoder,
+    image,
+    states,
+    dimensions,
+    frame,
+    cache,
+    pinned,
+    depthBindings = [],
+  ) {
     const { device, pipeline } = this
     for (const request of this.requests) {
       const slot = this.slots.find((s) => !s.request) ?? this.createSlot()
@@ -72,11 +81,12 @@ export class Picker {
         device.createBindGroup({
           layout: pipeline.getBindGroupLayout(0),
           entries: [
-            { binding: 0, resource: image.createView() },
-            { binding: 1, resource: { buffer: states } },
-            { binding: 2, resource: { buffer: slot.pixel } },
-            { binding: 3, resource: { buffer: slot.output } },
-            { binding: 4, resource: { buffer: cache } },
+            ...depthBindings,
+            { binding: 3, resource: image.createView() },
+            { binding: 4, resource: { buffer: states } },
+            { binding: 5, resource: { buffer: slot.pixel } },
+            { binding: 6, resource: { buffer: slot.output } },
+            { binding: 7, resource: { buffer: cache } },
           ],
         }),
       )
