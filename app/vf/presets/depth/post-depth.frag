@@ -133,18 +133,12 @@ float bpHm(vec3 p, float rmMod) {
     return -p.z - (h - 1.)*rmMod*rmMod*rmMod;
 }
 
-// normal function
-vec3 nr(in vec3 p, float rmMod) {
-    // attempt to speed up compiler time by contriving a break
-    float sgn = 1.;
-    vec3 e = vec3(.0025, 0, 0), mp = e.zzz;// Spalmer's clever zeroing.
-    for (int i = 0; i<6; i++){
-        mp.x += bpHm(p + sgn*e, rmMod)*sgn;
-        sgn = -sgn;
-        if ((i&1)==1){ mp = mp.yzx; e = e.zxy; }
-    }
-
-    return normalize(mp);
+vec3 nr(vec3 p, float rmMod) {
+    const vec2 stepXY = vec2(.0025, 0.);
+    float dx = bpHm(p + stepXY.xyy, rmMod) - bpHm(p - stepXY.xyy, rmMod);
+    float dy = bpHm(p + stepXY.yxy, rmMod) - bpHm(p - stepXY.yxy, rmMod);
+    // The height map depends only on XY, so only -p.z changes along Z.
+    return normalize(vec3(dx, dy, -2. * stepXY.x));
 }
 
 void main(){
