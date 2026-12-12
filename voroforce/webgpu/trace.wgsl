@@ -45,6 +45,17 @@ fn trace(pixel: vec2f) -> Hit {
   let limit = (view.frameSize - 0.5) / textureSize;
   let halfFrame = size * 0.5 / textureSize;
   let scale = halfFrame * view.size.y / view.size;
+  let outer = smoothstep(0.78, 1.0, radius);
+  let compression = mix(1.0, 0.32, outer);
+  if (analyticDepth) {
+    // Project onto the poster floor near focus and the rim farther out.
+    // The ray's lateral slope is (u - focus) / 2. Only lighting needs
+    // the local bevel, so the projection stays smooth across steep edges.
+    let plane = mix(0.98, 0.4, smoothstep(0.0, 0.75, radius));
+    let travel = strength + plane * relief;
+    let uv = halfFrame + scale * (origin.xy + (u - focus) * 0.5 * travel);
+    return Hit(uv, limit, scale, relief * compression * 0.7, ray);
+  }
   let direction = vec3f(ray.xy * scale, ray.z);
   var p = vec3f(origin.xy * scale + halfFrame, origin.z) + direction * (1.0 - strength);
   // Oblique rays can skip narrow ridges and leave speckles. Start closer
@@ -56,8 +67,6 @@ fn trace(pixel: vec2f) -> Hit {
   // Beyond the focus neighborhood, compress relief below the crest.
   // Shorter lateral travel lets oblique rays converge in fewer steps
   // without jumping across narrow rims. Match the lighting to that depth.
-  let outer = smoothstep(0.78, 1.0, radius);
-  let compression = mix(1.0, 0.32, outer);
   let march = vec3f(direction.xy * compression, direction.z);
   let stride = mix(0.28, mix(0.16, 0.25, outer), peripheral) * strength;
   let steps = mix(40.0 * strength, mix(28.0, 12.0, outer), peripheral);

@@ -821,16 +821,18 @@ test('Depth delays neighbor downloads and reuses cached detail across focus chan
 })
 
 for (const geometry of ['voronoi', 'mesh']) {
-  test(`Depth ${geometry} picks the drawn texels and validates the surface`, async ({
-    page,
-  }) => {
-    await checkDepthSurface(page, geometry)
-  })
+  for (const mode of ['default', 'analytic']) {
+    test(`Depth ${geometry} ${mode} picks the drawn texels and validates the surface`, async ({
+      page,
+    }) => {
+      await checkDepthSurface(page, geometry, mode)
+    })
+  }
 }
 
-async function checkDepthSurface(page, geometry) {
+async function checkDepthSurface(page, geometry, mode) {
   await page.goto(
-    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=full&geometry=${geometry}`,
+    `/?noLoaderUI=1&renderer=webgpu&preset=depth&cells=10000&resolution=full&geometry=${geometry}${mode === 'analytic' ? '&depthMode=analytic' : ''}`,
   )
   await requirePosterSupport(page)
   await waitForPreview(page)
@@ -839,7 +841,7 @@ async function checkDepthSurface(page, geometry) {
       window.instance.cells.focused &&
       window.instance.display.posters.frame > 60,
   )
-  const [mismatches, cracks] = await page.evaluate(async () => {
+  const [mismatches, cracks, analytic] = await page.evaluate(async () => {
     const { default: view } = await import('/voroforce/webgpu/view.wgsl?raw')
     const { default: profile } = await import(
       '/voroforce/webgpu/profile.wgsl?raw'
@@ -854,6 +856,7 @@ async function checkDepthSurface(page, geometry) {
       const foveated=false;
       ${view}
       const mesh=${display.pipelines.mesh};
+      const analyticDepth=${display.pipelines.analyticDepth};
       ${profile}
       ${trace}
       @vertex fn vertex(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
@@ -964,8 +967,12 @@ async function checkDepthSurface(page, geometry) {
     await read.mapAsync(GPUMapMode.READ)
     const error = await device.popErrorScope()
     if (error) throw error
-    return Array.from(new Uint32Array(read.getMappedRange()))
+    return [
+      ...new Uint32Array(read.getMappedRange()),
+      display.pipelines.analyticDepth,
+    ]
   })
+  expect(analytic).toBe(mode === 'analytic')
   expect(mismatches).toBe(0)
   expect(cracks).toBe(0)
 }

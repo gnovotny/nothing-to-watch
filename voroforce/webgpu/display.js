@@ -114,6 +114,7 @@ export async function prepareDisplay(config) {
         (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
   const view = `const foveated = ${foveated};\n${viewShader}`
   const depth = preset === 'depth'
+  const analyticDepth = depth && config.display.renderer.analyticDepth === true
   const formats = mesh
     ? ['r32uint']
     : historyFormats(Array.isArray(count) ? count.length : Math.abs(count))
@@ -148,7 +149,7 @@ export async function prepareDisplay(config) {
     })
     const format = navigator.gpu.getPreferredCanvasFormat()
     const coordinates = depth
-      ? view + profileShader + traceShader
+      ? `${view}${profileShader}const analyticDepth = ${analyticDepth};\n${traceShader}`
       : `${view}fn pickPixel(pixel: vec2u) -> vec2u { return pixel; }`
     const blockFormat = formats.length === 2 ? 'rgba32uint' : formats[0]
     const scenePipeline = (entryPoint) =>
@@ -245,6 +246,7 @@ export async function prepareDisplay(config) {
       createDisplay: (store) =>
         new GpuDisplay(store, gpu, {
           mesh,
+          analyticDepth,
           foveated,
           prepare,
           render,

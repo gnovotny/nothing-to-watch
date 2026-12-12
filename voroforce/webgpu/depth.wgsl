@@ -17,7 +17,9 @@
   // Otherwise the rim light amplifies a thin strip of compressed poster color.
   let back = max(dot(normal.xy, ray.xy), 0.0);
   let bounds = vec2f(encodeSurface(0.02), encodeSurface(0.0225));
-  let blend = smoothstep(bounds.x, bounds.y, edge) * (1.0 - smoothstep(0.02, 0.1, back));
+  // Direct projection leaves more artwork visible along the inside wall.
+  let fade = select(vec2f(0.02, 0.1), vec2f(0.08, 0.30), analyticDepth);
+  let blend = smoothstep(bounds.x, bounds.y, edge) * (1.0 - smoothstep(fade.x, fade.y, back));
   var color = vec3f(0.05);
   if (blend > 0.0) {
     let sample = textureSampleLevel(colors, filtering, uv, 0);
@@ -26,7 +28,9 @@
   // Keep the center of each poster readable. Tint only the sloped rims.
   let facing = clamp(dot(normal, -ray), 0.0, 1.0);
   let fresnel = pow(1.0 - facing, 4.0);
-  let rim = relief * (vec3f(0, 1.5, 5) * fresnel + vec3f(24, 1.5, 1) * back);
+  // Keep the warm reflection on the frame as the poster comes into view.
+  let reflection = select(back, back * (1.0 - 0.86 * blend), analyticDepth);
+  let rim = relief * (vec3f(0, 1.5, 5) * fresnel + vec3f(24, 1.5, 1) * reflection);
   let shadow = min(1.6 * pow(surfaceHeight(edge) + 0.02, 0.8), 1.0);
   let shine = pow(facing, 8.0) * (1.0 + normal.z);
   // Soft directional light keeps detail on the shaded side of the basin.
