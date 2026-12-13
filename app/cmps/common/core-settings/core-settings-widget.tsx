@@ -16,6 +16,7 @@ import {
   supportsMesh,
 } from '../../../vf/consts'
 import { Button, type ButtonProps } from '../../ui/button'
+import { Label } from '../../ui/label'
 import { AnimateDimensionsChange } from '../animate-dimensions-change'
 import { FadeTransition } from '../fade-transition'
 import { Selector } from '../selector'
@@ -23,6 +24,7 @@ import { CellLimitSelector } from './cell-limit-selector'
 import { PresetSelector } from './preset-selector'
 
 export function CoreSettingsWidget({
+  children,
   showEngine = false,
   className = '',
   onSubmit,
@@ -30,6 +32,7 @@ export function CoreSettingsWidget({
   submitProps,
   submitVisibility = 'dirty',
 }: {
+  children?: ReactNode
   showEngine?: boolean
   className?: string
   onSubmit?: () => void
@@ -193,44 +196,47 @@ export function CoreSettingsWidget({
           />
         </div>
       )}
-      {meshAvailable && geometry === 'mesh' && (
-        <div className='space-y-1 max-md:hidden'>
-          <div className='flex items-center gap-3'>
-            <label htmlFor='mesh-rounding' className='font-semibold'>
-              Mesh rounding
-            </label>
-            <input
-              id='mesh-rounding'
-              type='range'
-              min={0}
-              max={MAX_MESH_ROUNDING}
-              value={meshRounding}
-              onChange={(event) => setRounding(event.target.value)}
-              className='min-w-0 flex-1 cursor-pointer accent-current'
-            />
-            <input
-              aria-label='Mesh rounding value'
-              type='number'
-              min={0}
-              max={MAX_MESH_ROUNDING}
-              value={rounding}
-              onChange={(event) => setRounding(event.target.value)}
-              onBlur={() => setRounding(String(meshRounding))}
-              className='w-18 rounded-md border border-current/30 bg-transparent px-2 py-1 text-right tabular-nums'
-            />
-          </div>
-          <p className='text-right text-xs opacity-75'>
-            0 square · 50 classic · {DEFAULT_MESH_ROUNDING} default ·{' '}
-            {MAX_MESH_ROUNDING} maximum
-          </p>
-        </div>
-      )}
       <CellLimitSelector
         className='max-md:hidden'
         value={cellLimit}
         onValueChange={setCellLimit}
         mobile={preset === VOROFORCE_PRESET.mobile}
       />
+      {children && (
+        <fieldset
+          className='flex flex-wrap items-center gap-x-6 gap-y-4'
+          aria-label='Additional settings'
+        >
+          {children}
+          {activeGeometry === 'mesh' && (
+            <div
+              className='flex items-center gap-2 max-md:hidden'
+              title={`0 square · 50 classic · ${DEFAULT_MESH_ROUNDING} default · ${MAX_MESH_ROUNDING} maximum`}
+            >
+              <Label htmlFor='mesh-rounding'>Mesh rounding</Label>
+              <input
+                id='mesh-rounding'
+                type='range'
+                min={0}
+                max={MAX_MESH_ROUNDING}
+                value={meshRounding}
+                onChange={(event) => setRounding(event.target.value)}
+                className='h-4 w-24 cursor-pointer accent-current'
+              />
+              <input
+                aria-label='Mesh rounding value'
+                type='number'
+                min={0}
+                max={MAX_MESH_ROUNDING}
+                value={rounding}
+                onChange={(event) => setRounding(event.target.value)}
+                onBlur={() => setRounding(String(meshRounding))}
+                className='w-15 rounded-md border border-current/30 bg-transparent px-1 text-right text-sm tabular-nums'
+              />
+            </div>
+          )}
+        </fieldset>
+      )}
       <FadeTransition
         transitionOptions={{
           initialEntered: submitVisibility === 'always',

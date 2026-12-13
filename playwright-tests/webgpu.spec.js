@@ -721,8 +721,13 @@ for (const gpu of [true, false]) {
     ).toBeChecked()
     await expect(page.locator('#minimal')).toBeChecked()
     await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
-    if (gpu) await expect(page.locator('#chaos')).toBeDisabled()
-    else {
+    if (gpu) {
+      await expect(page.locator('#chaos')).toBeDisabled()
+      await page.locator('label[for="mesh"]').click()
+      await expect(page.locator('#mesh')).toBeChecked()
+      await expect(page.getByText('Mesh rounding')).toHaveCount(0)
+      await page.locator('label[for="voronoi"]').click()
+    } else {
       await expect(page.locator('#chaos')).toBeEnabled()
       await expect(page.getByText('Geometry', { exact: true })).toHaveCount(0)
     }
@@ -1017,6 +1022,9 @@ test('geometry survives preset changes and applying settings clears link overrid
   const number = page.getByRole('spinbutton', { name: 'Mesh rounding value' })
   await expect(slider).toBeHidden()
   await page.locator('label[for="mesh"]').click()
+  const additional = page.getByRole('group', { name: 'Additional settings' })
+  await expect(additional.locator('#mesh-rounding')).toBeVisible()
+  await expect(additional.getByText('Cell seeds')).toBeVisible()
   await expect(number).toHaveValue('145')
   await slider.press('End')
   await expect(number).toHaveValue('200')

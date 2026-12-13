@@ -84,8 +84,7 @@ export const Settings = () => {
           <CoreSettingsWidget
             showEngine
             onSubmit={() => window.location.reload()}
-          />
-          <div className='flex flex-row flex-wrap gap-6'>
+          >
             {canChangeTheme && (
               <div className='flex flex-row items-center gap-2'>
                 <Switch
@@ -166,7 +165,7 @@ export const Settings = () => {
               />
               <Label htmlFor='fullscreen'>Fullscreen</Label>
             </div>
-          </div>
+          </CoreSettingsWidget>
         </div>
       </ScrollArea>
     </Modal>
