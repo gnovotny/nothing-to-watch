@@ -90,29 +90,18 @@ export enum CELL_LIMIT {
   sm = 25000,
   md = 50000,
   lg = 100000,
+  xl = 200000,
+  xxl = 500000,
 }
 
 export const CELL_LIMIT_ITEMS = [
-  {
-    value: CELL_LIMIT.xxs,
-    label: '5,000',
-  },
-  {
-    value: CELL_LIMIT.xs,
-    label: '10,000',
-  },
-  {
-    value: CELL_LIMIT.sm,
-    label: '25,000',
-  },
-  {
-    value: CELL_LIMIT.md,
-    label: '50,000',
-  },
-  {
-    value: CELL_LIMIT.lg,
-    label: '100,000',
-  },
-]
+  CELL_LIMIT.xxs,
+  CELL_LIMIT.xs,
+  CELL_LIMIT.sm,
+  CELL_LIMIT.md,
+  CELL_LIMIT.lg,
+  CELL_LIMIT.xl,
+  CELL_LIMIT.xxl,
+].map((value) => ({ value, label: `${value / 1000}k` }))
 
 export const OBSCURE_VISUAL_DEFECTS = true

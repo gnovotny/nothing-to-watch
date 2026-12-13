@@ -29,9 +29,9 @@ export function CellLimitSelector({
         Films
       </div>
       <Selector
-        className={cn('md:grow', selectorClassName)}
+        className={cn('gap-2 md:grow', selectorClassName)}
         itemClassName={cn(
-          'flex items-center justify-center rounded-lg py-1 text-center text-sm leading-none md:text-xs xl:text-sm',
+          'flex items-center justify-center rounded-lg px-1 py-1 text-center text-sm leading-none md:text-xs xl:text-sm',
           selectorItemClassName,
         )}
         value={String(value)}

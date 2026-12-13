@@ -715,10 +715,13 @@ for (const gpu of [true, false]) {
     await page.goto('/')
     if (gpu) await requirePosterSupport(page)
     await expect(page.getByText('Your device')).toHaveCount(0)
-    await expect(page.getByText('10,000', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('10k', { exact: true })).toHaveCount(0)
     await expect(
-      page.getByRole('radio', { name: gpu ? '50,000' : '25,000', exact: true }),
+      page.getByRole('radio', { name: gpu ? '50k' : '25k', exact: true }),
     ).toBeChecked()
+    for (const name of ['200k', '500k']) {
+      await expect(page.getByRole('radio', { name, exact: true })).toBeEnabled()
+    }
     await expect(page.locator('#minimal')).toBeChecked()
     await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
     if (gpu) {
