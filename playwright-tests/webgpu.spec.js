@@ -1049,9 +1049,7 @@ test('Engine settings restrict Chaos and persist the applied renderer', async ({
   const chaos = page.locator('label[for="chaos"]')
   await expect(chaos).toHaveCSS('cursor', 'not-allowed')
   await chaos.hover()
-  await expect(page.getByRole('tooltip')).toHaveText(
-    'Only available in WebGL and Voronoi',
-  )
+  await expect(page.getByRole('tooltip')).toHaveText('Only available in WebGL')
   await page.locator('label[for="webgl"]').click()
   await expect(page.getByText('Geometry', { exact: true })).toHaveCount(0)
   await chaos.click()

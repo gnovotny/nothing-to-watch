@@ -16,7 +16,7 @@ const processPresetItem = (
   return {
     description: presetItem.description,
     disabled: blocked || presetItem.disabled,
-    disabledReason: blocked ? 'Only available in WebGL and Voronoi' : undefined,
+    disabledReason: blocked ? 'Only available in WebGL' : undefined,
     label: (
       <>
         {presetItem.videoSrc && (
