@@ -2705,3 +2705,54 @@ test('rapid arrow taps and Enter target the destination through mode changes', a
     start + 1,
   )
 })
+
+test('touch cancellation, taps and pinches coexist with mouse selection', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Touch injection uses Chrome DevTools')
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setTouchEmulationEnabled', {
+    enabled: true,
+    maxTouchPoints: 5,
+  })
+  await page.goto(
+    '/?renderer=webgpu&preset=minimal&geometry=voronoi&cells=50000&noLoaderUI=1&disableUI=1',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(
+    () =>
+      window.instance.controls.pinnedIsFocused() &&
+      window.instance.ticker.elapsed > 900,
+  )
+  const { width, height } = page.viewportSize()
+  const x = width / 2,
+    y = height / 2
+  const send = (type, ...offsets) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: offsets.map((dx, id) => ({ x: x + dx, y, id })),
+    })
+  const selected = () =>
+    page.evaluate(() => window.instance.cells.selectedIndex)
+  await send('touchStart', 0)
+  await send('touchMove', 80)
+  await send('touchCancel')
+  await page.waitForFunction(() => !window.instance.controls.isTouching)
+  expect(await selected()).toBeUndefined()
+  await send('touchStart', 0)
+  await send('touchEnd')
+  await page.waitForFunction(() => window.instance.controls.hasSelection())
+  const poster = await selected()
+  await send('touchStart', -100, 100)
+  await send('touchMove', -98, 98)
+  await send('touchEnd')
+  expect(await selected()).toBe(poster)
+  await send('touchStart', -100, 100)
+  await send('touchMove', -70, 70)
+  await send('touchEnd')
+  await page.waitForFunction(() => !window.instance.controls.hasSelection())
+  await page.mouse.click(x, y)
+  await page.waitForFunction(() => window.instance.controls.hasSelection())
+})

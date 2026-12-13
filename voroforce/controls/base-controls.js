@@ -280,15 +280,16 @@ export default class BaseControls extends CustomEventTarget {
     this.container.addEventListener('pointerout', this.boundOnPointerOut)
 
     if (isTouchDevice) {
-      // Add touch events first to ensure they fire before pointer events
-      this.container.addEventListener('touchstart', this.boundOnTouchStart)
+      this.container.addEventListener('touchstart', this.boundOnTouchStart, {
+        passive: false,
+      })
       this.container.addEventListener('touchmove', this.boundOnTouchMove)
       this.container.addEventListener('touchend', this.boundOnTouchEnd)
-    } else {
-      this.container.addEventListener('pointerdown', this.boundOnPointerDown)
-      this.container.addEventListener('pointerup', this.boundOnPointerUp)
-      this.container.addEventListener('pointercancel', this.boundOnBlur)
+      this.container.addEventListener('touchcancel', this.boundOnBlur)
     }
+    this.container.addEventListener('pointerdown', this.boundOnPointerDown)
+    this.container.addEventListener('pointerup', this.boundOnPointerUp)
+    this.container.addEventListener('pointercancel', this.boundOnBlur)
 
     this.container.addEventListener('click', this.boundOnPointerClick)
     this.container.addEventListener('pointermove', this.boundOnPointerMove)
@@ -305,11 +306,11 @@ export default class BaseControls extends CustomEventTarget {
       this.container.removeEventListener('touchmove', this.boundOnTouchMove)
       this.container.removeEventListener('touchstart', this.boundOnTouchStart)
       this.container.removeEventListener('touchend', this.boundOnTouchEnd)
-    } else {
-      this.container.removeEventListener('pointerdown', this.boundOnPointerDown)
-      this.container.removeEventListener('pointerup', this.boundOnPointerUp)
-      this.container.removeEventListener('pointercancel', this.boundOnBlur)
+      this.container.removeEventListener('touchcancel', this.boundOnBlur)
     }
+    this.container.removeEventListener('pointerdown', this.boundOnPointerDown)
+    this.container.removeEventListener('pointerup', this.boundOnPointerUp)
+    this.container.removeEventListener('pointercancel', this.boundOnBlur)
   }
 
   isResizing = false

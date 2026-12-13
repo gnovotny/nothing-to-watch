@@ -13,6 +13,9 @@ const { pow, sqrt } = Math
 const MAX_SPEED_HISTORY = 10
 const RESUME_TICKS = 6
 const CLICK_TOLERANCE = 6
+const TAP_TOLERANCE = 10
+const PINCH_SLOP = 6
+const PINCH_EXIT_ZOOM = 0.08
 const ARROW_REPEAT_MS = 150
 const ARROW_DIRECTIONS = {
   ArrowUp: 'up',
@@ -23,6 +26,10 @@ const ARROW_DIRECTIONS = {
 const WHEEL_EASE_MS = 32
 const WHEEL_EXIT_PX = 40
 const WHEEL_GAP_MS = 150
+
+function distanceBetweenTouches([a, b]) {
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+}
 
 function updateAverageSpeed(history, speed) {
   history.push(speed)
@@ -36,6 +43,7 @@ function updateAverageSpeed(history, speed) {
 export default class Controls extends BaseControls {
   reset() {
     super.reset()
+    this.resetTouch()
     this.cancelPress()
     this.resumeOnMove = false
     this.resumeTicks = 0
@@ -395,6 +403,7 @@ export default class Controls extends BaseControls {
   }
 
   onPointerDown(e) {
+    if (e.pointerType === 'touch') return
     this.stopWheelZoom()
     this.detachGestureHandler?.reset()
     if (this.isTouching) return
@@ -419,7 +428,7 @@ export default class Controls extends BaseControls {
   }
 
   onPointerMove(e) {
-    if (this.isPinching) return
+    if (this.isPinching || e.pointerType === 'touch') return
 
     super.onPointerMove(e, this.press ? CLICK_TOLERANCE : undefined)
     if (this.press && this.pointer.down && !this.pointer.dragging) return
@@ -446,6 +455,7 @@ export default class Controls extends BaseControls {
   }
 
   onPointerOut(event) {
+    if (event.pointerType === 'touch') return
     if (event.relatedTarget && this.container.contains(event.relatedTarget))
       return
     super.onPointerOut(event)
@@ -458,6 +468,7 @@ export default class Controls extends BaseControls {
   }
 
   handlePointerOut() {
+    this.resetTouch()
     this.stopWheelZoom()
     this.cancelPress()
     // Discard the exit sample and pending hover reads. Motion outside
@@ -484,6 +495,7 @@ export default class Controls extends BaseControls {
   }
 
   onPointerClick(e) {
+    if (e.pointerType === 'touch' || this.isTouching) return
     const press = this.press
     this.press = null
     if (this.isPinching || this.cancelledPress) return
@@ -496,7 +508,10 @@ export default class Controls extends BaseControls {
       this.pointer.dragging = false
       return
     }
-    this.logger?.debug('onPointerClick')
+    this.commitClick(e, press)
+  }
+
+  commitClick(e, press) {
     this.updateRawPositionFromEvent(e)
 
     // Readback may finish after another pointer move or a change of focus.
@@ -693,71 +708,92 @@ export default class Controls extends BaseControls {
     }
   }
 
-  onTouchStart(e) {
-    this.logger?.debug('onTouchStart')
-    this.isTouching = true
+  resetTouch() {
+    this.isTouching = false
+    this.isPinching = false
+    this.tap = null
+    this.pinch = null
+  }
 
+  onTouchStart(e) {
+    // Own the gesture through the last lift, including on hybrid devices.
+    // Suppress the browser's synthesized mouse click.
+    e.preventDefault()
+    this.stopWheelZoom()
+    this.detachGestureHandler?.reset()
+    this.isTouching = true
     if (e.touches.length === 1) {
-      // Single touch - let pointer events handle it
+      const { clientX: x, clientY: y } = e.touches[0]
+      this.tap = {
+        x,
+        y,
+        pick:
+          this.options.focusMargin && !this.isResizing
+            ? this.display.getPositionCellIndices({ x, y })
+            : undefined,
+      }
       return
     }
-
-    // Multi-touch gestures
-    if (e.touches.length === 2) {
-      this.handlePinchGesture(e.touches)
+    this.tap = null
+    if (this.isPinching) {
+      this.pinch = null
+      return
     }
-
-    e.preventDefault() // Prevent pointer events for multi-touch
+    this.isPinching = true
+    if (e.touches.length === 2 && this.options.zoom) {
+      this.pinch = { start: distanceBetweenTouches(e.touches), zoom: this.zoom }
+    }
   }
 
   onTouchMove(e) {
-    if (e.touches.length === 1) {
-      // Single touch - let pointer events handle it
+    if (!this.isTouching) return
+    if (this.isPinching) {
+      if (this.pinch && e.touches.length === 2)
+        this.handlePinchGesture(e.touches)
       return
     }
+    if (e.touches.length !== 1) return
+    const touch = e.touches[0]
+    if (this.tap && this.withinTap(touch)) return
+    this.tap = null
+    this.onPointerMove(touch)
+  }
 
-    // Multi-touch gestures
-    if (e.touches.length === 2) {
-      this.handlePinchGesture(e.touches)
-    }
-
-    e.preventDefault() // Prevent pointer events for multi-touch
+  withinTap(touch) {
+    return (
+      Math.hypot(touch.clientX - this.tap.x, touch.clientY - this.tap.y) <=
+      TAP_TOLERANCE
+    )
   }
 
   onTouchEnd(e) {
-    super.onTouchEnd(e)
-    this.isPinching = false
-    this.lastPinchDistance = undefined
+    // A remaining finger after a pinch must not take over the pointer.
+    this.pinch = null
+    if (e.touches.length) return
+    const touch = e.changedTouches[0]
+    const tap = this.tap && this.withinTap(touch) ? this.tap : null
+    this.resetTouch()
+    if (tap) this.commitClick(touch, tap)
   }
 
   handlePinchGesture(touches) {
-    this.stopWheelZoom()
-    this.isPinching = true
-    this.logger?.debug('onPinch')
-
-    if (!this.options.zoom) return
-
-    const touch1 = touches[0]
-    const touch2 = touches[1]
-
-    const distance = Math.hypot(
-      touch1.clientX - touch2.clientX,
-      touch1.clientY - touch2.clientY,
-    )
-
-    if (this.lastPinchDistance) {
-      const pinchRatio = distance / this.lastPinchDistance
-      const deltaScale = Math.abs(pinchRatio - 1) * 2
-
-      this.zoom =
-        pinchRatio > 1
-          ? Math.min(this.options.zoomMax, this.zoom + deltaScale)
-          : Math.max(this.options.zoomMin, this.zoom - deltaScale)
-
-      this.handleZoom(this.zoom)
+    // Measure from the original span, independent of event rate. Crossing
+    // a mode boundary consumes the gesture until both fingers lift.
+    const { start, zoom } = this.pinch
+    const delta = distanceBetweenTouches(touches) - start
+    if (!start) return
+    const travel = Math.sign(delta) * Math.max(0, Math.abs(delta) - PINCH_SLOP)
+    const next = zoom + (2 * travel) / start
+    const { zoomMin, zoomMax } = this.options
+    this.pointer.zoom = this.zoom = Math.min(zoomMax, Math.max(zoomMin, next))
+    if (this.hasSelection()) {
+      if (next <= zoomMin - PINCH_EXIT_ZOOM) {
+        this.pinch = null
+        this.deselect()
+      }
+    } else if (next >= zoomMax) {
+      if (this.requestSelection(this.pointer) != null) this.pinch = null
     }
-
-    this.lastPinchDistance = distance
   }
 
   zoom = 1
@@ -815,21 +851,6 @@ export default class Controls extends BaseControls {
     this.wheelFrame = undefined
     this.wheelOut = 0
     this.zoom = this.pointer.zoom
-  }
-
-  handleZoom(zoom) {
-    this.logger?.debug('zoom', zoom)
-    this.pointer.zoom = zoom
-
-    if (!this.hasSelection()) {
-      if (zoom >= this.options.zoomMax) {
-        this.requestSelection(this.pointer)
-      }
-    } else {
-      if (zoom <= this.options.zoomMin) {
-        this.deselect()
-      }
-    }
   }
 
   resetZoom() {

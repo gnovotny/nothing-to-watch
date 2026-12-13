@@ -310,3 +310,72 @@ test('a moving border cannot steal keyboard focus after arrival', async () => {
   await Promise.resolve()
   expect(c.cells.focusedIndex).toBe(0)
 })
+
+function touches(...xs) {
+  return {
+    touches: xs.map((clientX) => ({ clientX, clientY: 200 })),
+    preventDefault() {},
+  }
+}
+
+function lift(x, ...remaining) {
+  return { ...touches(...remaining), changedTouches: touches(x).touches }
+}
+
+test('a small finger wobble taps the original poster, but returning after a drag never taps', async () => {
+  const { controls: c } = desktopControls()
+  c.options.focusMargin = 2
+  let index = 0
+  c.display.getPositionCellIndices = async () => [index]
+  c.onTouchStart(touches(300))
+  c.onTouchMove(touches(340))
+  expect(c.rawPosition.x).toBe(340)
+  c.onTouchMove(touches(300))
+  c.onTouchEnd(lift(300))
+  await Promise.resolve()
+  expect(c.hasSelection()).toBe(false)
+  c.onTouchStart(touches(300))
+  index = 1
+  c.onTouchMove(touches(307))
+  expect(c.rawPosition.x).toBe(300)
+  c.onTouchEnd(lift(307))
+  await Promise.resolve()
+  expect(c.cells.selectedIndex).toBe(0)
+})
+
+test('pinch zoom follows total span and the last finger cannot drag or tap', async () => {
+  const { controls: c } = desktopControls()
+  c.onTouchStart(touches(200))
+  c.onTouchStart(touches(200, 400))
+  c.onTouchMove(touches(190, 410))
+  c.onTouchMove(touches(180, 420))
+  expect(c.pointer.zoom).toBeCloseTo(1.34)
+  c.onTouchMove(touches(200, 400))
+  expect(c.pointer.zoom).toBe(1)
+  c.onTouchEnd(lift(400, 200))
+  c.onTouchMove(touches(100))
+  expect(c.isTouching).toBe(true)
+  expect(c.rawPosition.x).toBe(300)
+  c.onTouchEnd(lift(100))
+  await Promise.resolve()
+  expect(c.isTouching).toBe(false)
+  expect(c.hasSelection()).toBe(false)
+})
+
+test('one pinch switches modes only once and slight inward jitter keeps Select', () => {
+  const { controls: c } = desktopControls()
+  c.pointer.index = 0
+  c.onTouchStart(touches(200, 400))
+  c.onTouchMove(touches(150, 450))
+  expect(c.hasSelection()).toBe(true)
+  c.onTouchMove(touches(250, 350))
+  c.onTouchEnd(lift(250))
+  expect(c.hasSelection()).toBe(true)
+  c.onTouchStart(touches(200, 400))
+  c.onTouchMove(touches(205, 395))
+  expect(c.hasSelection()).toBe(true)
+  c.onTouchMove(touches(220, 380))
+  expect(c.hasSelection()).toBe(false)
+  c.onTouchMove(touches(150, 450))
+  expect(c.hasSelection()).toBe(false)
+})
