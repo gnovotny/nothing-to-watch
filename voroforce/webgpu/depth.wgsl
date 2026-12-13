@@ -40,24 +40,37 @@
   // Keep the center of each poster readable. Tint only the sloped rims.
   let facing = clamp(dot(normal, -ray), 0.0, 1.0);
   let fresnel = pow(1.0 - facing, 4.0);
-  // Keep the warm reflection on the frame as the poster comes into view.
-  let reflection = select(back, back * (1.0 - 0.86 * blend), analyticDepth);
-  let rim = relief * (vec3f(0, 1.5, 5) * fresnel + vec3f(24, 1.5, 1) * reflection);
-  let shadow = min(1.6 * pow(surfaceHeight(edge) + 0.02, 0.8), 1.0);
-  let shine = pow(facing, 8.0) * (1.0 + normal.z);
-  // Soft directional light keeps detail on the shaded side of the basin.
-  let key = dot(normal.xy, vec2f(0.6, 0.8));
-  let diffuse = 0.68 + key * (0.42 + 0.14 * key);
+  let frame = 1.0 - blend;
+  let crest = clamp(surfaceHeight(edge) / maxHeight, 0.0, 1.0);
+  let shadow = crest * (1.4 - 0.4 * crest);
+  // The upper left is open to a broad cool light. A dimmer bounce
+  // reaches the opposite wall. Keep the floor neutral under the artwork.
+  let key = dot(normal.xy, vec2f(-0.55, -0.835));
+  let diffuse = 0.68 + key * (0.25 + 0.12 * key);
   let ambient = diffuse * smoothstep(-1.0, 1.0, -normal.z);
   let lighting = mix(shadow, 1.0, blend) * ambient;
-  // Catch the light on the curved frame without washing out the artwork.
-  let glint = max(0.0, 0.8 * key - 0.6 * normal.z);
+  let shine = pow(facing, 8.0) * (1.0 + normal.z);
+  let cool = vec3f(0.46, 0.72, 1.0);
+  let warm = vec3f(1.0, 0.61, 0.36);
+  let sky = max(0.0, 0.84 * key - 0.54 * normal.z);
+  let bounce = max(0.0, -0.70 * key - 0.71 * normal.z);
+  let reflected = pow(bounce, 6.0);
+  // Let the raised lip catch light along its length. Reduce contrast
+  // on compressed, distant rims where a glint can be just one pixel.
+  let crown = crest * crest;
+  let reflection = cool * (0.34 * pow(sky, 8.0) + 0.075 * fresnel + 0.18 * crown * max(0.0, key))
+                 + warm * (0.095 * reflected + 0.14 * back + 0.10 * crown * max(0.0, -key));
+  let exposure = relief * (0.24 + 1.2 * relief);
+  // The inner wall reflects the sky back into the recess. Let artwork
+  // show through it and keep front-facing poster centers clear.
+  let glaze = blend * (1.0 + normal.z) * reflected;
   // A passing crest catches the rim facing it. Keep the glint off the
   // artwork and let it vanish with the local wave slope.
   let catchLight = max(0.0, dot(normal.xy, wave));
   let travelling = 0.36 * catchLight * catchLight * (-normal.z);
-  let frameLight = (0.08 * pow(glint, 12.0) + travelling) * relief * (1.0 - blend) * shadow;
-  let lit = (color * (1.0 + rim) + 0.4 * shine) * lighting + vec3f(0.75, 0.86, 1.0) * frameLight;
+  let frameLight = (reflection * exposure + cool * travelling * relief) * frame * shadow;
+  let lit = (color + 0.4 * shine) * lighting + frameLight
+          + (color + 0.17) * cool * glaze * relief * 2.6;
   // Ease bright reflections toward white without dimming the poster underneath.
   let knee = max(color * lighting, vec3f(0.75));
   let excess = max(lit - knee, vec3f(0.0));
