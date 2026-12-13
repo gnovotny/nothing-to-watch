@@ -144,9 +144,15 @@ export async function prepareDisplay(config) {
   const density = mesh ? 0 : crowding(cellCount, preset)
   const formats = mesh ? ['r32uint'] : historyFormats(cellCount)
   const history = formats.length === 2 ? packedHistoryShader : historyShader
+  // Depth rims need room on both sides of a poster. Aim for the local
+  // spacing of a 75k grid, limiting the displacement on very dense grids.
+  const focusSpread =
+    depth && !mesh
+      ? Math.min(1.4, Math.max(0, Math.sqrt(cellCount / 75000) - 1))
+      : 0
   const gpu = await DirectLattice.create(
     displayFeatures(automatic, media.compressionFormat),
-    { cell, stride: 4 },
+    { cell, stride: 4, constants: { focusSpread } },
   )
   const { device } = gpu
   try {

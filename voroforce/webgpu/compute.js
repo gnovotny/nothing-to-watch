@@ -18,13 +18,14 @@ export function createFloatBuffer(device, label, usage, data) {
   return buffer
 }
 
-export function createComputePipeline(device, label, code) {
+export function createComputePipeline(device, label, code, constants) {
   return device.createComputePipelineAsync({
     label,
     layout: 'auto',
     compute: {
       module: device.createShaderModule({ label, code }),
       entryPoint: 'main',
+      constants,
     },
   })
 }

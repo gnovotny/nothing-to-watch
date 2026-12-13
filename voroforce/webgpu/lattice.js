@@ -16,6 +16,7 @@ export class GpuLattice {
         device,
         'Lattice forces',
         layout.cell + shader,
+        layout.constants,
       )
       // biome-ignore lint/complexity/noThisInStatic: DirectLattice shares this factory.
       return new this(device, pipeline, layout.stride)

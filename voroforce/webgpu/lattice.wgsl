@@ -1,3 +1,5 @@
+override focusSpread: f32 = 0.0;
+
 struct Frame {
   cols: f32, focus: f32, levels: f32, spring: f32,
   linkSize: vec2f, springAxes: vec2f,
@@ -72,6 +74,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   if (frame.scale != 1.0) {
     origin = (origin - frame.center) * frame.scale + frame.center;
+  }
+  // Separate compressed rows under the lens without changing the push
+  // or moving the focus itself. The radial slope stays positive even at
+  // maximum spread (minimum slope = 1 - focusSpread / 8).
+  if (focusSpread > 0.0 && focused && frame.radius > 0.0) {
+    let delta = origin - frame.center;
+    let relative = delta / (0.18 * frame.radius);
+    origin += delta * (focusSpread / (1.0 + dot(relative, relative)));
   }
   velocity += (origin - position) * frame.originAxes;
   let delta = position + velocity - frame.center;
