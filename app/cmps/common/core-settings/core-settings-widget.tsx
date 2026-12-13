@@ -5,7 +5,7 @@ import { canStartWebGPU } from '√/webgpu/compute'
 import { THEME } from '../../../consts'
 import { useShallowState } from '../../../store'
 import { cn } from '../../../utils/tw'
-import { VOROFORCE_PRESET } from '../../../vf'
+import { VOROFORCE_PRESET, renderingOptions } from '../../../vf'
 import {
   CELL_LIMIT,
   CELL_LIMIT_ITEMS,
@@ -17,11 +17,13 @@ import {
 } from '../../../vf/consts'
 import { Button, type ButtonProps } from '../../ui/button'
 import { Label } from '../../ui/label'
+import { HoverTooltip } from '../../ui/tooltip'
 import { AnimateDimensionsChange } from '../animate-dimensions-change'
 import { FadeTransition } from '../fade-transition'
 import { Selector } from '../selector'
 import { CellLimitSelector } from './cell-limit-selector'
 import { PresetSelector } from './preset-selector'
+import { SettingsSwitch } from './settings-switch'
 
 export function CoreSettingsWidget({
   children,
@@ -43,6 +45,8 @@ export function CoreSettingsWidget({
   submitVisibility?: 'dirty' | 'always'
 }) {
   const {
+    userConfig,
+    setUserConfig,
     deviceType,
     setStorePreset,
     storePreset,
@@ -58,6 +62,8 @@ export function CoreSettingsWidget({
     theme,
     setTheme,
   } = useShallowState((state) => ({
+    userConfig: state.userConfig,
+    setUserConfig: state.setUserConfig,
     setStorePreset: state.setPreset,
     storePreset: state.preset,
     storeGeometry: state.geometry,
@@ -119,8 +125,32 @@ export function CoreSettingsWidget({
   )
   const meshAvailable = supportsMesh(preset) && activeEngine === 'webgpu'
   const activeGeometry = meshAvailable ? geometry : 'voronoi'
-  const [initial] = useState({ preset, geometry, engine, cellLimit })
+  const [initial] = useState(() => {
+    const options = renderingOptions(
+      new URLSearchParams(window.location.search),
+      userConfig,
+    )
+    return {
+      preset,
+      geometry,
+      engine,
+      cellLimit,
+      fastDepth: options.fastDepth,
+      fullResolution: options.resolution === 'full',
+    }
+  })
+  const [fastDepth, setFastDepth] = useState(initial.fastDepth)
+  const [fullResolution, setFullResolution] = useState(initial.fullResolution)
+  const showDepth =
+    activeEngine === 'webgpu' && preset === VOROFORCE_PRESET.depth
+  const showResolution =
+    activeEngine === 'webgpu' && activeGeometry === 'voronoi'
+  const depthChanged = showDepth && fastDepth !== initial.fastDepth
+  const resolutionChanged =
+    showResolution && fullResolution !== initial.fullResolution
   const isDirty =
+    depthChanged ||
+    resolutionChanged ||
     engine !== initial.engine ||
     preset !== initial.preset ||
     geometry !== initial.geometry ||
@@ -230,34 +260,53 @@ export function CoreSettingsWidget({
           aria-label='Additional settings'
         >
           {children}
+          {showDepth && (
+            <SettingsSwitch
+              id='fast-depth'
+              label='Fast Depth'
+              description='Simplify depth effects for smoother motion.'
+              checked={fastDepth}
+              onCheckedChange={setFastDepth}
+            />
+          )}
+          {showResolution && (
+            <SettingsSwitch
+              id='full-resolution'
+              label='Full resolution'
+              description='Keep full detail during motion. May reduce frame rate.'
+              checked={fullResolution}
+              onCheckedChange={setFullResolution}
+            />
+          )}
           {activeGeometry === 'voronoi' ? (
             voronoiControls
           ) : (
-            <div
-              className='flex items-center gap-2 max-md:hidden'
-              title={`0 square · 50 classic · ${DEFAULT_MESH_ROUNDING} default · ${MAX_MESH_ROUNDING} maximum`}
+            <HoverTooltip
+              description={`0 square · 50 classic · ${DEFAULT_MESH_ROUNDING} default · ${MAX_MESH_ROUNDING} maximum`}
             >
-              <Label htmlFor='mesh-rounding'>Mesh rounding</Label>
-              <input
-                id='mesh-rounding'
-                type='range'
-                min={0}
-                max={MAX_MESH_ROUNDING}
-                value={meshRounding}
-                onChange={(event) => setRounding(event.target.value)}
-                className='h-4 w-24 cursor-pointer accent-current'
-              />
-              <input
-                aria-label='Mesh rounding value'
-                type='number'
-                min={0}
-                max={MAX_MESH_ROUNDING}
-                value={rounding}
-                onChange={(event) => setRounding(event.target.value)}
-                onBlur={() => setRounding(String(meshRounding))}
-                className='w-15 rounded-md border border-current/30 bg-transparent px-1 text-right text-sm tabular-nums'
-              />
-            </div>
+              <div className='flex items-center gap-2 max-md:hidden'>
+                <Label htmlFor='mesh-rounding'>Mesh rounding</Label>
+                <input
+                  id='mesh-rounding'
+                  type='range'
+                  min={0}
+                  max={MAX_MESH_ROUNDING}
+                  value={meshRounding}
+                  onChange={(event) => setRounding(event.target.value)}
+                  className='h-4 w-24 cursor-pointer accent-current'
+                />
+                <input
+                  aria-label='Mesh rounding value'
+                  type='number'
+                  min={0}
+                  max={MAX_MESH_ROUNDING}
+                  value={rounding}
+                  onChange={(event) => setRounding(event.target.value)}
+                  onBlur={() => setRounding(String(meshRounding))}
+                  className='w-15 rounded-md border border-current/30 bg-transparent px-1 text-right text-sm tabular-nums'
+                />
+              </div>
+            </HoverTooltip>
           )}
         </fieldset>
       )}
@@ -282,6 +331,18 @@ export function CoreSettingsWidget({
             if (showEngine) {
               url.searchParams.delete('renderer')
               url.searchParams.delete('simulation')
+              if (depthChanged || resolutionChanged) {
+                const next = { ...userConfig }
+                if (depthChanged) {
+                  url.searchParams.delete('depthMode')
+                  next.fastDepth = fastDepth
+                }
+                if (resolutionChanged) {
+                  url.searchParams.delete('resolution')
+                  next.fullResolution = fullResolution
+                }
+                setUserConfig(next)
+              }
               setStoreEngine(activeEngine)
             }
             url.searchParams.delete('preset')

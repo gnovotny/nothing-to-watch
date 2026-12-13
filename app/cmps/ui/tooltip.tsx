@@ -27,3 +27,31 @@ const TooltipContent = React.forwardRef<
 TooltipContent.displayName = TooltipPrimitive.Content.displayName
 
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider }
+
+export function HoverTooltip({
+  children,
+  description,
+  disabled = false,
+}: {
+  children: React.ReactElement
+  description: string
+  disabled?: boolean
+}) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <TooltipProvider delayDuration={200}>
+      <Tooltip
+        open={!disabled && open}
+        onOpenChange={setOpen}
+        disableHoverableContent
+      >
+        <TooltipTrigger asChild onFocus={(event) => event.preventDefault()}>
+          {children}
+        </TooltipTrigger>
+        <TooltipContent className='pointer-events-none z-80 max-w-64 leading-[1.15]'>
+          {description}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}

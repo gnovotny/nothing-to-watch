@@ -4,13 +4,12 @@ import { THEME } from '../../../consts'
 import { reload } from '../../../utils/misc'
 import { VOROFORCE_PRESET } from '../../../vf'
 import { CoreSettingsWidget } from '../../common/core-settings/core-settings-widget'
+import { SettingsSwitch } from '../../common/core-settings/settings-switch'
 import { Modal } from '../../common/modal'
 import { SmallScreenWarning } from '../../common/small-screen-warning'
 import { useTheme } from '../../layout'
 import { Button } from '../../ui/button'
-import { Label } from '../../ui/label'
 import { ScrollArea } from '../../ui/scroll-area'
-import { Switch } from '../../ui/switch'
 
 export const Settings = () => {
   const {
@@ -84,89 +83,86 @@ export const Settings = () => {
           <CoreSettingsWidget
             showEngine
             voronoiControls={
-              <div className='flex flex-row items-center gap-2'>
-                <Switch
-                  id='show-cell-seeds'
-                  checked={voroforceDevSceneEnabled}
-                  onCheckedChange={(checked) => {
-                    setVoroforceDevSceneEnabled(checked)
-                  }}
-                />
-                <Label htmlFor='show-cell-seeds'>Cell seeds</Label>
-              </div>
+              <SettingsSwitch
+                label='Cell seeds'
+                description='Show the points that determine cell boundaries.'
+                id='show-cell-seeds'
+                checked={voroforceDevSceneEnabled}
+                onCheckedChange={(checked) => {
+                  setVoroforceDevSceneEnabled(checked)
+                }}
+              />
             }
             onSubmit={() => window.location.reload()}
           >
             {canChangeTheme && (
-              <div className='flex flex-row items-center gap-2'>
-                <Switch
-                  id='light-mode'
-                  checked={theme === THEME.light}
-                  onCheckedChange={(checked) => {
-                    setTheme(checked ? THEME.light : THEME.dark)
-                  }}
-                />
-                <Label htmlFor='light-mode'>Bright mode</Label>
-              </div>
-            )}
-            <div className='flex flex-row items-center gap-2 max-md:hidden'>
-              <Switch
-                id='dev-tools'
-                checked={Boolean(userConfig.devTools)}
+              <SettingsSwitch
+                label='Bright mode'
+                description='Switch to a light background.'
+                id='light-mode'
+                checked={theme === THEME.light}
                 onCheckedChange={(checked) => {
-                  userConfig.devTools = checked
-                  setUserConfig(userConfig)
-                  if (checked) {
-                    voroforce?.initDevTools(true)
-                  } else {
-                    voroforce?.disposeDevTools()
-                  }
+                  setTheme(checked ? THEME.light : THEME.dark)
                 }}
               />
-              <Label htmlFor='dev-tools'>Dev tools</Label>
-            </div>
-            <div className='flex flex-row items-center gap-2 max-md:hidden'>
-              <Switch
-                id='fullscreen'
-                checked={fullscreen}
-                onCheckedChange={(checked) => {
-                  if (checked) {
-                    const el = document.documentElement
-                    const onFullscreenChange = () => {
-                      if (!document.fullscreenElement) {
-                        setFullscreen(false)
-                      }
-                      el.removeEventListener(
+            )}
+            <SettingsSwitch
+              label='Dev tools'
+              description='Show performance statistics and simulation controls.'
+              className='max-md:hidden'
+              id='dev-tools'
+              checked={Boolean(userConfig.devTools)}
+              onCheckedChange={(checked) => {
+                setUserConfig({ ...userConfig, devTools: checked })
+                if (checked) {
+                  voroforce?.initDevTools(true)
+                } else {
+                  voroforce?.disposeDevTools()
+                }
+              }}
+            />
+            <SettingsSwitch
+              label='Fullscreen'
+              description='Expand the gallery to fill your screen.'
+              className='max-md:hidden'
+              id='fullscreen'
+              checked={fullscreen}
+              onCheckedChange={(checked) => {
+                if (checked) {
+                  const el = document.documentElement
+                  const onFullscreenChange = () => {
+                    if (!document.fullscreenElement) {
+                      setFullscreen(false)
+                    }
+                    el.removeEventListener(
+                      'fullscreenchange',
+                      onFullscreenChange,
+                    )
+                  }
+                  el.requestFullscreen({ navigationUI: 'show' })
+                    .then(() => {
+                      setFullscreen(true)
+                      el.addEventListener(
                         'fullscreenchange',
                         onFullscreenChange,
                       )
-                    }
-                    el.requestFullscreen({ navigationUI: 'show' })
-                      .then(() => {
-                        setFullscreen(true)
-                        el.addEventListener(
-                          'fullscreenchange',
-                          onFullscreenChange,
-                        )
-                      })
-                      .catch((err) => {
-                        alert(
-                          `An error occurred while trying to switch into fullscreen mode: ${err.message} (${err.name})`,
-                        )
-                      })
-                  } else {
-                    if (document.fullscreenElement) {
-                      document.exitFullscreen().then(() => {
-                        setFullscreen(false)
-                      })
-                    } else {
+                    })
+                    .catch((err) => {
+                      alert(
+                        `An error occurred while trying to switch into fullscreen mode: ${err.message} (${err.name})`,
+                      )
+                    })
+                } else {
+                  if (document.fullscreenElement) {
+                    document.exitFullscreen().then(() => {
                       setFullscreen(false)
-                    }
+                    })
+                  } else {
+                    setFullscreen(false)
                   }
-                }}
-              />
-              <Label htmlFor='fullscreen'>Fullscreen</Label>
-            </div>
+                }
+              }}
+            />
           </CoreSettingsWidget>
         </div>
       </ScrollArea>

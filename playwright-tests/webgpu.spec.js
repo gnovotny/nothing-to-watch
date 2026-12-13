@@ -1001,6 +1001,59 @@ test('WebGL caps the picker at 50k and preserves pending WebGPU choices', async 
   expect(await page.evaluate(() => window.instance.cells.length)).toBe(50000)
 })
 
+test('rendering switches follow pending choices and override links on Apply', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=depth&geometry=voronoi&resolution=adaptive&depthMode=standard',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await openSettings(page)
+  const fast = page.getByRole('switch', { name: 'Fast Depth' })
+  const full = page.getByRole('switch', { name: 'Full resolution' })
+  const choose = (id) => page.locator(`label[for="${id}"]`).click()
+  await expect(fast).not.toBeChecked()
+  await expect(full).not.toBeChecked()
+  await full.hover()
+  await expect(page.getByRole('tooltip')).toContainText('frame rate')
+  await full.click()
+  await fast.click()
+  await choose('mesh')
+  await expect(full).toHaveCount(0)
+  await expect(fast).toBeChecked()
+  await choose('minimal')
+  await expect(fast).toHaveCount(0)
+  await choose('webgl')
+  await expect(full).toHaveCount(0)
+  await choose('webgpu')
+  await choose('depth')
+  await choose('voronoi')
+  await expect(full).toBeChecked()
+  await page.getByRole('button', { name: 'Apply' }).click()
+  await page.waitForURL('**/?noLoaderUI=1')
+  await waitForPreview(page)
+  expect(
+    await page.evaluate(() => {
+      const { display } = window.instance
+      return [
+        display.pipelines.analyticDepth,
+        display.config.display.renderer.resolution,
+      ]
+    }),
+  ).toEqual([true, 'full'])
+  await openSettings(page)
+  await expect(fast).toBeChecked()
+  await expect(full).toBeChecked()
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=depth&geometry=voronoi&resolution=adaptive&depthMode=standard',
+  )
+  await waitForPreview(page)
+  await openSettings(page)
+  await expect(full).not.toBeChecked()
+  await expect(fast).not.toBeChecked()
+})
+
 test('picker descriptions appear only when hovering unselected choices', async ({
   page,
 }) => {

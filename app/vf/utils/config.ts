@@ -26,6 +26,8 @@ export type CustomLink = {
 export type UserConfig = {
   cells?: number
   devTools?: boolean
+  fastDepth?: boolean
+  fullResolution?: boolean
   customLinks?: CustomLink[]
   favorites?: {
     [key: Film['tmdbId']]: {
@@ -87,6 +89,16 @@ export function resolveDisplaySettings(
       params.get('meshRounding'),
       saved.meshRounding,
     ),
+  }
+}
+
+export function renderingOptions(params: URLSearchParams, saved: UserConfig) {
+  return {
+    fastDepth: params.has('depthMode')
+      ? params.get('depthMode') === 'analytic'
+      : !!saved.fastDepth,
+    resolution:
+      params.get('resolution') ?? (saved.fullResolution ? 'full' : null),
   }
 }
 
@@ -153,6 +165,7 @@ export const getVoroforceConfig = (state: StoreState) => {
       VOROFORCE_PRESET.mobile,
     ].includes(preset)
   ) {
+    const options = renderingOptions(urlParams, userConfig)
     config.display = {
       ...config.display,
       renderer: {
@@ -161,8 +174,8 @@ export const getVoroforceConfig = (state: StoreState) => {
         automatic: renderer === 'auto',
         geometry: supportsMesh(preset) ? geometry : 'voronoi',
         meshRounding: state.meshRounding,
-        analyticDepth: urlParams.get('depthMode') === 'analytic',
-        resolution: urlParams.get('resolution'),
+        analyticDepth: preset === VOROFORCE_PRESET.depth && options.fastDepth,
+        resolution: options.resolution,
         search: urlParams.get('search') ?? 'auto',
       },
     }
