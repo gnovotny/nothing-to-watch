@@ -246,3 +246,67 @@ test('Select ignores rebound and accumulates small outward steps only in one ges
   expect(c.hasSelection()).toBe(false)
   expect(c.pointer.zoom).toBe(1)
 })
+
+function keyboardControls() {
+  const { controls: c } = desktopControls()
+  c.globalConfig = { lattice: { enabled: true, cols: 4, rows: 2 } }
+  for (let i = 0; i < 8; i++) {
+    c.cells[i] = {
+      index: i,
+      row: Math.floor(i / 4),
+      col: i % 4,
+      x: 300 + (i % 4) * 50,
+      y: i < 4 ? 200 : 250,
+    }
+  }
+  c.cells.focused = c.cells[0]
+  const key = (code, timeStamp = 0, repeat = false) =>
+    c.onKeyDown({ code, timeStamp, repeat, preventDefault() {} })
+  return { c, key }
+}
+
+test('arrow taps compose and reverse before focus arrives, even in Select', () => {
+  const { c, key } = keyboardControls()
+  key('ArrowRight')
+  key('ArrowRight')
+  expect(c.pinnedPosition.index).toBe(2)
+  key('ArrowLeft')
+  key('Enter')
+  key('Enter', 20, true)
+  expect(c.cells.selectedIndex).toBe(1)
+  key('ArrowDown')
+  key('ArrowDown')
+  expect(c.cells.selectedIndex).toBe(5)
+  key('ArrowUp')
+  key('ArrowLeft')
+  expect(c.cells.selectedIndex).toBe(0)
+})
+
+test('repeats wait for both arrival and a minimum interval', () => {
+  const { c, key } = keyboardControls()
+  key('ArrowRight')
+  key('ArrowRight', 300, true)
+  expect(c.pinnedPosition.index).toBe(1)
+  c.cells.focusedIndex = 1
+  key('ArrowRight', 350, true)
+  expect(c.pinnedPosition.index).toBe(2)
+  c.cells.focusedIndex = 2
+  key('ArrowRight', 380, true)
+  expect(c.pinnedPosition.index).toBe(2)
+  key('ArrowRight', 510, true)
+  expect(c.pinnedPosition.index).toBe(3)
+})
+
+test('a moving border cannot steal keyboard focus after arrival', async () => {
+  const { c, key } = keyboardControls()
+  await Promise.resolve()
+  key('ArrowRight')
+  c.cells.focusedIndex = 1
+  c.handleUpdate()
+  await Promise.resolve()
+  expect(c.cells.focusedIndex).toBe(1)
+  c.unpinPointer()
+  c.handleUpdate()
+  await Promise.resolve()
+  expect(c.cells.focusedIndex).toBe(0)
+})

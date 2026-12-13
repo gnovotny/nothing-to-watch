@@ -13,6 +13,13 @@ const { pow, sqrt } = Math
 const MAX_SPEED_HISTORY = 10
 const RESUME_TICKS = 6
 const CLICK_TOLERANCE = 6
+const ARROW_REPEAT_MS = 150
+const ARROW_DIRECTIONS = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+}
 const WHEEL_EASE_MS = 32
 const WHEEL_EXIT_PX = 40
 const WHEEL_GAP_MS = 150
@@ -170,6 +177,13 @@ export default class Controls extends BaseControls {
       ? { x: this.pointer.x, y: this.pointer.y, focusMargin }
       : this.pointer
     this.getCellIndices(position, (index, indices) => {
+      // A moving border can briefly cross the pointer after arrival.
+      if (
+        this.keyboardPin &&
+        this.pinnedIsFocused() &&
+        index !== this.cells.focusedIndex
+      )
+        return
       this.assignPointer({
         indices,
       })
@@ -553,6 +567,7 @@ export default class Controls extends BaseControls {
   }
 
   pinPointer(pinnedPosition) {
+    this.keyboardPin = false
     this.resumeOnMove = false
     this.detachGestureHandler?.reset()
     this.pinnedPosition =
@@ -572,6 +587,7 @@ export default class Controls extends BaseControls {
 
   unpinPointer() {
     if (!this.pinnedPosition) return
+    this.keyboardPin = false
     this.pinnedPosition = null
 
     this.dispatchEvent(
@@ -637,39 +653,43 @@ export default class Controls extends BaseControls {
   }
 
   onKeyDown(e) {
-    if (!this.hasFocus()) return
+    if (
+      !this.hasFocus() ||
+      e.defaultPrevented ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      e.target?.isContentEditable ||
+      e.target?.closest?.('input, textarea, select, button, a, .nokey')
+    )
+      return
 
-    switch (e.code) {
-      case 'ArrowUp':
-      case 'ArrowDown':
-      case 'ArrowLeft':
-      case 'ArrowRight': {
-        if (!this.globalConfig.lattice?.enabled) return
-        const directionMap = {
-          ArrowUp: 'up',
-          ArrowDown: 'down',
-          ArrowLeft: 'left',
-          ArrowRight: 'right',
-        }
-        const direction = directionMap[e.key]
-        e.preventDefault()
-        this.navigateToCell(
-          getDirectionalNeighborCellIndex(
-            this.cells.focused,
-            direction,
-            this.globalConfig.lattice,
-          ),
-        )
-        break
-      }
-      case 'Space':
-      case 'Enter': {
-        e.preventDefault()
-        this.requestSelection(this.pointer)
-        break
-      }
-      default:
+    // The displayed focus can trail a pin by several frames. Build quick
+    // taps on the last destination, but never queue up automatic repeats.
+    const pinned = this.cells[this.pinnedPosition?.index]
+    const target = pinned ?? this.cells.focused
+    const direction = ARROW_DIRECTIONS[e.code]
+    const lattice = this.globalConfig.lattice
+    if (direction && lattice?.enabled) {
+      e.preventDefault()
+      if (
+        e.repeat &&
+        (e.timeStamp - this.lastArrowTime < ARROW_REPEAT_MS ||
+          target.index !== this.cells.focusedIndex)
+      )
         return
+
+      const index = getDirectionalNeighborCellIndex(target, direction, lattice)
+      const cell = this.cells[index]
+      if (!cell || this.outOfBounds(cell)) return
+      this.lastArrowTime = e.timeStamp
+      this.navigateToCell(cell)
+      this.keyboardPin = true
+    } else if (e.code === 'Space' || e.code === 'Enter') {
+      e.preventDefault()
+      if (e.repeat) return
+      if (pinned) this.requestSelection(pinned, pinned.index)
+      else this.requestSelection(this.pointer)
     }
   }
 

@@ -2675,3 +2675,33 @@ for (const [renderer, preset] of [
     ).toBe(1)
   })
 }
+
+test('rapid arrow taps and Enter target the destination through mode changes', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?renderer=webgpu&preset=minimal&geometry=voronoi&cells=50000&noLoaderUI=1&disableUI=1',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(
+    () =>
+      window.instance.controls.pinnedIsFocused() &&
+      window.instance.ticker.elapsed > 900,
+  )
+  const start = await page.evaluate(() => window.instance.cells.focusedIndex)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => window.instance.controls.pinnedIsFocused())
+  expect(await page.evaluate(() => window.instance.cells.selectedIndex)).toBe(
+    start + 2,
+  )
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(() => window.instance.controls.pinnedIsFocused())
+  expect(await page.evaluate(() => window.instance.cells.selectedIndex)).toBe(
+    start + 1,
+  )
+})
