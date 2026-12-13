@@ -382,6 +382,8 @@ for (const [preset, count, search, format, mesh = false] of [
   ['minimal', 100000, 'full', 'rgba16uint+r8uint'],
   ['depth', 50000, 'full', 'rgba16uint'],
   ['depth', 100000, 'full', 'rgba16uint+r8uint'],
+  ['minimal', 200000, 'full', 'rgba16uint+r8uint'],
+  ['depth', 500000, 'full', 'rgba32uint'],
   ['depth', 50000, 'auto', 'r32uint', true],
   ['minimal', 100000, 'auto', 'r32uint', true],
   ['mobile', 5000, 'full', 'rgba16uint'],
@@ -426,8 +428,8 @@ for (const [preset, count, search, format, mesh = false] of [
       }
       return page.evaluate(async () => {
         const { display, dimensions, cells } = window.instance
-        // The bottom of the 100k grid exercises the extra bits on all four IDs.
-        const large = cells.length === 100000
+        // Exercise the upper bits of all four IDs near the bottom of dense grids.
+        const large = cells.length >= 100000
         const ids = await display.getPositionCellIndices({
           x: dimensions.width / 2,
           y: dimensions.height * (large ? 0.95 : 0.5),
@@ -438,7 +440,10 @@ for (const [preset, count, search, format, mesh = false] of [
           displaced: !!display.edges,
           valid:
             ids.length === 4 &&
-            (!large || ids.every((i) => i > 0xffff)) &&
+            (!large ||
+              ids.every(
+                (i) => i > (cells.length > 0x3ffff ? 0x3ffff : 0xffff),
+              )) &&
             new Set(ids).size === 4 &&
             ids.every(
               (i) => !!cells[i] && Number.isFinite(cells[i].x + cells[i].y),

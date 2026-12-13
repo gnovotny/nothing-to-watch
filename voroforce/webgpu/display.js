@@ -100,6 +100,12 @@ class DirectLattice extends GpuLattice {
   }
 }
 
+// Relative loss of linear spacing against the 50k layout.
+function crowding(count, preset) {
+  if (preset !== 'minimal' && preset !== 'depth') return 0
+  return Math.max(0, 1 - Math.sqrt(50000 / count))
+}
+
 // Zero is reserved for empty pixels. Each channel holds a one-based cell ID.
 function historyFormats(count) {
   if (count <= 0xff) return ['rgba8uint']
@@ -134,9 +140,9 @@ export async function prepareDisplay(config) {
   const simulated = !mesh && (depth || preset === 'minimal')
   const view = `const foveated = ${foveated};\n${viewShader}${wakeSampling(simulated)}`
   const analyticDepth = depth && config.display.renderer.analyticDepth === true
-  const formats = mesh
-    ? ['r32uint']
-    : historyFormats(Array.isArray(count) ? count.length : Math.abs(count))
+  const cellCount = Array.isArray(count) ? count.length : Math.abs(count)
+  const density = mesh ? 0 : crowding(cellCount, preset)
+  const formats = mesh ? ['r32uint'] : historyFormats(cellCount)
   const history = formats.length === 2 ? packedHistoryShader : historyShader
   const gpu = await DirectLattice.create(
     displayFeatures(automatic, media.compressionFormat),
@@ -176,6 +182,7 @@ export async function prepareDisplay(config) {
             fastSearch: Number(search === 'fast'),
             depth: Number(depth),
             chaos: Number(preset === 'chaos'),
+            crowding: density,
           },
           targets,
         },
@@ -198,7 +205,7 @@ export async function prepareDisplay(config) {
         compute: {
           module,
           entryPoint: mesh ? 'prepareMesh' : 'prepare',
-          constants: mesh ? {} : { depth: Number(depth) },
+          constants: mesh ? {} : { depth: Number(depth), crowding: density },
         },
       }),
       mesh
@@ -289,6 +296,7 @@ export async function prepareDisplay(config) {
       createDisplay: (store) =>
         new GpuDisplay(store, gpu, {
           mesh,
+          density,
           wake,
           analyticDepth,
           foveated,
@@ -803,7 +811,12 @@ class GpuDisplay {
     const y = center[7]
     const strength = center[8]
     const lift = center[9]
-    const radius = u.fCenterForceBulgeRadius.value * scale
+    const { density } = this.pipelines
+    // Spread the shoulder without increasing central zoom. Select already
+    // covers more of the viewport, so bound the extra reach in CSS pixels.
+    const baseRadius = u.fCenterForceBulgeRadius.value
+    const radius =
+      (baseRadius + 0.5 * density * Math.min(baseRadius, 0.8)) * scale
     const zoom = 0.5 * u.fCenterForceBulgeStrength.value
     // Bound both trails even when the pointer jumps across the canvas.
     // The short trail steers the shoulder, the longer one carries a turn.

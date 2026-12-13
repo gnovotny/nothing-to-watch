@@ -1,5 +1,6 @@
 @group(0) @binding(5) var history: texture_2d<u32>;
 @group(0) @binding(16) var<storage, read_write> lensShape: vec4f;
+override crowding: f32 = 0.0;
 override chaos: bool = false;
 
 fn neighbor(i: u32, x: i32, y: i32) -> u32 {
@@ -43,12 +44,18 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   var hi = vec2f(-1e10);
   var sum = vec2f(0);
   var n = 0.0;
+  var closestSquared = 1e20;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let j = neighbor(i, x, y);
       if (j == i || j >= u32(view.count)) { continue; }
       nearFocus = nearFocus || f32(j) == view.focus;
-      let midpoint = (p + positionAt(j)) * 0.5;
+      let other = positionAt(j);
+      if (crowding > 0.0) {
+        let delta = other - p;
+        closestSquared = min(closestSquared, dot(delta, delta));
+      }
+      let midpoint = (p + other) * 0.5;
       sum += midpoint;
       lo = min(lo, midpoint);
       hi = max(hi, midpoint);
@@ -78,12 +85,16 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   // Keep poster framing independent of the geometry used for edges and picks.
   let inset = (1.0 - view.softness) * view.border;
   var posterWidth = max(1.0, width * (1.0 + 2.0 * view.mediaWeight * weight) - 2.0 * inset) * view.posterScale;
-  var border = width;
+  var border = select(width, borderRadius(width), depth);
+  // The long side of a squeezed cell overestimates the room for corners.
+  // Limit the smooth minimum before it consumes the entire short side.
+  if (crowding > 0.0) {
+    border = min(borderRadius(width), max(0.001, 0.8 * sqrt(closestSquared)));
+  }
   if (depth) {
     // Reuse the neighborhood walk above. The radius is strictly positive,
     // so its sign can flag cells needing a complete border in shade().
-    let radius = borderRadius(width);
-    border = select(radius, -radius, nearFocus);
+    border = select(border, -border, nearFocus);
     // Share the result of the lattice bounds checks with every pixel.
     if (n == 8.0) { posterWidth = -posterWidth; }
   }
@@ -278,7 +289,7 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
   let site = sites[pool.indices.x];
   var edge = 1e10;
   let border = abs(site.border);
-  let rounding = select(borderRadius(border), border, depth);
+  let rounding = select(borderRadius(border), border, depth || crowding > 0.0);
   for (var k = 1; k < 4; k++) {
     let j = pool.indices[k];
     if (j >= u32(view.count)) { break; }
@@ -297,6 +308,12 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
         edge = roundedEdge(edge, rounding, sites[j].center - site.center, gap);
       }
     }
+  }
+  // Narrow the rim on crowded sites. Use the same distance for the
+  // poster reveal, wall curvature and relief so their edges agree.
+  if (crowding > 0.0) {
+    let small = 1.0 - smoothstep(0.010, 0.028, rounding / view.scale);
+    edge *= 1.0 + crowding * small * select(1.65, 5.0, depth);
   }
   let inset = (1.0 - view.softness) * view.border;
   let t = max(edge, 0.0) / max(1.0, sqrt(border * view.scale) * 0.044);
