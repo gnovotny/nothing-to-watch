@@ -1,290 +1,149 @@
-# There's nothing to watch...
+<a href="https://github.com/gnovotny/karst"><img src="https://github.com/gnovotny/nothing-to-watch/raw/slop/.github/readme/karst.svg" width="100%" height="136" align="top" alt="Latest project · Karst — An experimental AI builder for reshaping running apps."></a>
 
-The silver screen's heyday is arguably behind us. Luckily, we have
-over a hundred years of cinema to fall back on.
+# There's _still_ nothing to watch...
 
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Creative Commons License](https://img.shields.io/badge/License-CC%20BY--NC--SA%203.0-lightgrey.svg)
-![ODC Attribution License](https://img.shields.io/badge/License-ODC%20By-brightgreen.svg)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)
-![React](https://img.shields.io/badge/React-19.1-blue.svg)
-![WebGL](https://img.shields.io/badge/WebGL-enabled-green.svg)
+An unnecessarily elaborate way to browse 50,000 films and still find nothing to watch.
 
-## 🎬 Overview
-An experimental WebGL gallery that visualizes tens of thousands of film posters in an interactive force-directed voronoi diagram.
+[Voroforce](voroforce/) turns the posters into an interactive, force-directed Voronoi diagram or a flexible mesh.
+The gallery runs on WebGPU with WebGL 2 as a fallback.
 
-### Key Features
+[![Code licensed under MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
+[![Shaders licensed under CC BY-NC-SA 3.0](https://img.shields.io/badge/shaders-CC%20BY--NC--SA%203.0-lightgrey)](LICENSE)
+[![Film data licensed under ODC-By 1.0](https://img.shields.io/badge/film%20data-ODC--By%201.0-green)](LICENSE)
+[![TypeScript 5.8](https://img.shields.io/badge/TypeScript-5.8-3178c6)](package.json)
+[![React 19.1](https://img.shields.io/badge/React-19.1-61dafb)](package.json)
+[![WebGPU and WebGL 2](https://img.shields.io/badge/rendering-WebGPU%20%2F%20WebGL%202-7952b3)](voroforce/)
 
-- **Interactive WebGL Visualization**: Real-time rendering of tens of thousands of film posters
-- **Custom Voroforce Engine**: Purpose-built force simulation and rendering system with multi-threading support
-- **Responsive Design**: Adapts to desktop, tablet, and mobile devices
-- **Performance Optimized**: GPU-accelerated rendering with efficient memory management
-- **Film Discovery**: Explore movies through visual relationships and clustering
-- **Multiple View Modes**: Intro, selection, and preview modes for different user experiences
+### [Live gallery](https://nothing-to-watch.port80.ch/)
 
-## 🚀 Quick Start
+## December 2026 Slop Update
 
-### Prerequisites
+The `main` branch remains a snapshot from before the Slop era. The latest version lives on the
+[`slop` branch](https://github.com/gnovotny/nothing-to-watch/tree/slop).
 
-- **Bun** (recommended) or Node.js 18+ with a package manager of your choice (npm, yarn, pnpm, etc.)
-- Modern browser with WebGL 2.0 support
+The amount of effort invested in making it slightly more pleasant to find nothing to watch has gotten somewhat out of hand.
 
-### Installation
+- **WebGPU** now handles the force simulation, rendering and picking in Minimal and Depth. WebGL 2 remains available
+  as a fallback and powers Chaos.
+- **Mesh** gives Minimal and Depth a more regular, less organic look. Each poster keeps the same neighbors as the
+  grid bends. This also makes the scene cheaper to draw, especially at high resolutions.
+- **Voronoi** tracks cell boundaries more reliably when the lens squeezes posters together or you change direction
+  quickly. That means fewer missing cells and fewer flashes of the wrong poster.
+- **Motion and lighting** follow your gestures. The lens stretches through turns and the raised rims in Depth
+  catch the light as a ripple passes. Most of these effects require WebGPU.
+- **Controls** make it easier to move between adjacent posters. You can tap the arrow keys in quick succession
+  without losing your place. Drags no longer trigger clicks, and touch controls distinguish taps, drags and pinches.
+- **Performance** improved even before the WebGPU port. In a [native 4K test](https://github.com/gnovotny/nothing-to-watch/blob/slop/scripts/benchmark-history.md)
+  with 50,000 cells in Depth Preview (Linux, Chrome, Radeon 780M), WebGL went from **24 to 53
+  updates per second**. Both WebGPU modes reached the test's 60 Hz ceiling. WebGPU Voronoi used **68% less
+  renderer CPU time per update** than optimized WebGL.
 
-1. **Clone the repository**
-   ```bash
-   git clone git@github.com:gnovotny/nothing-to-watch.git
-   cd nothing-to-watch
-   ```
+In [another test](https://github.com/gnovotny/nothing-to-watch/blob/slop/PERF.md), WebGPU rendered **two million cells** in Minimal Mesh at 1080p on the same Radeon 780M.
+You can override the cell count in the URL. [Try one million cells](https://nothing-to-watch.port80.ch/?renderer=webgpu&preset=minimal&geometry=mesh&cells=1000000).
+The films repeat, so your odds of finding something to watch remain unchanged.
 
-2. **Set up environment variables**
-   ```bash
-   cp .env.local.example .env.local
-   ```
+### One film, four ways to look at it
 
-3. **Install dependencies**
-   ```bash
-   bun install
-   ```
+All four screenshots show the same film in Select mode with 50,000 cells.
 
-4. **Start development server**
-   ```bash
-   bun dev
-   ```
+| Preset | Voronoi | Mesh |
+| --- | --- | --- |
+| **Minimal** | ![Minimal with Voronoi cells](https://github.com/gnovotny/nothing-to-watch/raw/slop/.github/readme/minimal-voronoi.jpg) | ![Minimal with a flexible mesh](https://github.com/gnovotny/nothing-to-watch/raw/slop/.github/readme/minimal-mesh.jpg) |
+| **Depth** | ![Depth with raised Voronoi rims](https://github.com/gnovotny/nothing-to-watch/raw/slop/.github/readme/depth-voronoi.jpg) | ![Depth with raised mesh rims](https://github.com/gnovotny/nothing-to-watch/raw/slop/.github/readme/depth-mesh.jpg) |
 
-5. **Open your browser**
-   Navigate to `http://localhost:3000`
+## Controls
 
-## 🛠 Development
+| Input | Action |
+| --- | --- |
+| Move the mouse | Browse posters |
+| Click a poster | Select it. Click it again to return to Preview. |
+| Scroll or pinch | Zoom in or out |
+| Shake the mouse in Preview | Freeze focus. Move back over the focused poster to resume. |
+| Arrow keys | Move focus to a neighboring poster |
+| Enter or Space | Switch between Preview and Select |
+| Escape | Close the current panel or go back |
 
-### Available Scripts
+## How it works
 
-| Command | Description |
-|---------|-------------|
-| `bun dev` | Start development server on port 3000 |
-| `bun build` | Build for production with TypeScript compilation |
-| `bun preview` | Preview production build |
-| `bun lint` | Lint code with Biome |
-| `bun format` | Format code with Biome |
-| `bun check` | Run comprehensive Biome checks |
-| `bun check:write` | Auto-fix Biome issues |
-| `bun analyze` | Build with bundle analysis |
+A typical gallery only needs to draw the posters that fit on one screen. Here, that can be the entire collection.
+The poster under the pointer can be hundreds of pixels tall. A few rows away, a film gets just a handful of pixels.
 
-### Testing Commands
+[Voroforce](voroforce/) separates the force simulation from the geometry it draws. The same lattice of moving points
+can drive a weighted Voronoi diagram or a mesh of connected quads.
 
-| Command | Description |
-|---------|-------------|
-| `bun run test` | Run unit tests with Vitest |
-| `bun test:unit:coverage` | Run unit tests with coverage |
-| `bun test:e2e` | Run end-to-end tests with Playwright |
-| `bun test:e2e:headed` | Run E2E tests in headed mode |
-| `bun test:e2e:ui` | Run E2E tests with Playwright UI |
+### Force simulation
 
-## 🏗 Architecture
+Each poster has a position, velocity and rest position. A [compute shader](https://github.com/gnovotny/nothing-to-watch/blob/slop/voroforce/webgpu/lattice.wgsl)
+updates one point per invocation. It combines local spring forces, radial repulsion and a pull toward the rest position,
+then applies damping. Each invocation reads from the previous state and writes to a separate buffer, so neighboring
+points can update in parallel.
 
-### Stack
+### Geometry and shading
 
-- **React 19** with TypeScript and Vite
-- **Tailwind CSS** with Radix UI components (Shadcn)
-- **Zustand** for state management
+- **Voronoi** uses a [weighted distance function](https://github.com/gnovotny/nothing-to-watch/blob/slop/voroforce/webgpu/refinement.wgsl)
+  to determine which poster owns each pixel. The renderer keeps the four closest candidates from the previous frame,
+  recalculates their distances and tests candidates from nearby pixels. This avoids searching the entire lattice per
+  pixel. At 100,000 cells, [packing the four IDs](https://github.com/gnovotny/nothing-to-watch/blob/slop/voroforce/webgpu/packed-history.wgsl) cuts storage for this
+  history from 16 to 9 bytes per pixel.
+- **Mesh** computes each [shared corner](https://github.com/gnovotny/nothing-to-watch/blob/slop/voroforce/webgpu/mesh.wgsl) once by averaging four neighboring points. The GPU
+  then draws one instanced quad per poster.
+- **Depth** adds a second pass to either geometry. It treats the distance to cell edges as a height field
+  and [traces rays through it](https://github.com/gnovotny/nothing-to-watch/blob/slop/voroforce/webgpu/trace.wgsl)
+  to render raised borders and parallax.
 
-### Engine (Voroforce)
+### Motion and visual effects
 
-- Custom vanilla JS force simulation and rendering engine
-- **OGL** - Lightweight WebGL library for 3D rendering
-- **GLSL shaders**
-- **Multi-threaded** simulation support
+The [lens](https://github.com/gnovotny/nothing-to-watch/blob/slop/voroforce/webgpu/lens-spring.js) stretches in the direction of travel and rebounds when you stop.
+A separate [wave simulation](https://github.com/gnovotny/nothing-to-watch/blob/slop/voroforce/webgpu/wake.wgsl) sends ripples around the sides of the bulge.
+In Depth, those waves tilt the surface and shift the reflections along the poster rims. When you pause in
+Preview, the grid keeps breathing and a soft light moves across the surrounding posters.
 
-### Project Structure
+### Adaptive rendering
 
-```
-├── app/                    # React application
-│   ├── main.tsx           # Entry point
-│   ├── app.tsx            # Main App component
-│   ├── store/             # Zustand store and slices
-│   ├── cmps/              # React components
-│   │   ├── common/        # Shared components
-│   │   ├── ui/            # Radix UI components
-│   │   └── views/         # Main view components
-│   ├── vf/                # Voroforce integration layer
-│   └── utils/             # Utility functions
-├── voroforce/             # Standalone WebGL engine
-│   ├── simulation/        # Force simulation logic
-│   ├── display/           # Rendering system
-│   ├── controls/          # User interaction handling
-│   └── utils/             # Engine utilities
-└── public/                # Static assets
-    ├── json/              # Film data files
-    └── media/             # Film poster images
-```
+On large displays, the renderer can reduce resolution during motion and return to full detail at rest.
+Some modes keep the area around the pointer sharp while drawing the edges at a lower resolution.
 
-### Data Flow
+In a [4K Depth benchmark](https://github.com/gnovotny/nothing-to-watch/blob/slop/scripts/benchmark-geometry.js), Chrome rendered 100,000 Voronoi cells on a Radeon 780M.
+Letting the browser upscale 1080p motion frames saved a full-screen WebGPU pass.
+Average GPU render time fell from **5.31 ms to 4.14 ms** across two 90-frame runs per method.
+These timings exclude browser compositing.
 
-1. **Film Data Loading**: JSON files loaded from `public/json/`
-2. **Film Image Serving**: Multi-resolution variants from `public/media/`
-3. **Voroforce Processing**: Data processed into engine
-4. **React Integration**: Components interact through Zustand store
-5. **Mode Management**: User interactions trigger mode changes (intro/select/preview)
+### Textures and picking
 
-## 🎯 Core Components
+Poster images are stored at multiple resolutions in texture atlases. The smallest versions are just 4 × 6 pixels.
+Shaders flag the high-resolution layers they need in a bitset. The [poster loader](https://github.com/gnovotny/nothing-to-watch/blob/slop/voroforce/webgpu/posters.js)
+reads it asynchronously and loads those layers on demand.
 
-### Voroforce Engine
+[Picking](https://github.com/gnovotny/nothing-to-watch/blob/slop/voroforce/webgpu/picking.js) uses data from the displayed frame. In Voronoi mode, a compute shader maps the
+pointer to the render resolution and checks the stored candidates. Mesh reads the ID of the poster drawn at that
+pixel. Depth uses the same surface projection for rendering and picking, so clicks follow the curved artwork.
 
-The heart of the application is the custom Voroforce engine:
+## Run locally
 
-- **Simulation**: Force directed graph with multiple force types
-- **Rendering**: WebGL-based poster rendering with efficient batching
-- **Controls**: Mouse/touch/keyboard interaction with zoom, pan, and selection
-- **Performance**: Multi-threaded simulation with GPU optimization
+Use [Bun](https://bun.sh/) or a package manager of your choice. The examples use Bun.
 
-### State Management
-
-Zustand store organized into slices:
-
-- **UI Slice**: Interface state, modals, settings
-- **Voroforce Slice**: Engine integration and control
-- **Film Data Slice**: Film data management and loading
-
-### React Component Architecture
-
-- **Layout Components**: Navigation, modals, responsive containers
-- **UI Components**: Radix-based design system components
-- **View Components**: Main application views and screens
-
-## 🔧 Configuration
-
-### Environment Variables
-
-Create `.env.local` for local development:
-
-```bash
-VITE_TEXTURES_BASE_URL=/media
-VITE_FILM_INFO_BASE_URL=/json
-VITE_MEDIA_VERSION_0_LAYERS=1
-VITE_MEDIA_VERSION_1_LAYERS=1
-VITE_MEDIA_VERSION_2_LAYERS=1
-VITE_EXPERIMENTAL_MEDIA_VERSION_3_ENABLED=1
+```sh
+git clone --branch slop https://github.com/gnovotny/nothing-to-watch.git
+cd nothing-to-watch
+bun install
+cp .env.local.example .env.local
+bun dev
 ```
 
-### Performance Tuning
+Open [localhost:3000](http://localhost:3000). The repository includes a sample of the collection in
+[`public/media`](public/media/) (posters) and [`public/json`](public/json/) (film details).
+The sample repeats to fill the grid. You can change both paths in `.env.local`.
 
-The application includes several performance optimization features:
+| Command              | Purpose                              |
+|----------------------|--------------------------------------|
+| `bun run test --run` | Run the unit tests once              |
+| `bun run build`      | Check types and build for production |
+| `bun run preview`    | Serve the production build locally   |
 
-- **Device Detection**: Recommended presets and settings based on device capabilities
-- **Memory Management**: Efficient WebGL resource handling
-- **Batch Loading**: Chunked film data & media loading
-- **Image Variants**: Multiple resolution options for different scaling levels
+## Data and licenses
 
-## 🧪 Testing
+Film data comes from
+the [TMDB Movies Dataset on Kaggle](https://www.kaggle.com/datasets/asaniczka/tmdb-movies-dataset-2023-930k-movies/data).
 
-### Unit Tests
-
-Uses **Vitest** with **@testing-library/react**:
-
-```bash
-bun test:unit          # Run unit tests
-bun test:unit:coverage # With coverage report
-```
-
-### End-to-End Tests
-
-Uses **Playwright** for E2E testing:
-
-```bash
-bun test:e2e           # Run E2E tests
-bun test:e2e:headed    # With visible browser
-bun test:e2e:ui        # With Playwright UI
-```
-
-### Code Quality
-
-- **Biome**: Linting and formatting
-- **TypeScript**: Static type checking
-- **Pre-commit hooks**: Automated code quality checks
-
-## 🎨 Styling
-
-### Design System
-
-- **Tailwind CSS** for utility-first styling
-- **Radix UI** for accessible component primitives
-- **Custom CSS variables** for theme management
-- **Responsive design** with mobile-first approach
-
-### Theme Support
-
-- Dark/light theme switching
-- CSS custom properties for consistent theming
-- Radix UI theme integration
-
-## 📱 Browser Support
-
-### Minimum Requirements
-
-- **WebGL 2.0** support
-- **ES2018** JavaScript features
-- **Modern browsers**: Chrome 70+, Firefox 78+, Safari 14+, Edge 79+
-
-### Performance Considerations
-
-- **GPU Requirements**: Dedicated graphics recommended for optimal performance
-- **Memory**: 2GB+ RAM recommended for large datasets
-- **Network**: Good connection for media loading
-
-## 🚀 Deployment
-
-### Production Build
-
-```bash
-bun build              # Create production build
-bun preview            # Preview production build
-```
-
-### Security Headers
-
-The application requires specific security headers:
-
-- **COEP**: `require-corp` for production
-- **CORS**: Proper media hosting configuration
-- **CSP**: Content Security Policy for WebGL applications
-
-## 🤝 Contributing
-
-### Development Setup
-
-1. Follow the [Quick Start](#-quick-start) guide
-2. Install development dependencies
-3. Run the development server
-4. Make your changes
-5. Run tests: `bun test:unit && bun test:e2e`
-6. Ensure code quality: `bun check`
-
-### Code Style
-
-- **Biome** for linting and formatting
-- **Single quotes** for JS/TS strings  
-- **2-space indentation**
-- **Semicolons** only when needed
-- **Tailwind class sorting** enabled
-
-### Commit Guidelines
-
-- Use descriptive commit messages
-- Reference issues when applicable
-- Include tests for new features
-- Ensure all checks pass
-
-## 📄 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-**Exceptions**: 
-- WebGL fragment shaders are licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported License.
-- Film data is licensed under the Open Data Commons Attribution License (ODC-By) v1.0.
-
-## 🙋‍♂️ Support
-
-If you have any issues or questions:
-
-- **GitHub Issues**: Open an issue on this repository
-- **Email**: Contact at [96j0o1ivb@mozmail.com](mailto:96j0o1ivb@mozmail.com)
+The MIT license covers the code except for shaders (CC BY-NC-SA 3.0). Film data and images are covered by ODC-By 1.0.
+See [LICENSE](LICENSE) for details.
