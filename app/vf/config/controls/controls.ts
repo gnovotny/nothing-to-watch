@@ -1,6 +1,10 @@
 import { VOROFORCE_MODE } from '../../consts'
 import type { VoroforceInstance } from '../../types'
 
+// Start-up uses the top-level settings. Mode changes rebuild from default.
+const tracking = { trackingEase: 0.3 }
+export const trackingControls = { ...tracking, default: tracking }
+
 export const controlModeConfigs: {
   [K in VOROFORCE_MODE]?: VoroforceInstance['controls']['config']
 } = {

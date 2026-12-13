@@ -1,4 +1,4 @@
-import { distance } from '../utils'
+import { distance, lerp, smoothstep } from '../utils'
 import BaseControls from './base-controls'
 import {
   PointerFrozenChangeEvent,
@@ -42,6 +42,7 @@ export default class Controls extends BaseControls {
       maxSpeed: this.config.maxSpeed || 10,
       maxSpeedPinned: this.config.maxSpeedPinned || this.config.maxSpeed || 10,
       ease: this.config.ease || 0.15,
+      trackingEase: this.config.trackingEase,
       easePinned: this.config.easePinned || this.config.ease || 0.15,
       interactionMaxSpeed: this.config.interactionMaxSpeed || 5,
       zoom:
@@ -208,12 +209,21 @@ export default class Controls extends BaseControls {
       return targetPosition
     }
 
-    const ease = this.pinnedPosition
-      ? this.options.easePinned
-      : this.options.ease
+    let ease = this.pinnedPosition ? this.options.easePinned : this.options.ease
     const maxSpeed = this.pinnedPosition
       ? this.options.maxSpeedPinned
       : this.options.maxSpeed
+
+    // Keep fine adjustments quiet. Catch up over a few CSS pixels
+    // without predicting past the cursor or changing the speed limit.
+    if (
+      this.options.trackingEase &&
+      !this.isDetached() &&
+      !this.isTouching &&
+      !this.pointer.down
+    ) {
+      ease = lerp(ease, this.options.trackingEase, smoothstep(3, 8, distance))
+    }
 
     // Calculate the movement for this frame
     let cappedDeltaX = deltaX * ease

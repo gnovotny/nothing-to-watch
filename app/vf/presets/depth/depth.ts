@@ -1,3 +1,4 @@
+import { trackingControls } from '../../config/controls'
 import { mediaConfigWithUncompressedSingleVersion } from '../../config/media'
 import { DEFAULT_VOROFORCE_MODE, VOROFORCE_MODE } from '../../consts'
 import postFrag from './post-depth.frag'
@@ -58,6 +59,7 @@ const forceSimulationStepConfigs = {
 
 export default {
   cells: 50000,
+  controls: trackingControls,
   media: mediaConfigWithUncompressedSingleVersion,
   display: {
     scene: {
