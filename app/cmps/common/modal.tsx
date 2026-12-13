@@ -179,6 +179,7 @@ export const Modal = ({
       <DrawerPortal>{overlay && <DrawerOverlay />}</DrawerPortal>
       <OptionalDrawerPortal>
         <ModalContent
+          onWheel={overlay ? (event) => event.stopPropagation() : undefined}
           direction={direction}
           {...contentProps}
           className={cn(contentProps?.className, {})}

@@ -3122,6 +3122,53 @@ test('high-resolution posters survive page compaction and reload in the correct 
   expect(result.ids).toEqual(Array.from({ length: 31 }, (_, i) => i))
 })
 
+test('scrolling the info panel never zooms the canvas, even at the scroll limits', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 580 })
+  await page.goto(
+    '/?renderer=webgpu&preset=minimal&geometry=voronoi&cells=25000&noLoaderUI=1',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(
+    () =>
+      window.instance.cells.focused && window.instance.controls.boundOnWheel,
+  )
+  await page.evaluate(async () => {
+    const { store } = await import('/app/store/index.ts')
+    store.getState().setAboutOpen(true)
+  })
+  const panel = page
+    .getByRole('dialog')
+    .locator('[data-slot="scroll-area-viewport"]')
+  await panel.hover()
+  await page.mouse.wheel(0, 250)
+  await expect
+    .poll(() => panel.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0)
+  await panel.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  await page.mouse.wheel(0, 200)
+  await panel.evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await page.mouse.wheel(0, -200)
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  )
+  expect(await page.evaluate(() => window.instance.controls.zoom)).toBe(1)
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await page.mouse.move(500, 290)
+  await page.mouse.wheel(0, -100)
+  await page.waitForFunction(() => window.instance.controls.pointer.zoom > 1.09)
+})
+
 for (const [renderer, preset] of [
   ['webgpu', 'minimal'],
   ['webgpu', 'depth'],
