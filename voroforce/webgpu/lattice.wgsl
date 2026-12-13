@@ -1,7 +1,7 @@
 struct Frame {
   cols: f32, focus: f32, levels: f32, spring: f32,
   linkSize: vec2f, springAxes: vec2f,
-  originCenter: vec2f, scale: f32, damping: f32,
+  focusOffset: vec2f, scale: f32, damping: f32,
   originAxes: vec2f, center: vec2f,
   radius: f32, radiusSquared: f32, push: f32, stretch: f32,
   pushAxes: vec2f, focusFactor: f32, softRadius: f32,
@@ -64,8 +64,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
 
   var origin = origins[i];
+  // Apply the same local displacement before zooming into Select.
+  if (any(frame.focusOffset != vec2f(0.0))) {
+    let relative = (origin + frame.focusOffset - frame.center) * (7.0 / frame.radius);
+    origin += frame.focusOffset / (1.0 + dot(relative, relative));
+  }
   if (frame.scale != 1.0) {
-    origin = (origin - frame.originCenter) * frame.scale + frame.originCenter;
+    origin = (origin - frame.center) * frame.scale + frame.center;
   }
   velocity += (origin - position) * frame.originAxes;
   let delta = position + velocity - frame.center;

@@ -96,7 +96,9 @@ export const omniForce = () => {
     maxLatticeCol,
     primaryCellWeight = 0,
     primaryCellWeightPushFactor = 1,
-    pushSpeedFactor = 1
+    pushSpeedFactor = 1,
+    offsetX = 0,
+    offsetY = 0
 
   function init({
     cells,
@@ -304,8 +306,8 @@ export const omniForce = () => {
     const renderer = globalConfig.display?.renderer
     const smoothModeChange =
       renderer?.preset === 'minimal' || renderer?.preset === 'depth'
-    const localBreathing = smoothGestures && smoothModeChange
-    const breathingLens = localBreathing && renderer.geometry !== 'mesh'
+    const responsivePreview = smoothGestures && smoothModeChange
+    const breathingLens = responsivePreview && renderer.geometry !== 'mesh'
     let timing = [0, 0, 0]
     let breathOffset = 0
     let selectSpeed = 0
@@ -313,6 +315,10 @@ export const omniForce = () => {
     let driftY = 0
 
     const changingMode = !refreshLattice && smoothModeChange
+    // Keep the same local grid through Select, including during zoom.
+    if (!changingMode) offsetX = offsetY = 0
+    let arriving = false
+    let settled = 0
     const previousBreath = breathingPushMod
     let breathTicks = changingMode ? 0 : BREATH_RESUME_TICKS
     if (!changingMode) {
@@ -387,14 +393,14 @@ export const omniForce = () => {
           latticeCellSizeY,
           latticeXFactor,
           latticeYFactor,
-          latticeCenterX,
-          latticeCenterY,
+          offsetX,
+          offsetY,
           latticeScale,
           1 - velocityDecay,
           originXFactor * commonOriginMod,
           originYFactor * commonOriginMod,
-          centerX ?? 0,
-          centerY ?? 0,
+          latticeCenterX,
+          latticeCenterY,
           pushRadius,
           pushRadiusSquared,
           commonPushDistMod,
@@ -439,6 +445,7 @@ export const omniForce = () => {
       nextPrimaryCell = selectPrimary(cells)
       nextPrimaryCellIndex = nextPrimaryCell?.index
       if (nextPrimaryCellIndex !== primaryCellIndex) {
+        if (responsivePreview && primaryCell && nextPrimaryCell) arriving = true
         prevPrimaryCell = primaryCell ?? nextPrimaryCell
         prevPrimaryCellX = prevPrimaryCell.localX + prevPrimaryCell.vx
         prevPrimaryCellY = prevPrimaryCell.localY + prevPrimaryCell.vy
@@ -669,6 +676,26 @@ export const omniForce = () => {
         centerY = minLerp(centerY, targetCenterY, response)
       }
 
+      if (responsivePreview) {
+        // While the pointer is parked, let the grid under the lens catch
+        // up together. Pulling only the winner can fold it past its neighbors.
+        const still = 1 - smoothstep(0.006, 0.04, gesture)
+        settled = minLerp(settled, arriving ? still : 0, 0.2)
+        if (arriving && settled > 0.01) {
+          const dx = centerX - primaryCell.localIx
+          const dy = centerY - primaryCell.localIy
+          const gain = min(1, (0.032 * pushRadius) / max(1, Math.hypot(dx, dy)))
+          offsetX = minLerp(offsetX, dx * gain, 0.14 * settled)
+          offsetY = minLerp(offsetY, dy * gain, 0.14 * settled)
+          if (settled > 0.95 && idlePrimaryCellMod > 0.99) arriving = false
+        }
+        // Leave fine adjustments alone. Release the displacement during
+        // the next sweep, when the field is already moving.
+        const release = 0.12 * smoothstep(0.08, 0.4, gesture)
+        offsetX = minLerp(offsetX, 0, release)
+        offsetY = minLerp(offsetY, 0, release)
+      }
+
       latticeCenterX = centerX
       latticeCenterY = centerY
 
@@ -702,7 +729,7 @@ export const omniForce = () => {
         // Keep phase and variation on the same clock across CPU and GPU ticks.
         const elapsed = now - breathingStartTime
         const cycles = elapsed / breathingCycleDuration
-        const breath = localBreathing
+        const breath = responsivePreview
           ? previewBreath(cycles)
           : diaphragmaticBreathing(
               (elapsed % breathingCycleDuration) / breathingCycleDuration,
@@ -718,7 +745,7 @@ export const omniForce = () => {
           1 - breathingVariability + breath * amplitude,
           mix,
         )
-        if (localBreathing) {
+        if (responsivePreview) {
           timing = breathTiming(cycles, breath, amplitude * mix)
         }
         breathOffset = breathingLens ? (breath - 0.5) * amplitude * mix : 0
@@ -752,7 +779,10 @@ export const omniForce = () => {
               primaryCell.localWeight,
               primaryCellWeight,
               primaryCellWeight > primaryCell.localWeight
-                ? defaultLerpFactor * sqrt(complementPointerSpeedScale)
+                ? defaultLerpFactor *
+                    (1 +
+                      2 * settled * smoothstep(0.4, 0.8, idlePrimaryCellMod)) *
+                    sqrt(complementPointerSpeedScale)
                 : defaultLerpFactor * 3,
             )
 

@@ -121,3 +121,78 @@ test('returning to Preview keeps the lens center and rejoins breathing gradually
   for (let i = 0; i < 40; i++) force(0.15, 0.9)
   expect(sharedData.centerForceStrengthMod).toBeLessThan(strength)
 })
+
+test('Preview yields locally after a stop and keeps its grid through Select', () => {
+  const blueprint = omniForce()
+  const cells = [300, 340].map((ix, index) => ({
+    index,
+    ix,
+    iy: 200,
+    x: 300,
+    y: 200,
+    vx: 0,
+    vy: 0,
+    weight: 0,
+  }))
+  cells.focused = cells[0]
+  const pointer = { x: 300, y: 200, speedScale: 0, indices: [0] }
+  let shift
+  const setup = (preview, refreshLattice = false) =>
+    blueprint.init({
+      cells,
+      pointer,
+      refreshLattice,
+      sharedData: {},
+      config: { smoothPrimaryCell: preview, manageWeights: true },
+      globalConfig: {
+        display: { renderer: { webgpu: true, preset: 'depth' } },
+        lattice: {
+          cols: 2,
+          rows: 1,
+          cellWidth: 8,
+          cellHeight: 12,
+          latticeWidth: 16,
+          latticeHeight: 12,
+        },
+      },
+      dimensions: { get: () => 1000 },
+      gpu: {
+        step(_, frame) {
+          shift = frame[8]
+        },
+      },
+    })
+  let step = setup(true, true)
+  const ticks = (n) => {
+    for (let i = 0; i < n; i++) step(0.15, 0.7)
+  }
+  ticks(10)
+  expect(shift).toBe(0)
+  cells.focused = cells[1]
+  pointer.indices = [1]
+  pointer.speedScale = 0.5
+  ticks(20)
+  expect(shift).toBe(0)
+  pointer.speedScale = 0
+  ticks(5)
+  expect(shift).toBeLessThan(0)
+  expect(shift).toBeGreaterThan(-16)
+  ticks(55)
+  expect(shift).toBeGreaterThanOrEqual(-32)
+  expect(shift).toBeLessThan(-24)
+  expect(cells[1].weight).toBeGreaterThan(0.9)
+  const held = shift
+  cells[1].x += 2
+  ticks(30)
+  expect(shift).toBe(held)
+  step = setup(false)
+  ticks(30)
+  expect(shift).toBe(held)
+  step = setup(true)
+  pointer.speedScale = 0.6
+  ticks(100)
+  expect(shift).toBe(0)
+  step = setup(true, true)
+  ticks(1)
+  expect(shift).toBe(0)
+})
