@@ -87,8 +87,13 @@
   let lit = (color + 0.4 * shine) * lighting + frameLight
           + (color + 0.17) * cool * glaze * relief * 2.6;
   // Ease bright reflections toward white without dimming the poster underneath.
-  let knee = max(color * lighting, vec3f(0.75));
-  let excess = max(lit - knee, vec3f(0.0));
-  let mapped = lit - excess * excess / (max(1.0 - knee, vec3f(0.001)) + excess);
+  // Below the minimum knee every channel has zero excess. Skip the
+  // three divisions for pixels outside the brightest reflections.
+  var mapped = lit;
+  if (any(lit > vec3f(0.75))) {
+    let knee = max(color * lighting, vec3f(0.75));
+    let excess = max(lit - knee, vec3f(0.0));
+    mapped = lit - excess * excess / (max(1.0 - knee, vec3f(0.001)) + excess);
+  }
   return vec4f(pow(mapped, vec3f(0.77)), 1);
 }

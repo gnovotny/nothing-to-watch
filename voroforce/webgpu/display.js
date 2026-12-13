@@ -140,6 +140,19 @@ export async function prepareDisplay(config) {
   const simulated = depth || preset === 'minimal'
   const view = `const foveated = ${foveated};\n${viewShader}${wakeSampling(simulated)}`
   const analyticDepth = depth && config.display.renderer.analyticDepth === true
+  // Specialize both stages together. Mesh keeps a full-size surface even
+  // with foveated projection. Adaptive scaling can draw into a subregion.
+  const traceConstants = depth
+    ? {
+        fullSurface: Number(
+          resolution === 'full' ||
+            fixedFocus ||
+            (mesh &&
+              resolution !== 'adaptive' &&
+              resolution !== 'adaptive-browser'),
+        ),
+      }
+    : undefined
   const cellCount = Array.isArray(count) ? count.length : Math.abs(count)
   const density = mesh ? 0 : crowding(cellCount, preset)
   const formats = mesh ? ['r32uint'] : historyFormats(cellCount)
@@ -254,6 +267,7 @@ export async function prepareDisplay(config) {
         device,
         'Pick cells',
         cell + site + coordinates + (mesh ? meshPick : history) + pick,
+        traceConstants,
       ),
       depth &&
         device.createRenderPipelineAsync({
@@ -263,6 +277,7 @@ export async function prepareDisplay(config) {
             module: device.createShaderModule({
               code: coordinates + depthShader,
             }),
+            constants: traceConstants,
             entryPoint: 'fragment',
             targets: [{ format }],
           },

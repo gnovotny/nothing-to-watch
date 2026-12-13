@@ -2060,7 +2060,17 @@ async function checkDepthSurface(page, geometry, mode) {
     const draw = await device.createRenderPipelineAsync({
       layout: 'auto',
       vertex: { module },
-      fragment: { module, targets: [{ format }] },
+      // Compare native sampler clamping with the explicitly bounded
+      // compute reference. Adaptive Voronoi uses a partial texture.
+      fragment: {
+        module,
+        constants: {
+          fullSurface: Number(
+            display.pipelines.mesh || !display.pipelines.foveated,
+          ),
+        },
+        targets: [{ format }],
+      },
     })
     const check = await device.createComputePipelineAsync({
       layout: 'auto',

@@ -17,8 +17,14 @@ fn edgeUV(uv: vec2f) -> vec2f {
   return uv;
 }
 
+// The sampler clamps to the texture edges. Only a smaller viewport needs
+// an explicit upper bound to keep filtering inside the rendered region.
+override fullSurface: bool = false;
+
 fn sampleSurface(uv: vec2f, limit: vec2f) -> f32 {
-  return textureSampleLevel(edges, filtering, min(edgeUV(uv), limit), 0).r;
+  var point = edgeUV(uv);
+  if (!fullSurface) { point = min(point, limit); }
+  return textureSampleLevel(edges, filtering, point, 0).r;
 }
 
 fn height(uv: vec2f, limit: vec2f) -> f32 {
