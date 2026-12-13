@@ -40,6 +40,8 @@ export const Navbar = () => {
       <Button
         variant='ghost'
         size='icon'
+        data-panel-toggle=''
+        aria-label='Info'
         onClick={toggleAboutOpen}
         onPointerDown={(event) => {
           if (aboutOpen) {
@@ -57,6 +59,8 @@ export const Navbar = () => {
         <Button
           variant='ghost'
           size='icon'
+          data-panel-toggle=''
+          aria-label='Settings'
           onClick={toggleSettingsOpen}
           onPointerDown={(event) => {
             if (settingsOpen) {
@@ -74,6 +78,8 @@ export const Navbar = () => {
           <Button
             variant='ghost'
             size='icon'
+            data-panel-toggle=''
+            aria-label='Favorites'
             onClick={toggleFavoritesOpen}
             onPointerDown={(event) => {
               if (favoritesOpen) {

@@ -1,5 +1,5 @@
 import { useShallowState } from '@/store'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { canStartWebGPU } from '√/webgpu/compute'
 import { THEME } from '../../../consts'
 import { reload } from '../../../utils/misc'
@@ -11,7 +11,6 @@ import {
   defaultPreset,
 } from '../../common/core-settings/defaults'
 import { SettingsSwitch } from '../../common/core-settings/settings-switch'
-import { Modal } from '../../common/modal'
 import { SmallScreenWarning } from '../../common/small-screen-warning'
 import { useTheme } from '../../layout'
 import { Button } from '../../ui/button'
@@ -21,7 +20,6 @@ import { HoverTooltip } from '../../ui/tooltip'
 export const Settings = () => {
   const {
     deviceType,
-    open,
     setOpen,
     voroforce,
     userConfig,
@@ -32,7 +30,6 @@ export const Settings = () => {
     canChangeTheme,
   } = useShallowState((state) => ({
     deviceType: state.ua.getDevice().type,
-    open: state.settingsOpen,
     setOpen: state.setSettingsOpen,
     voroforce: state.voroforce,
     userConfig: state.userConfig,
@@ -47,7 +44,12 @@ export const Settings = () => {
 
   const { theme, setTheme } = useTheme()
 
-  const [fullscreen, setFullscreen] = useState(false)
+  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement)
+  useEffect(() => {
+    const sync = () => setFullscreen(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
 
   const reset = async () => {
     const preset = defaultPreset(deviceType)
@@ -77,45 +79,10 @@ export const Settings = () => {
   }
 
   return (
-    <Modal
-      rootProps={{
-        open: open,
-        onClose: () => setOpen(false),
-      }}
-      overlay
-      handle={false}
-      innerContentProps={{ className: 'flex max-h-[95dvh] flex-col' }}
-      headerProps={{ className: 'pointer-events-auto static shrink-0' }}
-      header={
-        <header className='flex h-9 items-center justify-center'>
-          <div className='h-1 w-14 rounded-full bg-foreground/30' />
-        </header>
-      }
-      footerProps={{ className: 'pointer-events-auto static shrink-0' }}
-      footer={
-        <footer className='flex w-full flex-row justify-between gap-3 p-4 md:gap-6 md:p-6'>
-          <Button variant='outline' onClick={() => setOpen(false)}>
-            Close
-          </Button>
-          <div className='flex gap-3'>
-            <HoverTooltip description='Restore display defaults and reload. Keeps favorites and custom links.'>
-              <Button variant='outline' onClick={reset}>
-                Reset
-              </Button>
-            </HoverTooltip>
-            <Button
-              variant='outline'
-              onClick={() => {
-                setPlayedIntro(false)
-                reload()
-              }}
-            >
-              Replay Intro
-            </Button>
-          </div>
-        </footer>
-      }
-    >
+    <>
+      <header className='flex h-9 shrink-0 items-center justify-center'>
+        <div className='h-1 w-14 rounded-full bg-foreground/30' />
+      </header>
       <ScrollArea
         data-vaul-no-drag
         className='min-h-0 w-full cursor-default bg-background/60'
@@ -171,44 +138,43 @@ export const Settings = () => {
               id='fullscreen'
               checked={fullscreen}
               onCheckedChange={(checked) => {
-                if (checked) {
-                  const el = document.documentElement
-                  const onFullscreenChange = () => {
-                    if (!document.fullscreenElement) {
-                      setFullscreen(false)
-                    }
-                    el.removeEventListener(
-                      'fullscreenchange',
-                      onFullscreenChange,
-                    )
-                  }
-                  el.requestFullscreen({ navigationUI: 'show' })
-                    .then(() => {
-                      setFullscreen(true)
-                      el.addEventListener(
-                        'fullscreenchange',
-                        onFullscreenChange,
-                      )
-                    })
-                    .catch((err) => {
-                      alert(
-                        `An error occurred while trying to switch into fullscreen mode: ${err.message} (${err.name})`,
-                      )
-                    })
-                } else {
-                  if (document.fullscreenElement) {
-                    document.exitFullscreen().then(() => {
-                      setFullscreen(false)
-                    })
-                  } else {
-                    setFullscreen(false)
-                  }
+                if (!checked) {
+                  if (document.fullscreenElement) void document.exitFullscreen()
+                  return
                 }
+                document.documentElement
+                  .requestFullscreen({ navigationUI: 'show' })
+                  .catch((err) => {
+                    alert(
+                      `An error occurred while trying to switch into fullscreen mode: ${err.message} (${err.name})`,
+                    )
+                  })
               }}
             />
           </CoreSettingsWidget>
         </div>
       </ScrollArea>
-    </Modal>
+      <footer className='flex w-full shrink-0 flex-row justify-between gap-3 p-4 md:gap-6 md:p-6'>
+        <Button variant='outline' onClick={() => setOpen(false)}>
+          Close
+        </Button>
+        <div className='flex gap-3'>
+          <HoverTooltip description='Restore display defaults and reload. Keeps favorites and custom links.'>
+            <Button variant='outline' onClick={reset}>
+              Reset
+            </Button>
+          </HoverTooltip>
+          <Button
+            variant='outline'
+            onClick={() => {
+              setPlayedIntro(false)
+              reload()
+            }}
+          >
+            Replay Intro
+          </Button>
+        </div>
+      </footer>
+    </>
   )
 }

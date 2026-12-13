@@ -5,7 +5,7 @@ import type { PropsWithChildren } from 'react'
 import config from '../../../config'
 import { cn } from '../../../utils/tw'
 import { Hotkeys } from '../../common/hotkeys'
-import { Modal } from '../../common/modal'
+import { ModalFooter, ModalHeader } from '../../common/modal'
 import {
   Accordion,
   AccordionContent,
@@ -225,29 +225,15 @@ const items = [
 ]
 
 export const About = () => {
-  const { open, setOpen } = useShallowState((state) => ({
-    open: state.aboutOpen,
+  const { setOpen } = useShallowState((state) => ({
     setOpen: state.setAboutOpen,
   }))
 
   return (
-    <Modal
-      rootProps={{
-        open: open,
-        onClose: () => setOpen(false),
-      }}
-      overlay
-      header={
+    <>
+      <ModalHeader>
         <div className='flex h-18 w-full bg-gradient-to-t from-0% from-transparent via-60% via-background to-100% to-background max-md:hidden' />
-      }
-      footer={
-        <div className='flex w-full flex-row justify-between gap-3 bg-gradient-to-b from-0% from-transparent via-60% via-background to-100% to-background p-6 pt-24 md:gap-6'>
-          <Button variant='outline' onClick={() => setOpen(false)}>
-            Close
-          </Button>
-        </div>
-      }
-    >
+      </ModalHeader>
       <ScrollArea
         className='not-landscape:w-full not-landscape:rounded-t-3xl bg-background/60 lg:w-full lg:rounded-3xl landscape:h-full landscape:rounded-l-3xl'
         innerClassName='max-h-[calc(100vh-var(--spacing)*6*2)]'
@@ -273,6 +259,13 @@ export const About = () => {
           ))}
         </Accordion>
       </ScrollArea>
-    </Modal>
+      <ModalFooter>
+        <div className='flex w-full flex-row justify-between gap-3 bg-gradient-to-b from-0% from-transparent via-60% via-background to-100% to-background p-6 pt-24 md:gap-6'>
+          <Button variant='outline' onClick={() => setOpen(false)}>
+            Close
+          </Button>
+        </div>
+      </ModalFooter>
+    </>
   )
 }

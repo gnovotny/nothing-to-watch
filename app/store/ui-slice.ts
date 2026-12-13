@@ -37,24 +37,36 @@ export const createUiSlice: StateCreator<UiSlice, [], [], UiSlice> = (
     },
     settingsOpen: false,
     setSettingsOpen: (settingsOpen: boolean) => {
-      set({ settingsOpen })
+      set(
+        settingsOpen
+          ? { settingsOpen, favoritesOpen: false, aboutOpen: false }
+          : { settingsOpen },
+      )
     },
     toggleSettingsOpen: () => {
-      set({ settingsOpen: !get().settingsOpen })
+      get().setSettingsOpen(!get().settingsOpen)
     },
     aboutOpen: false,
     setAboutOpen: (aboutOpen: boolean) => {
-      set({ aboutOpen })
+      set(
+        aboutOpen
+          ? { aboutOpen, settingsOpen: false, favoritesOpen: false }
+          : { aboutOpen },
+      )
     },
     toggleAboutOpen: () => {
-      set({ aboutOpen: !get().aboutOpen })
+      get().setAboutOpen(!get().aboutOpen)
     },
     favoritesOpen: false,
     setFavoritesOpen: (favoritesOpen: boolean) => {
-      set({ favoritesOpen })
+      set(
+        favoritesOpen
+          ? { favoritesOpen, settingsOpen: false, aboutOpen: false }
+          : { favoritesOpen },
+      )
     },
     toggleFavoritesOpen: () => {
-      set({ favoritesOpen: !get().favoritesOpen })
+      get().setFavoritesOpen(!get().favoritesOpen)
     },
     addCustomLinkTypeOpen: false,
     setAddCustomLinkTypeOpen: (

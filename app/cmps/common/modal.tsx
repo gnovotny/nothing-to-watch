@@ -82,7 +82,7 @@ const ModalContentInner = ({
   </div>
 )
 
-const ModalHeader = ({
+export const ModalHeader = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
@@ -95,7 +95,7 @@ const ModalHeader = ({
   />
 )
 
-const ModalFooter = ({
+export const ModalFooter = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (

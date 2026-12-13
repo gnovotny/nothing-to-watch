@@ -2,7 +2,7 @@ import { useShallowState } from '@/store'
 import { MapPin, Trash } from 'lucide-react'
 import { lazy } from 'react'
 import { cn } from '../../../utils/tw'
-import { Modal } from '../../common/modal'
+import { ModalFooter } from '../../common/modal'
 import { StdLinks } from '../../common/standard-links'
 import { Button } from '../../ui/button'
 import { ScrollArea } from '../../ui/scroll-area'
@@ -16,7 +16,6 @@ const CustomLinks = lazy(() =>
 
 export const Favorites = () => {
   const {
-    open,
     setOpen,
     userConfig,
     setUserConfig,
@@ -24,7 +23,6 @@ export const Favorites = () => {
     hasCustomLinks,
     voroforceControls,
   } = useShallowState((state) => ({
-    open: state.favoritesOpen,
     setOpen: state.setFavoritesOpen,
     userConfig: state.userConfig,
     setUserConfig: state.setUserConfig,
@@ -37,31 +35,7 @@ export const Favorites = () => {
   const hasFavorites = favorites && Object.keys(favorites).length > 0
 
   return (
-    <Modal
-      rootProps={{
-        open: open,
-        onClose: () => setOpen(false),
-      }}
-      overlay
-      footer={
-        <div className='flex w-full flex-row justify-between gap-3 p-4 md:gap-6 md:p-6'>
-          <Button variant='outline' onClick={() => setOpen(false)}>
-            Close
-          </Button>
-          {hasFavorites && (
-            <Button
-              variant='outline'
-              onClick={() => {
-                userConfig.favorites = undefined
-                setUserConfig(userConfig)
-              }}
-            >
-              Clear favorites
-            </Button>
-          )}
-        </div>
-      }
-    >
+    <>
       <ScrollArea
         className='not-landscape:w-full bg-background/60 lg:w-full landscape:h-full'
         innerClassName='max-h-[calc(100vh-var(--spacing)*12)]'
@@ -137,6 +111,24 @@ export const Favorites = () => {
           )}
         </div>
       </ScrollArea>
-    </Modal>
+      <ModalFooter>
+        <div className='flex w-full flex-row justify-between gap-3 p-4 md:gap-6 md:p-6'>
+          <Button variant='outline' onClick={() => setOpen(false)}>
+            Close
+          </Button>
+          {hasFavorites && (
+            <Button
+              variant='outline'
+              onClick={() => {
+                userConfig.favorites = undefined
+                setUserConfig(userConfig)
+              }}
+            >
+              Clear favorites
+            </Button>
+          )}
+        </div>
+      </ModalFooter>
+    </>
   )
 }

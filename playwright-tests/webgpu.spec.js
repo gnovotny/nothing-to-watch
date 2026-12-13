@@ -3122,6 +3122,47 @@ test('high-resolution posters survive page compaction and reload in the correct 
   expect(result.ids).toEqual(Array.from({ length: 31 }, (_, i) => i))
 })
 
+test('Info, Settings and Favorites switch in a single open drawer', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?renderer=webgpu&preset=depth&geometry=voronoi&cells=100000&noLoaderUI=1',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.evaluate(async () => {
+    const { store } = await import('/app/store/index.ts')
+    store
+      .getState()
+      .setUserConfig({ favorites: { 42: { tmdbId: 42, title: 'Saved film' } } })
+  })
+  const toggle = (name) =>
+    page.locator(`[data-panel-toggle][aria-label="${name}"]`).click()
+  await toggle('Info')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Copyright Disclaimer')).toBeVisible()
+  await dialog.evaluate((el) => {
+    window.drawer = el
+  })
+  for (const [panel, text] of [
+    ['Settings', 'Engine'],
+    ['Favorites', 'Clear favorites'],
+    ['Info', 'Copyright Disclaimer'],
+    ['Settings', 'Reset'],
+  ]) {
+    await toggle(panel)
+    await expect(dialog.getByText(text, { exact: true })).toBeVisible()
+    await expect(page.locator('[data-vaul-overlay]')).toHaveCount(1)
+    expect(
+      await dialog.evaluate(
+        (el) => el === window.drawer && el.dataset.state === 'open',
+      ),
+    ).toBe(true)
+  }
+  await toggle('Settings')
+  await expect(dialog).toHaveCount(0)
+})
+
 test('scrolling the info panel never zooms the canvas, even at the scroll limits', async ({
   page,
 }) => {
