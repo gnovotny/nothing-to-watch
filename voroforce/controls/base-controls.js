@@ -89,10 +89,11 @@ export default class BaseControls extends CustomEventTarget {
     })
   }
 
-  getCellIndices(position, cb) {
+  getCellIndices(position, cb, pending) {
     if (this.isResizing) return
     if (Number.isNaN(position.x) || Number.isNaN(position.y)) return
-    this.display.getPositionCellIndices(position).then((indices) => {
+    const pick = pending ?? this.display.getPositionCellIndices(position)
+    pick.then((indices) => {
       if (this.isResizing || indices === null) return
       const primaryIndex = indices?.[0]
       if (primaryIndex === undefined) {
@@ -161,8 +162,8 @@ export default class BaseControls extends CustomEventTarget {
 
     if (!this.rawPosition) this.rawPosition = {}
     Object.assign(this.rawPosition, {
-      x: e.clientX || e.x,
-      y: e.clientY || e.y,
+      x: e.clientX ?? e.x,
+      y: e.clientY ?? e.y,
     })
   }
 
@@ -170,8 +171,8 @@ export default class BaseControls extends CustomEventTarget {
     if (this.isTouching) return
     this.pointer.down = true
     this.pointer.canDrag = true
-    this.pointer.downStartX = e.clientX || e.x
-    this.pointer.downStartY = e.clientY || e.y
+    this.pointer.downStartX = e.clientX ?? e.x
+    this.pointer.downStartY = e.clientY ?? e.y
     this.logger?.debug('onPointerDown')
   }
 
@@ -182,16 +183,16 @@ export default class BaseControls extends CustomEventTarget {
     this.logger?.debug('onPointerUp')
   }
 
-  onPointerMove(e) {
+  onPointerMove(e, dragThreshold = 20) {
     this.updateRawPositionFromEvent(e)
     if (this.pointer.canDrag && !this.pointer.dragging) {
-      const currentX = e.clientX || e.x
-      const currentY = e.clientY || e.y
+      const currentX = e.clientX ?? e.x
+      const currentY = e.clientY ?? e.y
       const deltaX = currentX - this.pointer.downStartX
       const deltaY = currentY - this.pointer.downStartY
       const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
 
-      if (distance > 20) this.pointer.dragging = true
+      if (distance > dragThreshold) this.pointer.dragging = true
     }
   }
 
@@ -286,6 +287,7 @@ export default class BaseControls extends CustomEventTarget {
     } else {
       this.container.addEventListener('pointerdown', this.boundOnPointerDown)
       this.container.addEventListener('pointerup', this.boundOnPointerUp)
+      this.container.addEventListener('pointercancel', this.boundOnBlur)
     }
 
     this.container.addEventListener('click', this.boundOnPointerClick)
@@ -306,6 +308,7 @@ export default class BaseControls extends CustomEventTarget {
     } else {
       this.container.removeEventListener('pointerdown', this.boundOnPointerDown)
       this.container.removeEventListener('pointerup', this.boundOnPointerUp)
+      this.container.removeEventListener('pointercancel', this.boundOnBlur)
     }
   }
 

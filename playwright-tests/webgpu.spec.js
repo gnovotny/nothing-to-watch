@@ -645,7 +645,11 @@ for (const [renderer, preset, geometry] of [
         pick(right),
         pick(right + 5, 2),
       ])
-      controls.onPointerClick({ clientX: right, clientY: y })
+      // Press on the neighbor, then drift one pixel back before release.
+      controls.onPointerDown({ button: 0, clientX: right, clientY: y })
+      controls.onPointerMove({ clientX: left, clientY: y })
+      controls.onPointerUp()
+      controls.onPointerClick({ clientX: left, clientY: y })
       for (let i = 0; i < 30 && cells.selectedIndex == null; i++)
         await new Promise(requestAnimationFrame)
       return { focus, hover, exact, inside, selected: cells.selectedIndex }

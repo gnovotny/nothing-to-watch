@@ -143,3 +143,53 @@ test('a short flick freezes after one sample unless a click interrupts it', () =
     expect(!!controls.isFrozen()).toBe(!click)
   }
 })
+
+test('a click keeps the pressed poster when the border moves before release', async () => {
+  const { controls } = desktopControls()
+  controls.options.focusMargin = 2
+  let winner = 0
+  controls.display.getPositionCellIndices = async () => [
+    winner,
+    1 - winner,
+    2,
+    3,
+  ]
+  controls.onPointerDown({ clientX: 300, clientY: 200, button: 0 })
+  winner = 1
+  controls.onPointerUp()
+  controls.onPointerClick({ clientX: 301, clientY: 200 })
+  await Promise.resolve()
+  expect(controls.cells.selectedIndex).toBe(0)
+})
+
+test('dragging from a neighbor never clicks it, even when returning to the press point', async () => {
+  const { controls } = desktopControls()
+  controls.options.focusMargin = 2
+  controls.rawPosition.index = 1
+  const point = { clientX: 300, clientY: 200, button: 0 }
+  controls.onPointerDown(point)
+  controls.onPointerMove({ clientX: 340, clientY: 200 })
+  controls.onPointerMove(point)
+  controls.onPointerUp()
+  controls.onPointerClick(point)
+  await Promise.resolve()
+  expect(controls.cells.selectedIndex).toBeUndefined()
+})
+
+test('leaving mid-press cancels the browser click without losing the next one', async () => {
+  const { controls } = desktopControls()
+  controls.options.focusMargin = 2
+  const point = { clientX: 300, clientY: 200, button: 0 }
+  controls.onPointerDown(point)
+  controls.handlePointerOut()
+  controls.onPointerMove(point)
+  controls.onPointerUp()
+  controls.onPointerClick(point)
+  await Promise.resolve()
+  expect(controls.cells.selectedIndex).toBeUndefined()
+  controls.onPointerDown(point)
+  controls.onPointerUp()
+  controls.onPointerClick(point)
+  await Promise.resolve()
+  expect(controls.cells.selectedIndex).toBe(0)
+})

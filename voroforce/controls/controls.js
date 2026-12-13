@@ -12,6 +12,7 @@ const { pow, sqrt } = Math
 
 const MAX_SPEED_HISTORY = 10
 const RESUME_TICKS = 6
+const CLICK_TOLERANCE = 6
 
 function updateAverageSpeed(history, speed) {
   history.push(speed)
@@ -25,6 +26,7 @@ function updateAverageSpeed(history, speed) {
 export default class Controls extends BaseControls {
   reset() {
     super.reset()
+    this.cancelPress()
     this.resumeOnMove = false
     this.resumeTicks = 0
     this.gestureTicks = 0
@@ -377,26 +379,41 @@ export default class Controls extends BaseControls {
   onPointerDown(e) {
     this.detachGestureHandler?.reset()
     if (this.isTouching) return
-    this.pointer.down = true
-    if (this.rawIsFocused()) {
-      this.pointer.canDrag = true
-      this.pointer.downStartX = e.clientX || e.x
-      this.pointer.downStartY = e.clientY || e.y
+    super.onPointerDown(e)
+    this.cancelledPress = false
+    this.press = null
+    this.pointer.dragging = false
+    this.pointer.canDrag = this.rawIsFocused()
+    if (!this.options.focusMargin || e.button !== 0 || this.isResizing) return
+
+    // Pick the displayed frame now. Only commit the result on a click,
+    // since the artwork can move under a stationary mouse while held.
+    const x = this.pointer.downStartX
+    const y = this.pointer.downStartY
+    this.press = {
+      x,
+      y,
+      pinOnDrag: !this.pointer.canDrag,
+      pick: this.display.getPositionCellIndices({ x, y }),
     }
-    this.logger?.debug('onPointerDown')
+    this.pointer.canDrag = true
   }
 
   onPointerMove(e) {
     if (this.isPinching) return
 
-    super.onPointerMove(e)
+    super.onPointerMove(e, this.press ? CLICK_TOLERANCE : undefined)
+    if (this.press && this.pointer.down && !this.pointer.dragging) return
 
     if (this.resumeOnMove) {
       this.attach()
       this.resumeTicks = RESUME_TICKS
     } else if (this.isTouching) {
       this.attach()
-    } else if (this.pointer.down && !this.pointer.canDrag) {
+    } else if (
+      this.pointer.down &&
+      (!this.pointer.canDrag || this.press?.pinOnDrag)
+    ) {
       this.pinPointer(this.rawPosition)
     } else if (this.isPinned()) {
       if (this.hasSelection()) {
@@ -415,7 +432,14 @@ export default class Controls extends BaseControls {
     super.onPointerOut(event)
   }
 
+  cancelPress() {
+    // Chrome can still dispatch a click after dragging out and back in.
+    if (this.press) this.cancelledPress = true
+    this.press = null
+  }
+
   handlePointerOut() {
+    this.cancelPress()
     // Discard the exit sample and pending hover reads. Motion outside
     // the canvas must not look like a jolt on the next visit.
     this.rawPosition = undefined
@@ -440,8 +464,15 @@ export default class Controls extends BaseControls {
   }
 
   onPointerClick(e) {
-    if (this.isPinching) return
-    if (this.pointer.dragging) {
+    const press = this.press
+    this.press = null
+    if (this.isPinching || this.cancelledPress) return
+    if (
+      this.pointer.dragging ||
+      (press &&
+        Math.hypot((e.clientX ?? e.x) - press.x, (e.clientY ?? e.y) - press.y) >
+          CLICK_TOLERANCE)
+    ) {
       this.pointer.dragging = false
       return
     }
@@ -449,30 +480,34 @@ export default class Controls extends BaseControls {
     this.updateRawPositionFromEvent(e)
 
     // Readback may finish after another pointer move or a change of focus.
-    const { x, y } = this.rawPosition
+    const { x, y } = press ?? this.rawPosition
     const selectable = this.selectableIndex()
     const direct = this.options.focusMargin && !this.isTouching
     const detached = !this.isTouching && this.isDetached()
     const target = this.isFrozen() ? selectable : this.pinnedPosition?.index
-    this.getCellIndices({ x, y }, (index, indices) => {
-      if (this.rawPosition?.x === x && this.rawPosition.y === y) {
-        Object.assign(this.rawPosition, { index, indices })
-      }
-      // A deliberate click owns the exact pixel, even when the hover
-      // margin held the previous focus or the pointer is still catching up.
-      if (direct) {
-        const follow =
-          !this.hasSelection() &&
-          index !== this.cells.focusedIndex &&
-          !this.isFrozen()
-        this.requestSelection({ index }, index)
-        if (follow) this.pinPointer(this.cells.selected)
-      } else if (detached && index !== target) {
-        this.navigateToCell(index)
-      } else {
-        this.requestSelection({ index }, selectable)
-      }
-    })
+    this.getCellIndices(
+      { x, y },
+      (index, indices) => {
+        if (this.rawPosition?.x === x && this.rawPosition.y === y) {
+          Object.assign(this.rawPosition, { index, indices })
+        }
+        // A deliberate click owns the exact pixel, even when the hover
+        // margin held the previous focus or the pointer is still catching up.
+        if (direct) {
+          const follow =
+            !this.hasSelection() &&
+            index !== this.cells.focusedIndex &&
+            !this.isFrozen()
+          this.requestSelection({ index }, index)
+          if (follow) this.pinPointer(this.cells.selected)
+        } else if (detached && index !== target) {
+          this.navigateToCell(index)
+        } else {
+          this.requestSelection({ index }, selectable)
+        }
+      },
+      press?.pick,
+    )
   }
 
   freezePointer(frozenPosition) {
