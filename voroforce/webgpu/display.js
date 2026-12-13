@@ -163,14 +163,9 @@ export async function prepareDisplay(config) {
     depth && !mesh
       ? Math.min(1.4, Math.max(0, Math.sqrt(cellCount / 75000) - 1))
       : 0
-  // Half strength at 200k, full at 500k. Keep the 100k grid unchanged.
-  const previewSpread =
-    density > 0
-      ? Math.sqrt(Math.min(1, Math.max(0, (cellCount - 100000) / 400000)))
-      : 0
   const gpu = await DirectLattice.create(
     displayFeatures(automatic, media.compressionFormat),
-    { cell, stride: 4, constants: { focusSpread, previewSpread } },
+    { cell, stride: 4, constants: { focusSpread } },
   )
   const { device } = gpu
   try {
