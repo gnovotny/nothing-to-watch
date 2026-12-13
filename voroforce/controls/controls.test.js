@@ -62,3 +62,84 @@ test('hover protection fades with speed and leaves deliberate navigation alone',
   c.pinnedPosition = { x: 1, y: 1 }
   expect(c.hoverMargin()).toBe(0)
 })
+
+function desktopControls() {
+  const controls = Object.assign(Object.create(Controls.prototype), {
+    config: {
+      freezeOnShake: { enabled: true },
+      freezeOnJolt: { enabled: true },
+    },
+    pointer: { x: 300, y: 200 },
+    cells: { focusedIndex: 0, focused: { index: 0, x: 300, y: 200 } },
+    bounds: [0, 0, 1200, 800],
+    container: { style: {} },
+    display: { getPositionCellIndices: async () => [0, 1, 2, 3] },
+    dispatchEvent() {},
+  })
+  controls.handleConfig()
+  controls.reset()
+  const move = (x, y = 200) => {
+    controls.onPointerMove({ clientX: x, clientY: y })
+    controls.handleUpdate()
+  }
+  for (let i = 0; i < 12; i++) move(300)
+  return { controls, move }
+}
+
+test('steady sweeps and minor sideways jitter do not detach the pointer', () => {
+  for (const step of [7, 20, 40]) {
+    const { controls, move } = desktopControls()
+    for (let i = 1; i <= 8; i++) move(300 + step * i, 200 + (i % 2))
+    expect(controls.isDetached()).toBeFalsy()
+  }
+})
+
+test('a sharp jolt and deliberate shakes on either axis still freeze', async () => {
+  for (const axis of ['jolt', 'x', 'y']) {
+    const { controls, move } = desktopControls()
+    if (axis === 'jolt') move(420)
+    else
+      for (const d of [8, 0, 8, 0, 8, 0])
+        move(300 + (axis === 'x' ? d : 0), 200 + (axis === 'y' ? d : 0))
+    await Promise.resolve()
+    expect(controls.isFrozen(), axis).toBeTruthy()
+    controls.handlePointerOut()
+    move(720)
+    expect(controls.isFrozen(), axis).toBeTruthy()
+    for (let i = 0; i < 10; i++) controls.handleUpdate()
+    move(300)
+    await Promise.resolve()
+    expect(controls.isFrozen(), axis).toBeFalsy()
+  }
+})
+
+test('an ordinary exit stays detached until re-entry, then eases toward the cursor', async () => {
+  for (const selectedIndex of [undefined, 0]) {
+    const { controls, move } = desktopControls()
+    controls.cells.selectedIndex = selectedIndex
+    controls.handlePointerOut()
+    controls.handleUpdate()
+    await Promise.resolve()
+    expect(controls.isDetached()).toBeTruthy()
+    move(700)
+    expect(controls.isDetached()).toBeFalsy()
+    expect(controls.pointer.x).toBeGreaterThan(300)
+    expect(controls.pointer.x).toBeLessThan(304)
+    for (let i = 0; i < 8; i++) move(700)
+    expect(controls.speed.total).toBe(controls.options.maxSpeed)
+  }
+})
+
+test('a short flick freezes after one sample unless a click interrupts it', () => {
+  for (const click of [false, true]) {
+    const { controls, move } = desktopControls()
+    move(340)
+    expect(controls.isFrozen()).toBeFalsy()
+    if (click) {
+      controls.onPointerDown({ clientX: 340, clientY: 200 })
+      controls.onPointerUp()
+    }
+    controls.handleUpdate()
+    expect(!!controls.isFrozen()).toBe(!click)
+  }
+})

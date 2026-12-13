@@ -11,6 +11,7 @@ import { DetachGestureHandler } from './utils/detach-gesture-handler'
 const { pow, sqrt } = Math
 
 const MAX_SPEED_HISTORY = 10
+const RESUME_TICKS = 6
 
 function updateAverageSpeed(history, speed) {
   history.push(speed)
@@ -24,6 +25,10 @@ function updateAverageSpeed(history, speed) {
 export default class Controls extends BaseControls {
   reset() {
     super.reset()
+    this.resumeOnMove = false
+    this.resumeTicks = 0
+    this.gestureTicks = 0
+    this.detachGestureHandler?.reset()
     this.speedHistory = []
     this.rawSpeedHistory = []
     this.position = null
@@ -37,6 +42,7 @@ export default class Controls extends BaseControls {
 
   handleConfig() {
     super.handleConfig()
+    this.detachGestureHandler?.reset()
     this.options = {
       debug: this.config.debug || false,
       maxSpeed: this.config.maxSpeed || 10,
@@ -55,7 +61,7 @@ export default class Controls extends BaseControls {
       freezeOnJolt: {
         enabled: this.config.freezeOnJolt?.enabled || false,
         factor: this.config.freezeOnJolt?.factor || 7,
-        minSpeedValue: this.config.freezeOnJolt?.minSpeedValue || 2,
+        minSpeedValue: this.config.freezeOnJolt?.minSpeedValue || 4,
       },
       freezeOnShake: {
         enabled: this.config.freezeOnShake?.enabled || false,
@@ -101,6 +107,15 @@ export default class Controls extends BaseControls {
     this.handlePositions()
     this.handleCursor()
 
+    // Wait for a brief lull and a fresh pointer event. The last few
+    // strokes of a shake can still cross the focused poster.
+    if (this.gestureTicks) {
+      this.rawPositionIdle = true
+      if (this.rawSpeed.total > this.options.freezeOnShake.minSpeed)
+        this.gestureTicks = RESUME_TICKS
+      else this.gestureTicks--
+    }
+
     if (this.isDetached()) {
       if (
         this.rawPosition &&
@@ -114,9 +129,15 @@ export default class Controls extends BaseControls {
           distance(this.rawPosition, this.frozenPosition) < 50
         ) {
           // only check pixels if in select mode or no frozen position or the raw position is close to the frozen position
-          const { x, y } = this.rawPosition
-          this.getCellIndices(this.rawPosition, (index, indices) => {
-            if (this.rawPosition?.x !== x || this.rawPosition?.y !== y) return
+          const position = this.rawPosition
+          const { x, y } = position
+          this.getCellIndices(position, (index, indices) => {
+            if (
+              position !== this.rawPosition ||
+              position.x !== x ||
+              position.y !== y
+            )
+              return
             Object.assign(this.rawPosition, {
               index,
               indices,
@@ -201,6 +222,7 @@ export default class Controls extends BaseControls {
 
     if (this.detectDetachGesture()) {
       this.freezePointer()
+      this.gestureTicks = RESUME_TICKS
       return {
         x: this.lastPosition.x,
         y: this.lastPosition.y,
@@ -222,6 +244,7 @@ export default class Controls extends BaseControls {
 
     // Small threshold to stop when extremely close
     if (distance < 0.1) {
+      this.resumeTicks = 0
       this.speed.x = 0
       this.speed.y = 0
       this.speed.total = 0
@@ -229,9 +252,19 @@ export default class Controls extends BaseControls {
     }
 
     let ease = this.pinnedPosition ? this.options.easePinned : this.options.ease
-    const maxSpeed = this.pinnedPosition
+    let maxSpeed = this.pinnedPosition
       ? this.options.maxSpeedPinned
       : this.options.maxSpeed
+
+    // Start from the held position and regain full speed over 100 ms.
+    if (this.resumeTicks && !this.pinnedPosition) {
+      maxSpeed *= smoothstep(
+        0,
+        RESUME_TICKS,
+        RESUME_TICKS + 1 - this.resumeTicks,
+      )
+      this.resumeTicks--
+    }
 
     // Keep fine adjustments quiet. Catch up over a few CSS pixels
     // without predicting past the cursor or changing the speed limit.
@@ -342,6 +375,7 @@ export default class Controls extends BaseControls {
   }
 
   onPointerDown(e) {
+    this.detachGestureHandler?.reset()
     if (this.isTouching) return
     this.pointer.down = true
     if (this.rawIsFocused()) {
@@ -357,7 +391,10 @@ export default class Controls extends BaseControls {
 
     super.onPointerMove(e)
 
-    if (this.isTouching) {
+    if (this.resumeOnMove) {
+      this.attach()
+      this.resumeTicks = RESUME_TICKS
+    } else if (this.isTouching) {
       this.attach()
     } else if (this.pointer.down && !this.pointer.canDrag) {
       this.pinPointer(this.rawPosition)
@@ -372,7 +409,23 @@ export default class Controls extends BaseControls {
     }
   }
 
+  onPointerOut(event) {
+    if (event.relatedTarget && this.container.contains(event.relatedTarget))
+      return
+    super.onPointerOut(event)
+  }
+
   handlePointerOut() {
+    // Discard the exit sample and pending hover reads. Motion outside
+    // the canvas must not look like a jolt on the next visit.
+    this.rawPosition = undefined
+    this.lastRawPosition = null
+    this.rawSpeed.x = this.rawSpeed.y = this.rawSpeed.total = 0
+    this.rawSpeedHistory.length = 0
+    this.avgRawSpeedTotal = 0
+    this.speedHistory.length = 0
+    this.avgSpeedTotal = 0
+    this.detachGestureHandler?.reset()
     this.pointer.dragging = false
     this.pointer.down = false
     this.pointer.canDrag = false
@@ -382,6 +435,7 @@ export default class Controls extends BaseControls {
       } else {
         this.freezePointer()
       }
+      this.resumeOnMove = true
     }
   }
 
@@ -422,6 +476,8 @@ export default class Controls extends BaseControls {
   }
 
   freezePointer(frozenPosition) {
+    this.resumeOnMove = false
+    this.detachGestureHandler?.reset()
     if (this.pinnedPosition) this.unpinPointer()
     this.pointer.speedScale = 0
     this.frozenPosition =
@@ -443,6 +499,8 @@ export default class Controls extends BaseControls {
     if (!this.lastPosition) this.lastPosition = {}
     Object.assign(this.lastPosition, this.frozenPosition)
     this.frozenPosition = null
+    this.gestureTicks = 0
+    this.resumeTicks = RESUME_TICKS
     this.dispatchEvent(
       new PointerFrozenChangeEvent({
         frozen: false,
@@ -454,6 +512,8 @@ export default class Controls extends BaseControls {
   }
 
   pinPointer(pinnedPosition) {
+    this.resumeOnMove = false
+    this.detachGestureHandler?.reset()
     this.pinnedPosition =
       pinnedPosition ?? this.pinnedPosition ?? this.cells.focused
     if (!this.pinnedPosition) return
@@ -762,6 +822,7 @@ export default class Controls extends BaseControls {
   }
 
   attach() {
+    this.resumeOnMove = false
     this.unpinPointer()
     this.unfreezePointer()
   }

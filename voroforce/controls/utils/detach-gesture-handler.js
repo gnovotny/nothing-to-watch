@@ -1,82 +1,83 @@
 import { PointerShakeEvent } from '../controls-events'
 
-const { max } = Math
-
 export class DetachGestureHandler {
   constructor(controls) {
     this.controls = controls
+    this.cooldownUntil = 0
+    this.reset()
   }
 
   detectDetachGesture() {
     return this.detectJolt() || this.detectShake()
   }
 
-  detectJolt() {
-    if (!this.controls.options.freezeOnJolt?.enabled) return
+  reset() {
+    this.pendingJolt = 0
+    this.resetShake()
+  }
 
-    const detectedJolt =
-      this.controls.rawSpeed.total >
-      max(
-        this.controls.avgRawSpeedTotal,
-        this.controls.options.freezeOnJolt.minSpeedValue,
-      ) *
-        this.controls.options.freezeOnJolt.factor
-    if (detectedJolt) this.controls.logger?.debug('detected jolt')
-    return detectedJolt
+  detectJolt() {
+    const { options, rawSpeed, avgRawSpeedTotal } = this.controls
+    const jolt = options.freezeOnJolt
+    if (!jolt.enabled) return false
+    // A fast sweep also starts with a spike. Give moderate spikes one
+    // more sample to distinguish a short flick from sustained travel.
+    if (this.pendingJolt) {
+      const stopped = rawSpeed.total < this.pendingJolt * 0.35
+      this.pendingJolt = 0
+      return stopped
+    }
+    const threshold =
+      Math.max(avgRawSpeedTotal, jolt.minSpeedValue) * jolt.factor
+    if (rawSpeed.total <= threshold) return false
+    if (rawSpeed.total > 2 * jolt.minSpeedValue * jolt.factor) return true
+    this.pendingJolt = rawSpeed.total
+    return false
   }
 
   detectShake() {
-    if (!this.controls.options.freezeOnShake?.enabled) return
+    const { options, rawSpeed } = this.controls
+    const shake = options.freezeOnShake
+    if (!shake.enabled) return false
 
-    if (
-      this.controls.pointerFrozen ||
-      this.controls.rawSpeed.total <=
-        this.controls.options.freezeOnShake.minSpeed
-    ) {
-      this.resetShake()
-      return
-    }
-
+    // Ignore small cross-axis wobble. Keep the last meaningful direction
+    // through a brief pause at the end of a stroke.
+    const threshold = Math.max(shake.minSpeed, rawSpeed.total * 0.5)
     const directionX =
-      this.controls.rawSpeed.x > 0
-        ? 'right'
-        : this.controls.rawSpeed.x < 0
-          ? 'left'
-          : null
+      Math.abs(rawSpeed.x) > threshold ? Math.sign(rawSpeed.x) : 0
     const directionY =
-      this.controls.rawSpeed.y > 0
-        ? 'down'
-        : this.controls.rawSpeed.y < 0
-          ? 'up'
-          : null
+      Math.abs(rawSpeed.y) > threshold ? Math.sign(rawSpeed.y) : 0
+    if (!directionX && !directionY) return false
+    const now = performance.now()
+    if (now < this.cooldownUntil) return false
+    if (now - this.lastTurn > shake.dirChangeTimeout) this.resetShake()
+    if (!this.lastShakeDirectionX && !this.lastShakeDirectionY)
+      this.lastTurn = now
 
     if (
       this.lastShakeDirectionX &&
       directionX &&
       directionX !== this.lastShakeDirectionX
     ) {
+      this.lastTurn = now
       this.shakeDirectionXChangeCount++
-      this.refreshShakeDirChangeTimeout()
     }
     if (
       this.lastShakeDirectionY &&
       directionY &&
       directionY !== this.lastShakeDirectionY
     ) {
+      this.lastTurn = now
       this.shakeDirectionYChangeCount++
-      this.refreshShakeDirChangeTimeout()
     }
 
-    this.lastShakeDirectionX = directionX
-    this.lastShakeDirectionY = directionY
+    if (directionX) this.lastShakeDirectionX = directionX
+    if (directionY) this.lastShakeDirectionY = directionY
 
     // Check if we've reached the threshold for a shake
     if (
-      (this.shakeDirectionXChangeCount >=
-        this.controls.options.freezeOnShake.minShakes ||
-        this.shakeDirectionYChangeCount >=
-          this.controls.options.freezeOnShake.minShakes) &&
-      !this.shakeCooldownActive
+      this.shakeDirectionXChangeCount >= shake.minShakes ||
+      this.shakeDirectionYChangeCount >= shake.minShakes
     ) {
       // Trigger shake event
       this.controls.dispatchEvent(
@@ -88,36 +89,18 @@ export class DetachGestureHandler {
         }),
       )
 
-      // Reset
       this.resetShake()
-
-      // Set cooldown
-      this.shakeCooldownActive = true
-      setTimeout(() => {
-        this.shakeCooldownActive = false
-      }, this.controls.options.freezeOnShake.cooldown)
-
+      this.cooldownUntil = now + shake.cooldown
       return true
     }
+    return false
   }
 
   resetShake() {
+    this.lastTurn = 0
     this.shakeDirectionXChangeCount = 0
     this.shakeDirectionYChangeCount = 0
     this.lastShakeDirectionX = null
-    this.lastShakeDirectionX = null
-  }
-
-  clearShakeDirChangeTimeout() {
-    if (this.shakeDirChangeTimeout) {
-      clearTimeout(this.shakeDirChangeTimeout)
-    }
-  }
-
-  refreshShakeDirChangeTimeout() {
-    this.clearShakeDirChangeTimeout()
-    this.shakeDirChangeTimeout = setTimeout(() => {
-      this.resetShake()
-    }, this.controls.options.freezeOnShake.dirChangeTimeout)
+    this.lastShakeDirectionY = null
   }
 }
