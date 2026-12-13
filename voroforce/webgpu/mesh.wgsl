@@ -9,7 +9,13 @@ fn projectMesh(p: vec2f) -> vec3f {
   let influence = smoothstep(0.0, 0.20, r) / (1.0 + 3.0 * r * r);
   let reach = mix(1.0, lensReach(delta), influence);
   let zoom = 2.6 * view.force / (1.0 + 5.0 * r / reach);
-  return vec3f(p + delta * zoom, 1.0 + zoom);
+  let screen = p + delta * zoom;
+  // Voronoi samples backwards from the screen. Push the shared corner
+  // in the opposite direction, limiting travel near overlapping crests.
+  let wave = sampleWake(screen);
+  let radial = delta / max(1.0, length(delta));
+  let drift = 0.014 * wave.xy - 0.006 * wave.z * radial;
+  return vec3f(screen - view.scale * drift, 1.0 + zoom);
 }
 
 @compute @workgroup_size(128)

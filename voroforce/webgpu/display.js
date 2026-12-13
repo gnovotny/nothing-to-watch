@@ -137,7 +137,7 @@ export async function prepareDisplay(config) {
         !fixedFocus &&
         (preset === 'minimal' || preset === 'chaos' || preset === 'depth')))
   const shareCorners = blockHistory && depth
-  const simulated = !mesh && (depth || preset === 'minimal')
+  const simulated = depth || preset === 'minimal'
   const view = `const foveated = ${foveated};\n${viewShader}${wakeSampling(simulated)}`
   const analyticDepth = depth && config.display.renderer.analyticDepth === true
   const cellCount = Array.isArray(count) ? count.length : Math.abs(count)
@@ -404,15 +404,13 @@ class GpuDisplay {
       Math.max(Math.min(width, height), Math.max(width, height) / 2) / 2
     this.wake?.destroy()
     this.wakeBindings = []
-    if (this.pipelines.wake || this.pipelines.mesh) {
+    if (this.pipelines.wake) {
       this.lens = new LensSpring()
       this.device.queue.writeBuffer(
         this.lensShape,
         0,
         this.uniforms.subarray(LENS_SHAPE_OFFSET),
       )
-    }
-    if (this.pipelines.wake) {
       this.wake = new Wake(
         this.device,
         this.pipelines.wake,
@@ -591,7 +589,7 @@ class GpuDisplay {
       ...(texture ? [[5, texture.createView()]] : []),
       ...(highBits ? [[9, highBits.createView()]] : []),
     ]
-    inputs.push(...this.wakeBindings)
+    if (!this.pipelines.mesh) inputs.push(...this.wakeBindings)
     if (pipeline === this.pipelines.coarse) return this.group(pipeline, inputs)
     if (pipeline === this.pipelines.drawCorners)
       inputs.push([13, this.extras.createView()])
@@ -960,7 +958,7 @@ class GpuDisplay {
       LENS_SHAPE_OFFSET * 4,
       16,
     )
-    this.wake?.encode(
+    this.wake.encode(
       encoder,
       this.renderCenter[6],
       this.renderCenter[7],
@@ -993,6 +991,7 @@ class GpuDisplay {
           [2, { buffer: this.siteState }],
           [3, { buffer: this.cache }],
           [16, { buffer: this.lensShape }],
+          ...(this.pipelines.mesh ? this.wakeBindings : []),
         ]),
       )
     this.previousMotion = motion

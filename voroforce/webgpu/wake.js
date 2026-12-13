@@ -1,6 +1,6 @@
 import sampling from './wake-sampling.wgsl?raw'
 
-// Mesh and Chaos share shader code but have no wave texture.
+// Chaos shares the shader code but has no wave texture.
 export function wakeSampling(enabled) {
   return enabled
     ? sampling
