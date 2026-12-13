@@ -42,8 +42,12 @@ The amount of effort invested in making it slightly more pleasant to find nothin
   catch the light as a ripple passes. Most of these effects require WebGPU.
 - **Controls** make it easier to move between adjacent posters. You can tap the arrow keys in quick succession
   without losing your place. Drags no longer trigger clicks, and touch controls distinguish taps, drags and pinches.
-- **Performance** improvements span both renderers. WebGPU can adjust resolution during motion on large displays
-  and draw up to 500,000 cells. Once you run out of films, the collection repeats.
+- **Performance** improved even before the WebGPU port. In a [native 4K test](scripts/benchmark-history.md)
+  with 50,000 cells in Depth Preview (Linux, Chrome, Radeon 780M), WebGL went from **24 to 53
+  updates per second**. Both WebGPU modes reached the test's 60 Hz ceiling. WebGPU Voronoi used **68% less
+  renderer CPU time per update** than optimized WebGL.
+
+WebGPU can draw up to 500,000 cells. Once you run out of films, the collection repeats.
 
 ## Controls
 
@@ -99,7 +103,7 @@ Some modes keep the area around the pointer sharp while drawing the edges at a l
 
 In a [4K Depth benchmark](scripts/benchmark-geometry.js), Chrome rendered 100,000 Voronoi cells on a Radeon 780M.
 Letting the browser upscale 1080p motion frames saved a full-screen WebGPU pass.
-Average GPU render time fell from **5.12 ms to 4.11 ms** over 90 frames per run.
+Average GPU render time fell from **5.31 ms to 4.14 ms** across two 90-frame runs per method.
 These timings exclude browser compositing.
 
 ### Textures and picking
