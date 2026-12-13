@@ -772,6 +772,47 @@ for (const [device, width, height, preset, count, userAgent] of [
   })
 }
 
+for (const apply of [true, false]) {
+  test(`Slow rendering suggestion can be ${apply ? 'applied' : 'dismissed'} without automatic changes`, async ({
+    page,
+  }) => {
+    await page.goto(
+      '/?noLoaderUI=1&preset=minimal&geometry=voronoi&cells=50000',
+    )
+    await waitForPreview(page)
+    await page.waitForFunction(async () => {
+      const { store } = await import('/app/store/index.ts')
+      return (
+        store.getState().voroforceMediaPreloaded &&
+        window.instance.ticker.elapsed > 1200
+      )
+    })
+    await page.evaluate(async () => {
+      const { store } = await import('/app/store/index.ts')
+      const monitor = store.getState().performanceMonitor
+      monitor.reset()
+      for (let t = 0; t <= 13000; t += 40) monitor.onTick(t)
+    })
+    const suggestion = page.getByLabel('Performance suggestion')
+    await expect(suggestion).toContainText('25 FPS')
+    expect(await page.evaluate(() => window.instance.cells.length)).toBe(50000)
+    if (apply) {
+      await suggestion.getByText('Use 25,000 films').click()
+      await page.waitForFunction(() => !window.instance)
+      await waitForPreview(page)
+      expect(await page.evaluate(() => window.instance.cells.length)).toBe(
+        25000,
+      )
+    } else {
+      await suggestion.getByText('Keep current settings').click()
+      await expect(suggestion).toHaveCount(0)
+      expect(await page.evaluate(() => window.instance.cells.length)).toBe(
+        50000,
+      )
+    }
+  })
+}
+
 test('Mobile at 10k keeps the focused poster large in Preview and Select', async ({
   page,
 }) => {

@@ -1,4 +1,3 @@
-import type { VisibilityChangeEvent } from '√'
 import { store } from '../../store'
 import { handleTransitioningUniforms, initPerformanceMonitor } from '../utils'
 
@@ -17,10 +16,9 @@ export const handleTicker = () => {
 
   voroforce.ticker.listen('tick', (() => {
     handleTransitioningUniforms(transitioningUniforms)
-    performanceMonitor.onTick()
+    if (document.hidden) performanceMonitor.reset()
+    else performanceMonitor.onTick()
   }) as unknown as EventListener)
 
-  voroforce.listen('visibilityChange', ((e: VisibilityChangeEvent) => {
-    performanceMonitor.onVisibilityChange(e.visible)
-  }) as unknown as EventListener)
+  voroforce.listen('visibilityChange', performanceMonitor.reset)
 }
