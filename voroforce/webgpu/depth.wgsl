@@ -31,7 +31,8 @@
   let bounds = vec2f(encodeSurface(0.02), encodeSurface(0.0225));
   // Direct projection leaves more artwork visible along the inside wall.
   let fade = select(vec2f(0.02, 0.1), vec2f(0.08, 0.30), analyticDepth);
-  let blend = smoothstep(bounds.x, bounds.y, edge) * (1.0 - smoothstep(fade.x, fade.y, back));
+  let inner = smoothstep(bounds.x, bounds.y, edge);
+  let blend = inner * (1.0 - smoothstep(fade.x, fade.y, back));
   var color = vec3f(0.05);
   if (blend > 0.0) {
     let sample = textureSampleLevel(colors, filtering, uv, 0);
@@ -69,6 +70,14 @@
   let catchLight = max(0.0, dot(normal.xy, wave));
   let travelling = 0.36 * catchLight * catchLight * (-normal.z);
   var frameLight = (reflection * exposure + cool * travelling * relief) * frame * shadow;
+  if (!mesh && !analyticDepth) {
+    // The ray can jump from the crest to the floor while the steep wall
+    // still masks the artwork. Replace the missing light with a neutral
+    // bounce, never amplifying the compressed texels at the seam.
+    let wall = (inner - blend) * (1.0 - shadow);
+    let fill = vec3f(0.068, 0.078, 0.095) * ambient + 0.018 * relief;
+    frameLight += fill * wall;
+  }
   if (view.idleLight.z > 0.0) {
     let grazing = max(0.0, dot(normal.xy, view.idleLight.xy));
     frameLight += cool * ((0.15 + 0.85 * grazing * grazing) * idleLightAt(screen) * relief * frame * shadow);
