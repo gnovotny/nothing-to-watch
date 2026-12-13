@@ -119,10 +119,12 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
     // Tighten the soft band on large posters. Preserve the distant
     // grid's fade where the two opposing borders nearly meet.
     let large = smoothstep(2.0 * view.border, 6.0 * view.border, edgeScale);
-    edgeScale *= 1.0 + 0.48 * large;
-    // Tall, squeezed tiles would stretch the top and bottom borders across
-    // a whole row. Measure those edges along the tile's own height.
-    verticalScale = max(1.5, height / max(span, 0.001)) * (1.0 + 0.3 * large);
+    edgeScale *= 1.0 + 0.34 * large;
+    // Blend border widths, which are inversely proportional to scale.
+    // Keep some separation between rows even on tall, squeezed tiles.
+    let aspect = max(1.5, height / max(span, 0.001));
+    let fitted = aspect * (1.0 + 0.3 * large);
+    verticalScale = 1.0 / mix(1.0 / 1.5, 1.0 / fitted, 0.5);
     let grid = select(view.low, view.mid, size > midStart);
     let id = sites[i].id;
     let layer = atlasLayer(id, grid);
