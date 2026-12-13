@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { selectForceSimulationStepConfig } from '../../../../../app/vf/config/simulation/force/select-force'
+import { initSharedData } from '../../../../common/data/init-shared-data'
 import { omniForce } from './omni-force'
 
 function minimalSelect() {
@@ -194,5 +195,65 @@ test('Preview yields locally after a stop and keeps its grid through Select', ()
   expect(shift).toBe(0)
   step = setup(true, true)
   ticks(1)
+  expect(shift).toBe(0)
+})
+
+test('Mesh carries the grid only during fine mouse tracking and releases on a sweep', () => {
+  const cells = [{ index: 0, x: 300, y: 200, vx: 0, vy: 0, weight: 0 }]
+  cells.focused = cells[0]
+  const { sharedData, sharedPointer: pointer } = initSharedData({})
+  Object.assign(pointer, {
+    x: 300,
+    y: 200,
+    speedScale: 0.1,
+    indices: [0],
+    trackingMouse: false,
+  })
+  let shift
+  const step = omniForce().init({
+    cells,
+    pointer,
+    sharedData,
+    config: { smoothPrimaryCell: true },
+    globalConfig: {
+      display: {
+        renderer: { webgpu: true, preset: 'minimal', geometry: 'mesh' },
+      },
+      lattice: {
+        cols: 1,
+        rows: 1,
+        cellWidth: 8,
+        cellHeight: 12,
+        latticeWidth: 8,
+        latticeHeight: 12,
+      },
+    },
+    dimensions: { get: () => 1000 },
+    gpu: {
+      step(_, frame) {
+        shift = frame[8]
+      },
+    },
+  })
+  const move = (dx, ticks) => {
+    for (let tick = 0; tick < ticks; tick++) {
+      pointer.x += dx
+      step(0.15, 0.7)
+    }
+  }
+  move(1, 10)
+  expect(shift).toBe(0)
+  pointer.trackingMouse = true
+  move(1, 10)
+  expect(shift).toBeGreaterThan(3)
+  expect(shift).toBeLessThan(4)
+  move(1, 500)
+  expect(shift).toBeCloseTo(32, 0)
+  const held = shift
+  pointer.speedScale = 0
+  move(0, 30)
+  expect(shift).toBe(held)
+  pointer.speedScale = 1
+  move(-10, 100)
   expect(shift).toBe(0)
 })

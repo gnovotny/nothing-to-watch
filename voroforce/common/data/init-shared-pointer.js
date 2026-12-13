@@ -3,7 +3,7 @@ import { SharedPointer } from './shared-pointer'
 
 export const initSharedPointer = (config) => {
   const sharedPointerBuffer = arrayBuffer(
-    10 * 4,
+    13 * 4,
     config.multiThreading?.enabled,
   )
   const sharedPointerArray = new Float32Array(sharedPointerBuffer)

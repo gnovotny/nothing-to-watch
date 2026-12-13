@@ -171,6 +171,11 @@ export default class Controls extends BaseControls {
       }
     }
 
+    this.pointer.trackingMouse =
+      !!this.rawPosition &&
+      !this.isDetached() &&
+      !this.isTouching &&
+      !this.pointer.down
     if (!this.isFrozen()) {
       if (!this.position) return
       this.assignPointer({

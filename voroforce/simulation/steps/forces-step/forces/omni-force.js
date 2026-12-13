@@ -313,7 +313,9 @@ export const omniForce = () => {
     const responsivePreview = smoothGestures && smoothModeChange
     const momentum = new PreviewMomentum()
     const maxSpeed = globalConfig.controls?.maxSpeed ?? 10
-    const breathingLens = responsivePreview && renderer.geometry !== 'mesh'
+    const meshPreview = responsivePreview && renderer.geometry === 'mesh'
+    const breathingLens = responsivePreview && !meshPreview
+    const offsetLimit = 0.032 * pushRadius
     let timing = [0, 0, 0]
     let breathOffset = 0
     let selectSpeed = 0
@@ -425,9 +427,7 @@ export const omniForce = () => {
           pushCenterXStretchMaxLevelsY,
           pushAlignmentMaxLevelsX,
           alignmentPushYModMod,
-          Number(
-            smoothGestures && globalConfig.display.renderer.geometry === 'mesh',
-          ),
+          Number(meshPreview),
           ...timing,
           momentum.x,
           momentum.y,
@@ -693,11 +693,22 @@ export const omniForce = () => {
       }
 
       if (responsivePreview) {
-        momentum.step(
-          pointerX - (previousX ?? pointerX),
-          pointerY - (previousY ?? pointerY),
-          maxSpeed,
-        )
+        const moveX = pointerX - (previousX ?? pointerX)
+        const moveY = pointerY - (previousY ?? pointerY)
+        momentum.step(moveX, moveY, maxSpeed)
+        // Mesh magnifies tiny changes of position. Carry some of the local
+        // grid with fine mouse movements, within the existing settling limit.
+        // Ease by distance travelled so pausing doesn't unwind the gesture.
+        const browsing = meshPreview && pointer.trackingMouse
+        if (browsing) {
+          const travel = Math.hypot(moveX, moveY)
+          if (travel > 0 && travel < 0.35 * maxSpeed) {
+            const carry = 0.38 * (1 - smoothstep(0.12, 0.35, travel / maxSpeed))
+            const mix = min(1, (carry * travel) / offsetLimit)
+            offsetX = lerp(offsetX, (moveX * offsetLimit) / travel, mix)
+            offsetY = lerp(offsetY, (moveY * offsetLimit) / travel, mix)
+          }
+        }
         // While the pointer is parked, let the grid under the lens catch
         // up together. Pulling only the winner can fold it past its neighbors.
         const still = 1 - smoothstep(0.006, 0.04, gesture)
@@ -705,14 +716,14 @@ export const omniForce = () => {
         if (arriving && settled > 0.01) {
           const dx = centerX - primaryCell.localIx
           const dy = centerY - primaryCell.localIy
-          const gain = min(1, (0.032 * pushRadius) / max(1, Math.hypot(dx, dy)))
+          const gain = min(1, offsetLimit / max(1, Math.hypot(dx, dy)))
           offsetX = minLerp(offsetX, dx * gain, 0.14 * settled)
           offsetY = minLerp(offsetY, dy * gain, 0.14 * settled)
           if (settled > 0.95 && idlePrimaryCellMod > 0.99) arriving = false
         }
         // Leave fine adjustments alone. Release the displacement during
         // the next sweep, when the field is already moving.
-        const release = 0.12 * smoothstep(0.08, 0.4, gesture)
+        const release = 0.12 * smoothstep(browsing ? 0.16 : 0.08, 0.4, gesture)
         offsetX = minLerp(offsetX, 0, release)
         offsetY = minLerp(offsetY, 0, release)
       }

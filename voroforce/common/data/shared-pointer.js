@@ -52,6 +52,15 @@ export class SharedPointer {
     this.data[6] = value
   }
 
+  // Slots 8–11 belong to SharedData for the lens center, force and breathing.
+  get trackingMouse() {
+    return this.data[12] === 1
+  }
+
+  set trackingMouse(value) {
+    this.data[12] = Number(value)
+  }
+
   get zoom() {
     return this.data[7]
   }
