@@ -8,7 +8,7 @@ import {
 } from '../vf/consts'
 
 // Version for migration tracking
-const SETTINGS_VERSION = 2
+const SETTINGS_VERSION = 3
 
 // Persistent user preferences that should survive across sessions
 export type PersistentSettings = {
@@ -38,24 +38,30 @@ type LegacySettings = {
 // Migration functions for each version
 const migrations: Record<
   number,
-  (oldSettings: LegacySettings) => PersistentSettings
+  (oldSettings: PersistentSettings) => PersistentSettings
 > = {
   // Migration from legacy individual keys to consolidated settings
-  1: (oldSettings: LegacySettings): PersistentSettings => ({
+  1: fromLegacySettings,
+  2: (settings) => ({
+    ...settings,
+    version: 2,
+    ...(String(settings.preset) === 'mesh'
+      ? { preset: VOROFORCE_PRESET.minimal, geometry: 'mesh' as const }
+      : {}),
+  }),
+  // Show the new intro once, retaining existing display choices and saved films.
+  3: (settings) => ({ ...settings, version: 3, playedIntro: false }),
+}
+
+function fromLegacySettings(oldSettings: LegacySettings): PersistentSettings {
+  return {
     version: 1,
     theme: (oldSettings?.theme as THEME) ?? 'dark',
     playedIntro: oldSettings?.playedIntro ?? false,
     preset: oldSettings?.preset as VOROFORCE_PRESET,
     cellLimit: oldSettings?.cellLimit as CELL_LIMIT,
     userConfig: oldSettings?.userConfig ?? {},
-  }),
-  2: (settings) => ({
-    ...migrations[1](settings),
-    version: 2,
-    ...(settings.preset === 'mesh'
-      ? { preset: VOROFORCE_PRESET.minimal, geometry: 'mesh' as const }
-      : {}),
-  }),
+  }
 }
 
 // Get persistent settings with migration support
@@ -97,7 +103,7 @@ export const getPersistentSettings = (): PersistentSettings => {
         userConfig: legacy.userConfig ? JSON.parse(legacy.userConfig) : {},
       }
 
-      const migrated = migrateSettings(migrations[1](parsedLegacy))
+      const migrated = migrateSettings(fromLegacySettings(parsedLegacy))
 
       // Clean up legacy keys
       cleanupLegacyKeys()

@@ -67,6 +67,7 @@ export function CoreSettingsWidget({
     deviceType,
     setStorePreset,
     storePreset,
+    storeEngine,
     storeGeometry,
     storeRounding,
     setStoreRounding,
@@ -83,6 +84,7 @@ export function CoreSettingsWidget({
     setUserConfig: state.setUserConfig,
     setStorePreset: state.setPreset,
     storePreset: state.preset,
+    storeEngine: state.engine,
     storeGeometry: state.geometry,
     storeRounding: state.meshRounding,
     setStoreRounding: state.setMeshRounding,
@@ -124,7 +126,7 @@ export function CoreSettingsWidget({
     if (supported === undefined) void canStartWebGPU().then(setSupported)
   }, [supported])
   const [engine, setEngine] = useState<Engine>(
-    renderer === 'webgl' ? 'webgl' : 'webgpu',
+    renderer === 'webgl' || renderer === 'webgpu' ? renderer : storeEngine,
   )
   const activeEngine = supported === false ? 'webgl' : engine
   const maxLimit = activeEngine === 'webgl' ? CELL_LIMIT.md : CELL_LIMIT.xxl

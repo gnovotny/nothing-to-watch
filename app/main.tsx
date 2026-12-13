@@ -9,7 +9,6 @@ import { initTelemetry } from './utils/telemetry/init-telemetry'
 import { initVoroforce } from './vf'
 import { DEFAULT_VOROFORCE_MODE, DEFAULT_VOROFORCE_PRESET } from './vf/consts'
 import { resolveDisplaySettings } from './vf/utils/config'
-import { Voroforce } from './voroforce'
 import './styles.css'
 
 initTelemetry()
@@ -20,7 +19,8 @@ window.addEventListener('DOMContentLoaded', () => {
   const noLoaderUI = urlParams.get('noLoaderUI') === '1'
   const display = resolveDisplaySettings(urlParams, store.getState())
   store.setState(display)
-  if (noLoaderUI) {
+  const direct = noLoaderUI || (display.preset && urlParams.has('preset'))
+  if (direct) {
     // Bypass first-run setup for this launch without saving any preferences.
     store.setState({
       mode: DEFAULT_VOROFORCE_MODE,
@@ -33,7 +33,6 @@ window.addEventListener('DOMContentLoaded', () => {
       <StrictMode>
         <ErrorBoundary>
           <App noLoaderUI={noLoaderUI} />
-          <Voroforce />
         </ErrorBoundary>
       </StrictMode>,
     )

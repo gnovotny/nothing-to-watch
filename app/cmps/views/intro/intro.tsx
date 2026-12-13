@@ -7,16 +7,17 @@ import { CoreSettingsWidget } from '../../common/core-settings/core-settings-wid
 import { FadeTransition } from '../../common/fade-transition'
 import { SmallScreenWarning } from '../../common/small-screen-warning'
 
-export const Intro = () => {
-  const preset = useShallowState((state) => state.preset)
-  const [initialPreset] = useState(preset)
+import { KarstBanner } from './karst-banner'
+
+export const Intro = ({ onContinue }: { onContinue?: () => void }) => {
+  const [setup] = useState(!!onContinue)
 
   const visible = useIntroVisible()
 
   return (
     <FadeTransition
       className={cn(
-        'fixed inset-x-0 top-0 z-60 flex h-dvh w-full justify-center bg-background px-12 duration-700',
+        'fixed inset-x-0 top-0 z-60 flex h-dvh w-full flex-col items-center overflow-y-auto bg-background px-5 duration-700',
         {
           '!duration-0': visible,
         },
@@ -27,19 +28,17 @@ export const Intro = () => {
         timeout: visible ? 0 : 700,
       }}
     >
-      <div className='flex h-full flex-col items-stretch'>
-        <div
-          className={cn('h-1/3', {
-            'max-lg:landscape:hidden [@media(min-aspect-ratio:2.5)]:hidden':
-              !initialPreset,
-          })}
-        />
-        <div
-          className={cn('flex h-1/3 flex-col items-center justify-center', {
-            'max-lg:landscape:h-1/2 max-lg:landscape:justify-start max-lg:landscape:pt-12 [@media(min-aspect-ratio:2.5)]:h-1/2 [@media(min-aspect-ratio:2.5)]:justify-start [@media(min-aspect-ratio:2.5)]:pt-12':
-              !initialPreset,
-          })}
+      {setup && (
+        <FadeTransition
+          visible={!!onContinue}
+          className='flex w-full shrink-0 justify-center pt-4 duration-500 md:pt-6'
+          transitionOptions={{ initialEntered: !!onContinue, timeout: 500 }}
         >
+          <KarstBanner />
+        </FadeTransition>
+      )}
+      <div className='flex w-full max-w-[42rem] flex-1 flex-col items-stretch'>
+        <div className='flex flex-1 items-center justify-center py-6'>
           <h1 className='font-black text-4xl leading-none md:text-5xl md:leading-none'>
             <span className='inline-flex'>
               <span className='max-md:hidden'>"</span>
@@ -52,30 +51,21 @@ export const Intro = () => {
             </span>
           </h1>
         </div>
-        <div
-          className={cn(
-            'relative flex h-1/3 flex-col items-stretch justify-end gap-4 pb-12',
-            {
-              'max-lg:landscape:h-1/2 max-lg:landscape:pb-6 [@media(min-aspect-ratio:2.5)]:h-1/2':
-                !initialPreset,
-            },
-          )}
-        >
+        {setup && (
           <FadeTransition
-            visible={!preset}
-            className='absolute inset-x-0 bottom-12 w-full duration-1000 max-lg:landscape:bottom-6'
-            transitionOptions={{
-              timeout: 500,
-            }}
+            visible={!!onContinue}
+            className='w-full pb-6 duration-500 md:pb-10'
+            transitionOptions={{ mountOnEnter: false, timeout: 500 }}
           >
             <SmallScreenWarning />
             <CoreSettingsWidget
+              onSubmit={onContinue}
               submitLabel='Continue'
               submitVisibility='always'
             />
             <MoviesDatasetLicenseInfo />
           </FadeTransition>
-        </div>
+        )}
       </div>
     </FadeTransition>
   )
@@ -94,7 +84,7 @@ let hideScreen = OBSCURE_VISUAL_DEFECTS
 function useIntroVisible() {
   const { introRequired, voroforceMediaPreloaded, revealScreenDelay } =
     useShallowState((state) => ({
-      introRequired: !state.playedIntro || !state.preset,
+      introRequired: state.mode === VOROFORCE_MODE.intro && !state.playedIntro,
       voroforceMediaPreloaded: state.voroforceMediaPreloaded,
       revealScreenDelay: state.config?.revealScreenDelay
         ? (state.config.revealScreenDelay.modes?.[state.mode] ??

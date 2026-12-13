@@ -710,6 +710,63 @@ async function openSettings(page) {
   })
 }
 
+test('Returning visitors see Karst once and keep their display choices', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!localStorage.settings)
+      localStorage.settings = JSON.stringify({
+        version: 2,
+        playedIntro: true,
+        theme: 'dark',
+        preset: 'depth',
+        geometry: 'mesh',
+        cellLimit: 25000,
+        meshRounding: 65,
+        userConfig: {},
+      })
+  })
+  await page.goto('/?preset=minimal&geometry=voronoi')
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  const banner = page.getByRole('complementary', { name: 'Karst' })
+  await expect(banner).toHaveCount(0)
+  await page.goto('/')
+  for (const [name, url] of [
+    ['Sandbox', 'https://karstbox.port80.ch/'],
+    ['GitHub', 'https://github.com/gnovotny/karst'],
+  ]) {
+    const link = banner.getByRole('link', { name })
+    await expect(link).toHaveAttribute('href', url)
+    await expect(link).toHaveAttribute('target', '_blank')
+  }
+  await expect(banner.locator('img')).toHaveJSProperty('naturalWidth', 448)
+  await expect(page.locator('#depth')).toBeChecked()
+  await expect(page.locator('#mesh')).toBeChecked()
+  await expect(
+    page.getByRole('radio', { name: '25k', exact: true }),
+  ).toBeChecked()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await waitForPreview(page)
+  await page.waitForFunction(
+    () => JSON.parse(localStorage.settings).playedIntro,
+  )
+  await expect(banner).toHaveCount(0)
+  await page.reload()
+  await waitForPreview(page)
+  await expect(banner).toHaveCount(0)
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.settings)),
+  ).toMatchObject({
+    version: 3,
+    playedIntro: true,
+    preset: 'depth',
+    geometry: 'mesh',
+    cellLimit: 25000,
+    meshRounding: 65,
+  })
+})
+
 test('Continue animates the WebGPU intro grid into Preview', async ({
   page,
 }) => {
@@ -816,6 +873,12 @@ for (const [device, width, height, preset, count, userAgent] of [
       page,
     }) => {
       await page.goto('/')
+      if (device === 'phone') {
+        const banner = page.getByRole('complementary', { name: 'Karst' })
+        await expect(banner.getByRole('link', { name: 'GitHub' })).toBeVisible()
+        await expect(banner.getByRole('link')).toHaveCount(1)
+        await expect(banner.locator('img')).toHaveCount(0)
+      }
       await page.getByRole('button', { name: 'Continue' }).click()
       await waitForPreview(page)
       expect(
@@ -930,7 +993,7 @@ for (const preset of ['minimal', 'mobile', 'depth']) {
     )
     await page.addInitScript((preset) => {
       localStorage.settings = JSON.stringify({
-        version: 2,
+        version: 3,
         preset,
         geometry: 'voronoi',
         playedIntro: true,
@@ -964,7 +1027,7 @@ test('Returning WebGL visits retain the loader on load and resize', async ({
 }) => {
   await page.addInitScript(() => {
     localStorage.settings = JSON.stringify({
-      version: 2,
+      version: 3,
       preset: 'minimal',
       engine: 'webgl',
       playedIntro: true,
@@ -977,6 +1040,9 @@ test('Returning WebGL visits retain the loader on load and resize', async ({
   await expect(page.locator('h1')).toHaveCount(0)
   await page.setViewportSize({ width: 1100, height: 700 })
   await expect(page.locator('h1')).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Karst' })).toHaveCount(
+    0,
+  )
 })
 
 for (const portrait of [false, true]) {
@@ -1048,7 +1114,7 @@ test('Reset restores display defaults without replaying Intro or losing saved fi
   await page.addInitScript(() => {
     if (!localStorage.settings)
       localStorage.settings = JSON.stringify({
-        version: 2,
+        version: 3,
         playedIntro: true,
         theme: 'dark',
         engine: 'webgl',
@@ -1074,7 +1140,7 @@ test('Reset restores display defaults without replaying Intro or losing saved fi
   await page.waitForURL('**/?noLoaderUI=1')
   await waitForPreview(page)
   expect(await page.evaluate(() => JSON.parse(localStorage.settings))).toEqual({
-    version: 2,
+    version: 3,
     playedIntro: true,
     theme: 'dark',
     preset: 'minimal',
