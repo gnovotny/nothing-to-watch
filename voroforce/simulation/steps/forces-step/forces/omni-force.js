@@ -560,8 +560,10 @@ export const omniForce = () => {
 
       centerX ??= primaryCellX
       centerY ??= primaryCellY
+      const previousX = pointerX
+      const previousY = pointerY
       pointerX = pointer?.x ?? primaryCellX
-      pointerY = pointer?.y ?? primaryCellX
+      pointerY = pointer?.y ?? primaryCellY
 
       if (handlePointerSpeedScale) {
         easedIdlePointerMod = minLerp(
@@ -615,7 +617,17 @@ export const omniForce = () => {
       }
 
       // Keep some damping through reversals, even for large target changes.
-      const response = lerp(centerLerp, 0.62, gesture)
+      let response = lerp(centerLerp, 0.62, gesture)
+      // In Minimal Select the bulge also anchors the magnified lattice.
+      // A focus swap can move its target by a whole poster in one tick.
+      // Allow actual pointer travel plus a small settling speed at rest.
+      const minimalSelect =
+        gpu && renderer?.preset === 'minimal' && cells.selectedIndex != null
+      if (minimalSelect && previousX != null && previousY != null) {
+        const travel = dist(previousX, previousY, pointerX, pointerY)
+        const gap = dist(centerX, centerY, targetCenterX, targetCenterY)
+        response = min(response, (travel + 0.0025 * pushRadius) / max(1, gap))
+      }
       centerX = minLerp(centerX, targetCenterX, response)
       centerY = minLerp(centerY, targetCenterY, response)
 
@@ -638,6 +650,9 @@ export const omniForce = () => {
           secondaryCellY,
         )
         centerDistRatio = secondaryDist === 0 ? 0 : primaryDist / secondaryDist
+        // While the center catches up it can still be on the old side.
+        // Squaring a negative weight there would inflate the new poster.
+        if (minimalSelect && primaryDist >= secondaryDist) centerDistRatio = 1
       }
 
       primaryCellPushFactor =
