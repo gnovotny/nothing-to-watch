@@ -1514,7 +1514,7 @@ test('Depth delays neighbor downloads and reuses cached detail across focus chan
 })
 
 for (const geometry of ['voronoi', 'mesh']) {
-  for (const mode of ['default', 'analytic', 'adaptive-foveated']) {
+  for (const mode of ['default', 'analytic', 'adaptive-foveated', 'wake']) {
     test(`Depth ${geometry} ${mode} picks the drawn texels and validates the surface`, async ({
       page,
     }) => {
@@ -1876,12 +1876,6 @@ test('the Voronoi bulge slows waves on its sides and leaves the center alone', a
   expect(raised[0]).toBeCloseTo(flat[0], 5)
   expect(raised[1]).toBeLessThan(flat[1] * 0.9)
   expect(raised[1]).toBeGreaterThan(flat[1] * 0.5)
-})
-
-test('Depth wake validates the surface and picks the drawn texels', async ({
-  page,
-}) => {
-  await checkDepthSurface(page, 'voronoi', 'wake')
 })
 
 async function startWake(page) {

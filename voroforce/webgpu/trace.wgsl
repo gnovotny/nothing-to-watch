@@ -52,7 +52,7 @@ fn trace(pixel: vec2f) -> Hit {
   // Use the optical center for lift so off-center posters stay anchored.
   var lift = 0.0;
   let delta = point * (view.size / size) - view.center;
-  if (!mesh && view.radius > 0.0 && view.strength > 0.0) {
+  if (view.radius > 0.0 && view.strength > 0.0) {
     let span = min(1.0, 2.0 * view.lensRadius / view.size.y);
     lift = 0.20 * span * view.lensZoom * lensFalloff(delta, 0.0);
   }
