@@ -193,3 +193,36 @@ test('off-center crossings share zoom while gliding along the seam stays quiet',
   expect(cross(0, 1, 0)).toBe(0)
   expect(cross(1, 1, 55)).toBe(0)
 })
+
+test('right-angle turns carry stretch through the matching diagonal', () => {
+  for (const direction of [-1, 1]) {
+    const { lens, advance } = sweep(10, 0)
+    advance(0, 10 * direction, 3)
+    expect(Math.abs(lens.x)).toBeLessThan(0.015)
+    expect(lens.y * direction).toBeGreaterThan(0.02)
+    advance(0, 10 * direction, 32)
+    expect(lens.x).toBeLessThan(-0.075)
+    expect(lens.y).toBeCloseTo(0, 3)
+  }
+})
+
+test('a stop retains the sideways release and damps the second wobble', () => {
+  const { lens, advance } = sweep(10, 0)
+  advance(0, 0, 7)
+  expect(lens.x).toBeLessThan(-0.02)
+  advance(0, 0, 10)
+  for (let i = 0; i < 24; i++) {
+    expect(Math.abs(lens.x)).toBeLessThan(0.002)
+    advance(0, 0, 1)
+  }
+})
+
+test('continuous turns stay within the shader stretch limit', () => {
+  for (const rate of [0.1, 0.15, 0.2]) {
+    const { lens, advance } = sweep(15, 0)
+    for (let i = 0; i < 180; i++) {
+      advance(15 * Math.cos(rate * i), 15 * Math.sin(rate * i), 1)
+      expect(Math.hypot(lens.x, lens.y)).toBeLessThan(0.14)
+    }
+  }
+})

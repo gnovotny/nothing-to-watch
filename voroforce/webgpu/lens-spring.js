@@ -92,9 +92,16 @@ export class LensSpring {
     // lead keeps small corrections quiet, including near a focused poster.
     if (tracking) {
       const braking = lx * (lx - this.leadX) + ly * (ly - this.leadY)
-      const impulse = 0.09 * available * Math.max(0, braking)
-      this.vx -= impulse * (lx * lx - ly * ly)
-      this.vy -= impulse * 2 * lx * ly
+      const turn = lx * this.leadY - ly * this.leadX
+      const impulse =
+        0.09 * available * Math.max(0, braking - 0.5 * Math.abs(turn))
+      // A quarter turn flips the stretch axis. Carry it through the
+      // diagonal on the turning side instead of collapsing through zero.
+      const bend = 0.065 * available * turn
+      const horizontal = lx * lx - ly * ly
+      const diagonal = 2 * lx * ly
+      this.vx -= impulse * horizontal + bend * diagonal
+      this.vy += bend * horizontal - impulse * diagonal
     }
   }
 
@@ -106,8 +113,19 @@ export class LensSpring {
     const breath = Math.max(-0.02, Math.min(0.02, 0.32 * breathOffset))
     const horizontal = gain * (dx * dx - dy * dy) + breath
     const diagonal = gain * 2 * dx * dy
-    this.vx = 0.72 * this.vx + 0.1 * (horizontal - this.x)
-    this.vy = 0.72 * this.vy + 0.1 * (diagonal - this.y)
+    const ex = horizontal - this.x
+    const ey = diagonal - this.y
+    // Keep the first rebound, then absorb the small residual oscillation.
+    const stiffness = 0.1
+    const kinetic = (this.vx * this.vx + this.vy * this.vy) / stiffness
+    const energy = ex * ex + ey * ey + kinetic
+    const response = smooth(Math.min(1, energy / 0.035 ** 2))
+    // Tight circles can drive the spring at its resonant frequency.
+    const stretch = this.x ** 2 + this.y ** 2 + kinetic
+    const excess = smooth(Math.min(1, Math.max(0, stretch / 0.1 ** 2 - 1)))
+    const damping = 0.48 + 0.24 * response - 0.22 * excess
+    this.vx = damping * this.vx + stiffness * ex
+    this.vy = damping * this.vy + stiffness * ey
     this.x += this.vx
     this.y += this.vy
   }
