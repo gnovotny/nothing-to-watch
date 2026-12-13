@@ -135,7 +135,7 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
     let soft = vec2f(1.0 - view.softness, 1.0) * view.border;
     let compact = vec2f(inset - aa, inset + aa);
     let light = 0.26 + 0.74 * smoothstep(3, 55, width);
-    frame = mix(vec3f(soft, 1.0), vec3f(compact, light), 0.55);
+    frame = mix(vec3f(soft, 1.0), vec3f(compact, light), 0.65);
     let grid = select(view.low, view.mid, size > midStart);
     let id = sites[i].id;
     let layer = atlasLayer(id, grid);
