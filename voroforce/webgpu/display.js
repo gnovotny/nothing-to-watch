@@ -373,11 +373,10 @@ class GpuDisplay {
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     })
     // The focused site produces the final vec4 of View on the GPU.
-    if (!pipelines.mesh)
-      this.lensShape = this.device.createBuffer({
-        size: 16,
-        usage: storage | GPUBufferUsage.COPY_SRC,
-      })
+    this.lensShape = this.device.createBuffer({
+      size: 16,
+      usage: storage | GPUBufferUsage.COPY_SRC,
+    })
     this.sampler = this.device.createSampler({
       minFilter: 'linear',
       magFilter: 'linear',
@@ -405,13 +404,15 @@ class GpuDisplay {
       Math.max(Math.min(width, height), Math.max(width, height) / 2) / 2
     this.wake?.destroy()
     this.wakeBindings = []
-    if (this.pipelines.wake) {
+    if (this.pipelines.wake || this.pipelines.mesh) {
       this.lens = new LensSpring()
       this.device.queue.writeBuffer(
         this.lensShape,
         0,
         this.uniforms.subarray(LENS_SHAPE_OFFSET),
       )
+    }
+    if (this.pipelines.wake) {
       this.wake = new Wake(
         this.device,
         this.pipelines.wake,
@@ -909,11 +910,13 @@ class GpuDisplay {
       // In Minimal Select, let the Voronoi fit settle to neutral. Switching
       // the fitted cell across a border otherwise tilts the whole grid.
       // Mesh uses this force for its main projection and still needs it.
-      lens &&
+      !this.pipelines.mesh &&
       display.renderer.preset === 'minimal' &&
       this.cells.selectedIndex != null
         ? 0
-        : strength * (1 + lift),
+        : strength *
+          (1 + lift) *
+          (this.pipelines.mesh ? 1 + 0.06 * handoff : 1),
       lens ? lens.leadX + ahead * (lens.previousLeadX - lens.leadX) : 0,
       lens ? lens.leadY + ahead * (lens.previousLeadY - lens.leadY) : 0,
       // Share a little extra magnification across the gap without changing
@@ -949,6 +952,26 @@ class GpuDisplay {
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
 
+  updateLens(encoder) {
+    encoder.copyBufferToBuffer(
+      this.lensShape,
+      0,
+      this.view,
+      LENS_SHAPE_OFFSET * 4,
+      16,
+    )
+    this.wake?.encode(
+      encoder,
+      this.renderCenter[6],
+      this.renderCenter[7],
+      this.dimensions.width,
+      this.dimensions.height,
+      performance.now() / 1000,
+      this.config.display.scene.main.uniforms.fRippleMod.value > 0.01,
+      this.cells.selectedIndex != null,
+    )
+  }
+
   update() {
     const { motion } = this.gpu
     if (!motion || this.gpu.failure) return
@@ -969,38 +992,22 @@ class GpuDisplay {
           [1, { buffer: motion }],
           [2, { buffer: this.siteState }],
           [3, { buffer: this.cache }],
-          ...(this.lensShape ? [[16, { buffer: this.lensShape }]] : []),
+          [16, { buffer: this.lensShape }],
         ]),
       )
     this.previousMotion = motion
     // Time preparation through the final canvas draw on feedback frames only.
     const quality = this.moving && this.posters.feedback && this.quality
     const timer = quality ? this.timer : null
+    // Mesh projects corners during preparation, using the last completed
+    // fit. Voronoi projects in the draw pass and can use this frame's fit.
+    if (this.pipelines.mesh) this.updateLens(encoder)
     const compute = encoder.beginComputePass({ timestampWrites: timer?.start })
     compute.setPipeline(prepare)
     compute.setBindGroup(0, this.prepareGroups.get(motion))
     compute.dispatchWorkgroups(Math.ceil(this.cells.length / 128))
     compute.end()
-    if (this.lens) {
-      // The wake bends around the same fitted shoulder drawn this frame.
-      encoder.copyBufferToBuffer(
-        this.lensShape,
-        0,
-        this.view,
-        LENS_SHAPE_OFFSET * 4,
-        16,
-      )
-      this.wake.encode(
-        encoder,
-        this.renderCenter[6],
-        this.renderCenter[7],
-        this.dimensions.width,
-        this.dimensions.height,
-        performance.now() / 1000,
-        this.config.display.scene.main.uniforms.fRippleMod.value > 0.01,
-        this.cells.selectedIndex != null,
-      )
-    }
+    if (!this.pipelines.mesh && this.lens) this.updateLens(encoder)
     const shared = !!this.blocks
     const next = this.targets.length === 1 ? 0 : 1 - this.index
     const compact = shared && !!this.pipelines.blockPicking

@@ -2,7 +2,13 @@
 fn projectMesh(p: vec2f) -> vec3f {
   let delta = p - view.center;
   let r = length(delta) / max(1.0, view.scale);
-  let zoom = 2.6 * view.force / (1.0 + 5.0 * r);
+  // Modulate the reach, keeping the radial map increasing along each
+  // direction. Ease out of the center so the focused artwork stays steady.
+  // Fade back to the base grid outside the shoulder. Otherwise a small
+  // turn near the center would swing even the most distant corners.
+  let influence = smoothstep(0.0, 0.20, r) / (1.0 + 3.0 * r * r);
+  let reach = mix(1.0, lensReach(delta), influence);
+  let zoom = 2.6 * view.force / (1.0 + 5.0 * r / reach);
   return vec3f(p + delta * zoom, 1.0 + zoom);
 }
 
@@ -17,6 +23,25 @@ fn prepareMesh(@builtin(global_invocation_id) invocation: vec3u) {
   // Store the upper left corner once. All four incident tiles reference it.
   let corner = 0.25 * (p + positionAt(left) + positionAt(i-up) + positionAt(left-up));
   let weight = updateWeight(i, false);
+  // Fit the next frame to the four corners around the focused tile.
+  // Let the fit settle to neutral in Select, where crossing an edge
+  // would otherwise tilt the entire magnified field.
+  if (f32(i) == view.focus || (view.focus < 0.0 && i == 0u)) {
+    let complete = view.focus >= 0.0 && left != i && (i+1u) % cols != 0u &&
+                   up != 0u && i+cols+1u < u32(view.count) && view.force > 0.0;
+    var offset = vec2f(0);
+    var span = vec2f(1);
+    if (complete) {
+      let right = positionAt(i+1u);
+      let down = positionAt(i+cols);
+      let b = 0.25 * (p + right + positionAt(i-up) + positionAt(i-up+1u));
+      let c = 0.25 * (p + down + positionAt(left) + positionAt(left+cols));
+      let d = 0.25 * (p + right + down + positionAt(i+cols+1u));
+      offset = 0.25 * (corner + b + c + d) - p;
+      span = max(vec2f(1), max(abs(d-corner), abs(b-c)));
+    }
+    fitLens(i, offset, span, complete && view.ripple > 0.01);
+  }
   let center = projectMesh(p);
   cache[i] = Site(center.xy, weight, siteState[i].id, projectMesh(corner).xy, center.z, 0);
 }

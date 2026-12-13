@@ -196,3 +196,41 @@ fn minimalCoverage(edge: f32) -> f32 {
   let inset = (1.0 - view.softness) * view.border;
   return smoothstep(inset, max(inset + 0.01, view.border), edge);
 }
+
+@group(0) @binding(16) var<storage, read_write> lensShape: vec4f;
+
+// Measure the spread of opposite neighbors in poster proportions. The
+// cross term detects diagonal compression even when the bounds are square.
+// Only the focused invocation reads these four pairs.
+fn localStretch(i: u32) -> vec2f {
+  let cols = u32(view.cols);
+  let offsets = vec4u(1u, cols, cols - 1u, cols + 1u);
+  var squares = vec2f(0);
+  var crossTerm = 0.0;
+  for (var k = 0u; k < 4u; k++) {
+    let offset = offsets[k];
+    let d = (positionAt(i + offset) - positionAt(i - offset)) * vec2f(view.aspect, 1.0);
+    squares += d * d;
+    crossTerm += d.x * d.y;
+  }
+  // Near uniform spacing, the squared spans double the relative stretch.
+  let stretch = 0.21 * vec2f(squares.x - squares.y, 2.0 * crossTerm) / max(1.0, squares.x + squares.y);
+  return stretch * (0.09 / max(0.09, length(stretch)));
+}
+
+fn fitLens(i: u32, offset: vec2f, span: vec2f, activeFit: bool) {
+  var fit = vec4f(0);
+  if (activeFit) {
+    let bias = offset / span;
+    // Favor the more open side without moving the optical center.
+    let lean = 0.80 * bias / max(1.0, 10.0 * length(bias));
+    fit = vec4f(lean, localStretch(i));
+  }
+  // Follow simulation ticks, including frames with zero or two steps.
+  let fitted = mix(fit, lensShape, view.weightDecay * view.weightDecay);
+  // Reduce the entire response during a fast turn. Clipping individual
+  // directions would put a crease in the Depth lighting.
+  let amplitude = length(fitted.xy) + length(fitted.zw);
+  let room = max(0.0, 0.18 - length(view.stretch));
+  lensShape = fitted * min(1.0, room / max(amplitude, 0.001));
+}

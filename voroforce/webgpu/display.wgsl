@@ -1,5 +1,4 @@
 @group(0) @binding(5) var history: texture_2d<u32>;
-@group(0) @binding(16) var<storage, read_write> lensShape: vec4f;
 override crowding: f32 = 0.0;
 override chaos: bool = false;
 
@@ -12,25 +11,6 @@ fn neighbor(i: u32, x: i32, y: i32) -> u32 {
 
 fn borderRadius(width: f32) -> f32 {
   return max(0.5 * view.roundness * sqrt(width), 0.001);
-}
-
-// Measure the spread of opposite neighbors in poster proportions. The
-// cross term detects diagonal compression even when the bounds are square.
-// Only the focused invocation reads these four pairs.
-fn localStretch(i: u32) -> vec2f {
-  let cols = u32(view.cols);
-  let offsets = vec4u(1u, cols, cols - 1u, cols + 1u);
-  var squares = vec2f(0);
-  var crossTerm = 0.0;
-  for (var k = 0u; k < 4u; k++) {
-    let offset = offsets[k];
-    let d = (positionAt(i + offset) - positionAt(i - offset)) * vec2f(view.aspect, 1.0);
-    squares += d * d;
-    crossTerm += d.x * d.y;
-  }
-  // Near uniform spacing, the squared spans double the relative stretch.
-  let stretch = 0.21 * vec2f(squares.x - squares.y, 2.0 * crossTerm) / max(1.0, squares.x + squares.y);
-  return stretch * (0.09 / max(0.09, length(stretch)));
 }
 
 @compute @workgroup_size(128)
@@ -66,20 +46,8 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   // One writer per frame. Use the same neighbor midpoints as poster
   // framing, before the focus weight artificially expands the artwork.
   if (f32(i) == view.focus || (view.focus < 0.0 && i == 0u)) {
-    var fit = vec4f(0);
-    if (view.focus >= 0.0 && n == 8.0 && view.force > 0.0 && view.strength > 0.0) {
-      let bias = (sum / n - p) / span;
-      // Favor the more open side without moving the optical center.
-      let lean = 0.80 * bias / max(1.0, 10.0 * length(bias));
-      fit = vec4f(lean, localStretch(i));
-    }
-    // Follow simulation ticks, including frames with zero or two steps.
-    let fitted = mix(fit, lensShape, view.weightDecay * view.weightDecay);
-    // Reduce the entire response during a fast turn. Clipping individual
-    // directions would put a crease in the Depth lighting.
-    let amplitude = length(fitted.xy) + length(fitted.zw);
-    let room = max(0.0, 0.18 - length(view.stretch));
-    lensShape = fitted * min(1.0, room / max(amplitude, 0.001));
+    fitLens(i, sum / max(n, 1.0) - p, span,
+            view.focus >= 0.0 && n == 8.0 && view.force > 0.0 && view.strength > 0.0);
   }
   let width = max(max(span.x, span.y / 1.5), sqrt(view.power * weight) * 1.5);
   // Keep poster framing independent of the geometry used for edges and picks.

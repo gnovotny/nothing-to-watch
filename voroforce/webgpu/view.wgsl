@@ -46,7 +46,7 @@ fn sourcePixel(pixel: vec2f) -> vec2f {
 
 // Keep one optical center. The radius varies by direction, so a turn can
 // stretch the trailing side without a second lens folding the grid over.
-fn lensFalloff(delta: vec2f, lift: f32) -> f32 {
+fn lensReach(delta: vec2f) -> f32 {
   let lengthSquared = max(dot(delta, delta), 0.0001);
   let direction = delta * inverseSqrt(lengthSquared);
   let axes = direction * direction;
@@ -64,7 +64,11 @@ fn lensFalloff(delta: vec2f, lift: f32) -> f32 {
   let lead = max(0.0, dot(direction, view.lead));
   let trail = 0.17 * behind * behind - 0.12 * forward;
   let stretch = 1.0 + elastic + min(0.32, trail + 0.26 * lead * lead);
-  let radius = sqrt(lengthSquared) / max(0.001, view.lensRadius * shape * stretch);
+  return shape * stretch;
+}
+
+fn lensFalloff(delta: vec2f, lift: f32) -> f32 {
+  let radius = length(delta) / max(0.001, view.lensRadius * lensReach(delta));
   // Crests open the shoulder and troughs draw it inward. Leave the
   // central magnification alone, including during a tight reversal.
   let r = radius * (1.0 - 0.065 * lift * smoothstep(0.32, 0.68, radius));
