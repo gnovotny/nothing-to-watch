@@ -719,8 +719,10 @@ for (const gpu of [true, false]) {
     await expect(
       page.getByRole('radio', { name: gpu ? '50k' : '25k', exact: true }),
     ).toBeChecked()
-    for (const name of ['200k', '500k']) {
-      await expect(page.getByRole('radio', { name, exact: true })).toBeEnabled()
+    for (const name of ['100k', '200k', '500k']) {
+      const option = page.getByRole('radio', { name, exact: true })
+      if (gpu) await expect(option).toBeEnabled()
+      else await expect(option).toHaveCount(0)
     }
     await expect(page.locator('#minimal')).toBeChecked()
     await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
@@ -969,6 +971,30 @@ for (const portrait of [false, true]) {
     await drag(dialog.locator('footer'), true)
   })
 }
+
+test('WebGL caps the picker at 50k and preserves pending WebGPU choices', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=minimal&geometry=voronoi&cells=200000',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await openSettings(page)
+  await page.locator('label[for="500000"]').click()
+  await page.locator('label[for="webgl"]').click()
+  await expect(page.getByRole('radio', { name: '50k' })).toBeChecked()
+  await expect(
+    page.getByRole('radio', { name: /^(100|200|500)k$/ }),
+  ).toHaveCount(0)
+  await page.locator('label[for="webgpu"]').click()
+  await expect(page.getByRole('radio', { name: '500k' })).toBeChecked()
+  await page.locator('label[for="webgl"]').click()
+  await page.getByRole('button', { name: 'Apply' }).click()
+  await page.waitForURL('**/?noLoaderUI=1')
+  await waitForPreview(page)
+  expect(await page.evaluate(() => window.instance.cells.length)).toBe(50000)
+})
 
 test('picker descriptions appear only when hovering unselected choices', async ({
   page,

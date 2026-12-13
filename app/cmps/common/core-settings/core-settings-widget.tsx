@@ -105,13 +105,16 @@ export function CoreSettingsWidget({
     renderer === 'webgl' ? 'webgl' : 'webgpu',
   )
   const activeEngine = supported === false ? 'webgl' : engine
-  const cellLimit =
+  const maxLimit = activeEngine === 'webgl' ? CELL_LIMIT.md : CELL_LIMIT.xxl
+  const cellLimit = Math.min(
+    maxLimit,
     chosenLimit ??
-    (preset === VOROFORCE_PRESET.mobile
-      ? CELL_LIMIT.xs
-      : tablet || activeEngine === 'webgl'
-        ? CELL_LIMIT.sm
-        : CELL_LIMIT.md)
+      (preset === VOROFORCE_PRESET.mobile
+        ? CELL_LIMIT.xs
+        : tablet || activeEngine === 'webgl'
+          ? CELL_LIMIT.sm
+          : CELL_LIMIT.md),
+  )
   const meshAvailable = supportsMesh(preset) && activeEngine === 'webgpu'
   const activeGeometry = meshAvailable ? geometry : 'voronoi'
   const [initial] = useState({ preset, geometry, engine, cellLimit })
@@ -215,6 +218,7 @@ export function CoreSettingsWidget({
       )}
       <CellLimitSelector
         className='max-md:hidden'
+        max={maxLimit}
         value={cellLimit}
         onValueChange={setCellLimit}
         mobile={preset === VOROFORCE_PRESET.mobile}
@@ -280,7 +284,10 @@ export function CoreSettingsWidget({
             url.searchParams.delete('preset')
             url.searchParams.delete('geometry')
             url.searchParams.delete('meshRounding')
-            if (cellLimit !== initial.cellLimit)
+            if (
+              cellLimit !== initial.cellLimit ||
+              Number(url.searchParams.get('cells')) > maxLimit
+            )
               url.searchParams.delete('cells')
             window.history.replaceState(window.history.state, '', url)
             setStoreGeometry(
