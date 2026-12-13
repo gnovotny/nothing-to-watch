@@ -49,6 +49,8 @@ const createMockState = (overrides: Partial<StoreState> = {}): StoreState => ({
   playedIntro: false,
   setPlayedIntro: () => {},
   setPreset: () => {},
+  engine: 'webgpu',
+  setEngine: () => {},
   geometry: 'voronoi',
   setGeometry: () => {},
   meshRounding: 100,

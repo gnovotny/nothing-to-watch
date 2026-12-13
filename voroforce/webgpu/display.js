@@ -1,5 +1,5 @@
 import cell from './cell.wgsl?raw'
-import { createComputePipeline } from './compute'
+import { createComputePipeline, displayFeatures } from './compute'
 import depthShader from './depth.wgsl?raw'
 import shader from './display.wgsl?raw'
 import historyShader from './history.wgsl?raw'
@@ -139,22 +139,7 @@ export async function prepareDisplay(config) {
     : historyFormats(Array.isArray(count) ? count.length : Math.abs(count))
   const history = formats.length === 2 ? packedHistoryShader : historyShader
   const gpu = await DirectLattice.create(
-    (features, adapter) => {
-      if (
-        automatic &&
-        (adapter.info?.isFallbackAdapter || adapter.isFallbackAdapter)
-      )
-        throw new Error('WebGPU only offered a fallback adapter')
-      const bc = 'texture-compression-bc'
-      const etc = 'texture-compression-etc2'
-      const compression =
-        media.compressionFormat === 'ktx' ? [etc, bc] : [bc, etc]
-      const format = compression.find((f) => features.has(f))
-      if (!format) throw new Error('No supported poster compression format')
-      return features.has('timestamp-query')
-        ? [format, 'timestamp-query']
-        : [format]
-    },
+    displayFeatures(automatic, media.compressionFormat),
     { cell, stride: 4 },
   )
   const { device } = gpu

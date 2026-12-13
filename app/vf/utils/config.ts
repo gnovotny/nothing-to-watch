@@ -135,7 +135,8 @@ export const getVoroforceConfig = (state: StoreState) => {
     preset !== VOROFORCE_PRESET.chaos &&
     urlParams.get('simulation') === 'webgpu'
   const renderer =
-    urlParams.get('renderer') ?? (gpuSimulation ? 'webgl' : 'auto')
+    urlParams.get('renderer') ??
+    (gpuSimulation || state.engine === 'webgl' ? 'webgl' : 'auto')
   if (gpuSimulation) {
     config.multiThreading = { ...config.multiThreading, webgpu: true }
   }

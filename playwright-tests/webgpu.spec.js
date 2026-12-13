@@ -556,6 +556,14 @@ for (const [reason, query, expectedRequests] of [
         window.instance.display.gl.getError(),
       ]),
     ).toEqual([expectedRequests, reason === 'device unavailable' ? 1 : 0, 0])
+    await openSettings(page)
+    await expect(page.locator('#webgl')).toBeChecked()
+    await expect(page.locator('#webgpu')).toBeDisabled()
+    await page.locator('label[for="webgpu"]').hover()
+    await expect(page.getByRole('tooltip')).toHaveText(
+      'WebGPU is unavailable or unsupported on this device',
+    )
+    await expect(page.locator('#chaos')).toBeEnabled()
   })
 }
 
@@ -690,6 +698,85 @@ test('a delayed pick selects the original poster, including cell zero', async ({
   expect(result).toEqual([0, 1])
 })
 
+async function openSettings(page) {
+  await page.evaluate(async () => {
+    const { store } = await import('/app/store/index.ts')
+    store.getState().setSettingsOpen(true)
+  })
+}
+
+for (const gpu of [true, false]) {
+  test(`Intro hides Engine and defaults to ${gpu ? 'WebGPU' : 'WebGL'}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((gpu) => {
+      localStorage.settings = JSON.stringify({
+        version: 2,
+        deviceClass: 2,
+        playedIntro: false,
+        theme: 'dark',
+        userConfig: {},
+      })
+      if (!gpu) Object.defineProperty(navigator, 'gpu', { value: undefined })
+    }, gpu)
+    await page.goto('/')
+    if (gpu) await requirePosterSupport(page)
+    await expect(page.locator('#minimal')).toBeChecked()
+    await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
+    if (gpu) await expect(page.locator('#chaos')).toBeDisabled()
+    else await expect(page.locator('#chaos')).toBeEnabled()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await waitForPreview(page)
+    expect(
+      await page.evaluate(
+        () => window.instance.canvas.dataset.renderer ?? 'webgl',
+      ),
+    ).toBe(gpu ? 'webgpu' : 'webgl')
+  })
+}
+
+test('Engine settings restrict Chaos and persist the applied renderer', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=minimal&geometry=voronoi&cells=50000',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await openSettings(page)
+  await expect(page.locator('#webgpu')).toBeChecked()
+  await expect(page.locator('#chaos')).toBeDisabled()
+  const chaos = page.locator('label[for="chaos"]')
+  await expect(chaos).toHaveCSS('cursor', 'not-allowed')
+  await chaos.hover()
+  await expect(page.getByRole('tooltip')).toHaveText(
+    'Only available in WebGL and Voronoi',
+  )
+  await page.locator('label[for="webgl"]').click()
+  await expect(page.locator('#mesh')).toBeDisabled()
+  await chaos.click()
+  await expect(page.locator('#chaos')).toBeChecked()
+  await page.getByRole('button', { name: 'Apply' }).click()
+  await page.waitForURL('**/?noLoaderUI=1&cells=50000')
+  await page.waitForFunction(() => !window.instance)
+  await waitForPreview(page)
+  await page.waitForFunction(
+    () => window.instance.display.gl && window.instance.cells.focused,
+  )
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.settings)),
+  ).toMatchObject({ engine: 'webgl', preset: 'chaos', geometry: 'voronoi' })
+  await openSettings(page)
+  await expect(page.locator('#webgl')).toBeChecked()
+  await page.locator('label[for="webgpu"]').click()
+  await expect(page.locator('#chaos')).toBeDisabled()
+  await expect(page.locator('#minimal')).toBeChecked()
+  await page.getByRole('button', { name: 'Apply' }).click()
+  await page.waitForFunction(() => !window.instance)
+  await waitForPreview(page)
+  await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(1)
+})
+
 test('geometry survives preset changes and applying settings clears link overrides', async ({
   page,
 }) => {
@@ -698,10 +785,7 @@ test('geometry survives preset changes and applying settings clears link overrid
   )
   await requirePosterSupport(page)
   await waitForPreview(page)
-  await page.evaluate(async () => {
-    const { store } = await import('/app/store/index.ts')
-    store.getState().setSettingsOpen(true)
-  })
+  await openSettings(page)
   const slider = page.getByRole('slider', { name: 'Mesh rounding' })
   const number = page.getByRole('spinbutton', { name: 'Mesh rounding value' })
   await expect(slider).toBeHidden()
@@ -711,10 +795,12 @@ test('geometry survives preset changes and applying settings clears link overrid
   await expect(number).toHaveValue('200')
   await number.fill('0')
   await expect(slider).toHaveValue('0')
-  await page.locator('label[for="chaos"]').click()
+  await expect(page.locator('#chaos')).toBeDisabled()
+  await page.locator('label[for="webgl"]').click()
   await expect(slider).toBeHidden()
   await expect(page.locator('#mesh')).toBeDisabled()
   await expect(page.locator('#voronoi')).toBeChecked()
+  await page.locator('label[for="webgpu"]').click()
   await page.locator('label[for="minimal"]').click()
   await expect(page.locator('#mesh')).toBeChecked()
   await expect(number).toHaveValue('0')

@@ -12,14 +12,18 @@ type NoArray<T> = T extends Array<unknown> ? never : T
 
 const processPresetItem = (
   presetItem: NoArray<(typeof PRESET_ITEMS)[number]>,
+  chaosAvailable: boolean,
   deviceClass?: DEVICE_CLASS,
 ) => {
+  const blocked = presetItem.id === VOROFORCE_PRESET.chaos && !chaosAvailable
   const hasWarning =
+    !blocked &&
     isDefined(presetItem.recommendedDeviceClass) &&
     isDefined(deviceClass) &&
     presetItem.recommendedDeviceClass > deviceClass
   return {
-    disabled: presetItem.disabled,
+    disabled: blocked || presetItem.disabled,
+    disabledReason: blocked ? 'Only available in WebGL and Voronoi' : undefined,
     label: (
       <>
         {presetItem.videoSrc && (
@@ -73,7 +77,9 @@ export function PresetSelector({
   value,
   onValueChange,
   deviceClass,
+  chaosAvailable,
 }: {
+  chaosAvailable: boolean
   className?: string
   value?: VOROFORCE_PRESET
   onValueChange: (value: VOROFORCE_PRESET) => void
@@ -89,11 +95,11 @@ export function PresetSelector({
     }).map((presetItem) => {
       return Array.isArray(presetItem)
         ? presetItem.map((subPresetItem) =>
-            processPresetItem(subPresetItem, deviceClass),
+            processPresetItem(subPresetItem, chaosAvailable, deviceClass),
           )
-        : processPresetItem(presetItem, deviceClass)
+        : processPresetItem(presetItem, chaosAvailable, deviceClass)
     })
-  }, [deviceClass])
+  }, [deviceClass, chaosAvailable])
 
   return (
     <div className={cn('flex flex-col gap-4', className)}>
@@ -109,7 +115,7 @@ export function PresetSelector({
       <Selector
         itemClassName='text-white light:bg-foreground max-lg:landscape:py-1'
         itemBgClassName='z-1'
-        defaultValue={value}
+        value={value}
         onValueChange={(value) => {
           onValueChange(value as VOROFORCE_PRESET)
         }}

@@ -28,3 +28,33 @@ export function createComputePipeline(device, label, code) {
     },
   })
 }
+
+export function displayFeatures(automatic = true, compressionFormat = '') {
+  return (features, adapter) => {
+    if (
+      automatic &&
+      (adapter.info?.isFallbackAdapter || adapter.isFallbackAdapter)
+    )
+      throw new Error('WebGPU only offered a fallback adapter')
+    const bc = 'texture-compression-bc'
+    const etc = 'texture-compression-etc2'
+    const compression = compressionFormat === 'ktx' ? [etc, bc] : [bc, etc]
+    const format = compression.find((f) => features.has(f))
+    if (!format) throw new Error('No supported poster compression format')
+    return features.has('timestamp-query')
+      ? [format, 'timestamp-query']
+      : [format]
+  }
+}
+
+// Only probe from setup or when switching away from a WebGL canvas.
+let support
+export function canStartWebGPU() {
+  support ??= requestDevice(displayFeatures())
+    .then((device) => {
+      device.destroy()
+      return true
+    })
+    .catch(() => false)
+  return support
+}

@@ -6,6 +6,12 @@ import { Check, TriangleAlert } from 'lucide-react'
 import { type PropsWithChildren, type ReactNode, useState } from 'react'
 import { cn } from '../../utils/tw'
 import { Label } from '../ui/label'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '../ui/tooltip'
 import { AnimateDimensionsChange } from './animate-dimensions-change'
 
 export type SelectorItem = {
@@ -13,6 +19,7 @@ export type SelectorItem = {
   label: ReactNode | string
   hasWarning?: boolean
   disabled?: boolean
+  disabledReason?: string
   addon?: ReactNode | string
   className?: string
 }
@@ -95,12 +102,13 @@ function SelectorItem({
   const itemValue = String(item.value)
   const isSelected = value === itemValue
 
-  return (
+  const option = (
     <div
       className={cn(
         'group relative flex-1',
         {
-          'pointer-events-none opacity-30': item.disabled,
+          'cursor-not-allowed opacity-30 [&>div]:pointer-events-none':
+            item.disabled,
         },
         item.className,
       )}
@@ -111,9 +119,10 @@ function SelectorItem({
           'relative flex size-full cursor-pointer flex-col overflow-hidden rounded-xl border-2 p-4 transition-all',
           'font-semibold text-lg text-zinc-900 dark:text-white',
           {
+            'cursor-not-allowed': item.disabled,
             'border-input dark:border-zinc-800': !hasWarning,
             'hover:border-input dark:hover:border-zinc-700':
-              !hasWarning && !isSelected,
+              !hasWarning && !isSelected && !item.disabled,
             'border-amber-800 dark:border-amber-800 ': hasWarning,
             'hover:border-amber-700 dark:hover:border-amber-700':
               hasWarning && !isSelected,
@@ -174,6 +183,15 @@ function SelectorItem({
       {item.addon}
     </div>
   )
+  if (!item.disabled || !item.disabledReason) return option
+  return (
+    <TooltipProvider delayDuration={200}>
+      <Tooltip>
+        <TooltipTrigger asChild>{option}</TooltipTrigger>
+        <TooltipContent className='z-80'>{item.disabledReason}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
 }
 
 export function Selector({
@@ -183,6 +201,7 @@ export function Selector({
   warningClassName = '',
   warningIconClassName = '',
   items,
+  value: controlledValue,
   defaultValue,
   onValueChange,
   warningMessage,
@@ -193,15 +212,17 @@ export function Selector({
   warningClassName?: string
   warningIconClassName?: string
   items: SelectorItems
+  value?: string
   defaultValue?: string
   onValueChange?: (value: string) => void
   warningMessage?: ReactNode
 }) {
-  const [value, setValue] = useState<string | undefined>(defaultValue)
+  const [localValue, setValue] = useState(defaultValue)
+  const value = controlledValue ?? localValue
 
   return (
     <RadioGroupPrimitiveRoot
-      defaultValue={value}
+      value={value}
       onValueChange={(v: string) => {
         setValue(v)
         onValueChange?.(v)

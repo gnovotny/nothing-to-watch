@@ -71,7 +71,10 @@ export const Settings = () => {
       >
         <div className='flex w-full flex-col gap-4 p-4 pb-18 md:gap-6 md:p-6 md:pr-10 md:pb-24 lg:pt-12 lg:pb-24'>
           <SmallScreenWarning />
-          <CoreSettingsWidget onSubmit={() => window.location.reload()} />
+          <CoreSettingsWidget
+            showEngine
+            onSubmit={() => window.location.reload()}
+          />
           <div className='flex flex-row flex-wrap gap-6'>
             {canChangeTheme && (
               <div className='flex flex-row items-center gap-2'>

@@ -3,6 +3,7 @@ import type { UserConfig } from '../vf'
 import {
   type CELL_LIMIT,
   type DEVICE_CLASS,
+  type Engine,
   type Geometry,
   VOROFORCE_PRESET,
 } from '../vf/consts'
@@ -16,6 +17,7 @@ export type PersistentSettings = {
   theme: THEME
   playedIntro: boolean
   preset?: VOROFORCE_PRESET
+  engine?: Engine
   geometry?: Geometry
   meshRounding?: number
   cellLimit?: CELL_LIMIT

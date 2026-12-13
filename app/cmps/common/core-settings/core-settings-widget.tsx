@@ -1,6 +1,7 @@
-import { Shapes } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { Cpu, Shapes } from 'lucide-react'
+import { type ReactNode, useEffect, useState } from 'react'
 
+import { canStartWebGPU } from '√/webgpu/compute'
 import { THEME } from '../../../consts'
 import { useMediaQuery } from '../../../hooks/use-media-query'
 import { useShallowState } from '../../../store'
@@ -13,6 +14,7 @@ import {
   CELL_LIMIT_ITEMS,
   DEFAULT_MESH_ROUNDING,
   DEVICE_CLASS,
+  type Engine,
   MAX_MESH_ROUNDING,
   PRESET_ITEMS,
   type PresetItem,
@@ -27,12 +29,14 @@ import { CellLimitSelector } from './cell-limit-selector'
 import { PresetSelector } from './preset-selector'
 
 export function CoreSettingsWidget({
+  showEngine = false,
   className = '',
   onSubmit,
   submitLabel = 'Apply',
   submitProps,
   submitVisibility = 'dirty',
 }: {
+  showEngine?: boolean
   className?: string
   onSubmit?: () => void
   submitLabel?: string | ReactNode
@@ -49,6 +53,8 @@ export function CoreSettingsWidget({
     setStoreRounding,
     setStoreGeometry,
     renderer,
+    gpuFailed,
+    setStoreEngine,
     setStoreCellLimit,
     storeCellLimit,
     theme,
@@ -60,6 +66,10 @@ export function CoreSettingsWidget({
     storeRounding: state.meshRounding,
     setStoreRounding: state.setMeshRounding,
     setStoreGeometry: state.setGeometry,
+    setStoreEngine: state.setEngine,
+    gpuFailed:
+      !!state.config?.display.renderer?.webgpu &&
+      state.voroforce?.canvas.dataset.renderer !== 'webgpu',
     renderer: state.voroforce
       ? (state.voroforce.canvas.dataset.renderer ?? 'webgl')
       : undefined,
@@ -123,14 +133,25 @@ export function CoreSettingsWidget({
   const [geometry, setGeometry] = useState(storeGeometry)
   const [rounding, setRounding] = useState(String(storeRounding))
   const meshRounding = meshRoundingValue(rounding, storeRounding)
-  const meshAvailable =
-    supportsMesh(preset) &&
-    'gpu' in navigator &&
-    !!navigator.gpu &&
-    renderer !== 'webgl' &&
-    new URLSearchParams(window.location.search).get('renderer') !== 'webgl'
-  const [initial] = useState({ preset, geometry, cellLimit })
+  const [supported, setSupported] = useState<boolean | undefined>(
+    renderer === 'webgpu'
+      ? true
+      : gpuFailed || !('gpu' in navigator) || !navigator.gpu
+        ? false
+        : undefined,
+  )
+  useEffect(() => {
+    if (supported === undefined) void canStartWebGPU().then(setSupported)
+  }, [supported])
+  const [engine, setEngine] = useState<Engine>(
+    renderer === 'webgl' ? 'webgl' : 'webgpu',
+  )
+  const activeEngine = supported === false ? 'webgl' : engine
+  const meshAvailable = supportsMesh(preset) && activeEngine === 'webgpu'
+  const activeGeometry = meshAvailable ? geometry : 'voronoi'
+  const [initial] = useState({ preset, geometry, engine, cellLimit })
   const isDirty =
+    engine !== initial.engine ||
     preset !== initial.preset ||
     geometry !== initial.geometry ||
     meshRounding !== storeRounding ||
@@ -143,7 +164,40 @@ export function CoreSettingsWidget({
       className='overflow-visible'
       innerClassName={cn('flex flex-col gap-4', className)}
     >
+      {showEngine && (
+        <div className='flex items-center gap-4'>
+          <div className='flex items-center gap-2 font-semibold text-xl leading-none'>
+            <Cpu className='h-5 w-5' />
+            Engine
+          </div>
+          <Selector
+            className='grow flex-row'
+            itemClassName='items-center justify-center rounded-lg py-1 text-sm'
+            value={activeEngine}
+            items={[
+              {
+                value: 'webgpu',
+                label: 'WebGPU',
+                disabled: !supported,
+                disabledReason:
+                  supported === undefined
+                    ? 'Checking WebGPU support'
+                    : 'WebGPU is unavailable or unsupported on this device',
+              },
+              { value: 'webgl', label: 'WebGL' },
+            ]}
+            onValueChange={(value) => {
+              setEngine(value === 'webgpu' ? 'webgpu' : 'webgl')
+              if (value === 'webgpu' && preset === VOROFORCE_PRESET.chaos)
+                setPreset(VOROFORCE_PRESET.minimal)
+            }}
+          />
+        </div>
+      )}
       <PresetSelector
+        chaosAvailable={
+          activeEngine === 'webgl' && activeGeometry === 'voronoi'
+        }
         className='max-md:hidden'
         value={preset}
         onValueChange={setPreset}
@@ -155,10 +209,9 @@ export function CoreSettingsWidget({
           Geometry
         </div>
         <Selector
-          key={String(meshAvailable)}
           className='grow'
           itemClassName='items-center justify-center rounded-lg py-1 text-sm'
-          defaultValue={meshAvailable ? geometry : 'voronoi'}
+          value={activeGeometry}
           items={[
             { value: 'voronoi', label: 'Voronoi' },
             { value: 'mesh', label: 'Mesh', disabled: !meshAvailable },
@@ -230,13 +283,20 @@ export function CoreSettingsWidget({
             const url = new URL(window.location.href)
             if (url.searchParams.get('preset') === 'mesh')
               url.searchParams.delete('depth')
+            if (showEngine) {
+              url.searchParams.delete('renderer')
+              url.searchParams.delete('simulation')
+              setStoreEngine(activeEngine)
+            }
             url.searchParams.delete('preset')
             url.searchParams.delete('geometry')
             url.searchParams.delete('meshRounding')
             if (cellLimit !== initial.cellLimit)
               url.searchParams.delete('cells')
             window.history.replaceState(window.history.state, '', url)
-            setStoreGeometry(geometry)
+            setStoreGeometry(
+              newPreset === VOROFORCE_PRESET.chaos ? 'voronoi' : geometry,
+            )
             setStoreRounding(meshRounding)
             setStorePreset(newPreset)
             setStoreCellLimit(isDefined(cellLimit) ? cellLimit : CELL_LIMIT.sm)

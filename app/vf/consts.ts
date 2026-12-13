@@ -17,6 +17,7 @@ export enum VOROFORCE_PRESET {
 export const DEFAULT_VOROFORCE_PRESET: VOROFORCE_PRESET =
   VOROFORCE_PRESET.minimal
 
+export type Engine = 'webgpu' | 'webgl'
 export type Geometry = 'voronoi' | 'mesh'
 
 export const DEFAULT_MESH_ROUNDING = 100
