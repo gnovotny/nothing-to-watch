@@ -715,6 +715,7 @@ for (const gpu of [true, false]) {
     await page.goto('/')
     if (gpu) await requirePosterSupport(page)
     await expect(page.getByText('Your device')).toHaveCount(0)
+    await expect(page.getByText('10,000', { exact: true })).toHaveCount(0)
     await expect(
       page.getByRole('radio', { name: gpu ? '50,000' : '25,000', exact: true }),
     ).toBeChecked()
@@ -741,7 +742,7 @@ for (const [device, width, height, preset, count, userAgent] of [
     390,
     844,
     'mobile',
-    5000,
+    10000,
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
   ],
   [
@@ -749,7 +750,7 @@ for (const [device, width, height, preset, count, userAgent] of [
     1024,
     1366,
     'minimal',
-    10000,
+    25000,
     'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
   ],
 ]) {
@@ -770,6 +771,56 @@ for (const [device, width, height, preset, count, userAgent] of [
     })
   })
 }
+
+test('Mobile at 10k keeps the focused poster large in Preview and Select', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    let seed = 123
+    Math.random = () => {
+      seed = (seed * 16807) % 2147483647
+      return seed / 2147483647
+    }
+  })
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=mobile&geometry=voronoi',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(
+    () =>
+      window.instance.cells.focused && window.instance.ticker.elapsed > 3000,
+  )
+  expect(await page.evaluate(() => window.instance.cells.length)).toBe(10000)
+  const covers = (halfWidth, halfHeight) =>
+    page.waitForFunction(
+      async ([w, h]) => {
+        const { cells, display, controls } = window.instance
+        const { x, y } = controls.pointer
+        const id = cells.focusedIndex
+        const picks = await Promise.all(
+          [
+            [w, 0],
+            [-w, 0],
+            [0, h],
+            [0, -h],
+          ].map(([dx, dy]) =>
+            display.getPositionCellIndices({ x: x + dx, y: y + dy }),
+          ),
+        )
+        return picks.every((hit) => hit?.[0] === id)
+      },
+      [halfWidth, halfHeight],
+    )
+  await covers(53, 70)
+  await page.evaluate(() => {
+    const { controls } = window.instance
+    controls.requestSelection(controls.pointer)
+  })
+  await page.waitForFunction(() => window.instance.controls.hasSelection())
+  await covers(73, 104)
+})
 
 for (const preset of ['minimal', 'mobile', 'depth']) {
   test(`Returning ${preset} WebGPU visits skip the loader through resize`, async ({

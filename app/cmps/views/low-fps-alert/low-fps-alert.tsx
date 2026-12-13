@@ -38,7 +38,7 @@ export const LowFpsAlert = () => {
       !!(
         cellLimit &&
         cellLimit >
-          (preset === VOROFORCE_PRESET.mobile ? CELL_LIMIT.xxs : CELL_LIMIT.xs)
+          (preset === VOROFORCE_PRESET.mobile ? CELL_LIMIT.xxs : CELL_LIMIT.sm)
       )
     : false
   const warnLimit = !canLowerQuality ? 1 : 2

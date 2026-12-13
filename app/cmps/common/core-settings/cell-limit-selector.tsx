@@ -9,18 +9,17 @@ export function CellLimitSelector({
   selectorItemClassName = '',
   value,
   onValueChange,
-  showMobile,
+  mobile,
 }: {
   className?: string
   selectorClassName?: string
   selectorItemClassName?: string
   value?: CELL_LIMIT
   onValueChange: (value: CELL_LIMIT) => void
-  showMobile: boolean
+  mobile: boolean
 }) {
   const cellLimitItems = CELL_LIMIT_ITEMS.filter(
-    (item) =>
-      item.value !== CELL_LIMIT.xxs || showMobile || value === CELL_LIMIT.xxs,
+    (item) => mobile || item.value >= CELL_LIMIT.sm || item.value === value,
   ).map((item) => ({ label: item.label, value: String(item.value) }))
 
   return (

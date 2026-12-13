@@ -104,13 +104,11 @@ export function CoreSettingsWidget({
   const activeEngine = supported === false ? 'webgl' : engine
   const cellLimit =
     chosenLimit ??
-    (phone
-      ? CELL_LIMIT.xxs
-      : tablet
-        ? CELL_LIMIT.xs
-        : activeEngine === 'webgpu'
-          ? CELL_LIMIT.md
-          : CELL_LIMIT.sm)
+    (preset === VOROFORCE_PRESET.mobile
+      ? CELL_LIMIT.xs
+      : tablet || activeEngine === 'webgl'
+        ? CELL_LIMIT.sm
+        : CELL_LIMIT.md)
   const meshAvailable = supportsMesh(preset) && activeEngine === 'webgpu'
   const activeGeometry = meshAvailable ? geometry : 'voronoi'
   const [initial] = useState({ preset, geometry, engine, cellLimit })
@@ -164,7 +162,15 @@ export function CoreSettingsWidget({
         }
         className='max-md:hidden'
         value={preset}
-        onValueChange={setPreset}
+        onValueChange={(next) => {
+          if (
+            preset === VOROFORCE_PRESET.mobile &&
+            next !== preset &&
+            cellLimit < CELL_LIMIT.sm
+          )
+            setCellLimit(CELL_LIMIT.sm)
+          setPreset(next)
+        }}
         showMobile={phone || preset === VOROFORCE_PRESET.mobile}
       />
       {activeEngine === 'webgpu' && (
@@ -223,7 +229,7 @@ export function CoreSettingsWidget({
         className='max-md:hidden'
         value={cellLimit}
         onValueChange={setCellLimit}
-        showMobile={phone || preset === VOROFORCE_PRESET.mobile}
+        mobile={preset === VOROFORCE_PRESET.mobile}
       />
       <FadeTransition
         transitionOptions={{

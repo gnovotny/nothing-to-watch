@@ -1,4 +1,4 @@
-import { VOROFORCE_MODE } from '../consts'
+import { CELL_LIMIT, VOROFORCE_MODE } from '../consts'
 import type { VoroforceInstance } from '../types'
 
 export const controlModeConfigs: {
@@ -53,7 +53,7 @@ const controlsConfig = Object.assign(
 )
 
 export default {
-  cells: 5000,
+  cells: CELL_LIMIT.xs,
   multiThreading: {
     enabled: false, // TODO headers seem to be in order (SharedArrayBuffer exists) but black screen, used to work, needs triage (it works in local network though?!?)
     renderInParallel: true,
@@ -125,10 +125,10 @@ export default {
                 value: 0,
               },
               [VOROFORCE_MODE.preview]: {
-                value: 1.125,
+                value: 1.2,
               },
               [VOROFORCE_MODE.select]: {
-                value: 1.125,
+                value: 1.2,
               },
             },
           },
