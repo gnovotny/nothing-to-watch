@@ -824,6 +824,7 @@ for (const [preset, geometry] of [
   ['depth', 'voronoi'],
   ['depth', 'mesh'],
   ['minimal', 'mesh'],
+  ['minimal', 'voronoi'],
 ]) {
   test(`${preset} ${geometry} launches without the loader and retains detail in Select mode`, async ({
     page,
@@ -842,6 +843,13 @@ async function checkSelectedDetail(page, preset, geometry) {
   await page.waitForFunction(
     () => window.instance.display.posters.stableFrames >= 24,
   )
+  if (preset === 'minimal') {
+    expect(
+      await page.evaluate(() =>
+        window.instance.display.posters.detailTargets(),
+      ),
+    ).toHaveLength(1)
+  }
   const modes = await page.evaluate(async () => {
     const { store } = await import('/app/store/index.ts')
     const { controls, cells } = window.instance
@@ -860,6 +868,27 @@ async function checkSelectedDetail(page, preset, geometry) {
       posters.detailIds.includes(cells.selected.id)
     )
   })
+  if (preset === 'minimal') {
+    // Entering Select can leave focus unchanged. The surrounding JPEGs
+    // must still be fetched and their layers visible to the shader.
+    expect(
+      await page.evaluate(() =>
+        window.instance.display.posters.detailTargets(),
+      ),
+    ).toHaveLength(9)
+    await page.waitForFunction(() => {
+      const { display, cells } = window.instance
+      const { posters, uniforms } = display
+      const cols = posters.config.lattice.cols
+      const ids = [uniforms[40], ...uniforms.slice(68, 76)]
+      return [-cols, 0, cols].every((row) =>
+        [-1, 0, 1].every((col) => {
+          const id = cells[cells.focusedIndex + row + col]?.id
+          return id == null || id >= posters.single.layers || ids.includes(id)
+        }),
+      )
+    })
+  }
   await page.evaluate(async () => {
     const { store } = await import('/app/store/index.ts')
     store.getState().exitSelectMode()

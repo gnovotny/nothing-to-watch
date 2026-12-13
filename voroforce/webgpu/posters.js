@@ -57,7 +57,9 @@ export class Posters {
     })
     this.frame = 0
     this.single = this.config.media.versions[3]
-    this.detailIds = new Int32Array(depth && this.single ? 5 : 1).fill(-1)
+    this.minimal = this.config.display?.renderer?.preset === 'minimal'
+    const layers = depth ? 5 : this.minimal ? 9 : 1
+    this.detailIds = new Int32Array(this.single ? layers : 1).fill(-1)
     this.extraDetailIds = this.detailIds.subarray(1)
     this.detail = device.createTexture({
       size: [
@@ -226,15 +228,27 @@ export class Posters {
     this.controller?.abort()
   }
 
-  // Gather the focus first, then the four adjacent posters without wrapping rows.
+  // Minimal exposes the full surrounding ring in Select. Keep Preview
+  // downloads limited to the focus and Depth's existing four neighbors.
   detailTargets() {
     const i = this.cells.focusedIndex
     const targets = [this.cells.focused.id]
-    if (this.detailIds.length > 1) {
-      const { cols } = this.config.lattice
-      if (i % cols > 0) targets.push(this.cells[i - 1].id)
-      if (i % cols < cols - 1) targets.push(this.cells[i + 1]?.id)
-      targets.push(this.cells[i - cols]?.id, this.cells[i + cols]?.id)
+    if (
+      this.detailIds.length === 1 ||
+      (this.minimal && this.cells.selectedIndex == null)
+    )
+      return targets
+    const { cols } = this.config.lattice
+    const left = i % cols > 0
+    const right = i % cols < cols - 1
+    if (left) targets.push(this.cells[i - 1]?.id)
+    if (right) targets.push(this.cells[i + 1]?.id)
+    for (const row of [i - cols, i + cols]) {
+      targets.push(this.cells[row]?.id)
+      if (this.minimal) {
+        if (left) targets.push(this.cells[row - 1]?.id)
+        if (right) targets.push(this.cells[row + 1]?.id)
+      }
     }
     return targets
   }
@@ -272,13 +286,20 @@ export class Posters {
       this.frame++ % 6 === 0 && this.staging.mapState === 'unmapped'
     if (this.feedback) encoder.clearBuffer(this.wanted)
     const id = this.cells.focused?.id
-    if (id !== this.lastFocus || this.cells.focusedIndex !== this.lastIndex) {
+    const selected = this.minimal && this.cells.selectedIndex != null
+    if (
+      id !== this.lastFocus ||
+      this.cells.focusedIndex !== this.lastIndex ||
+      selected !== this.lastSelected
+    ) {
+      this.lastSelected = selected
       this.refresh()
       this.lastFocus = id
       this.lastIndex = this.cells.focusedIndex
     }
     if (!this.single || id == null) return
-    // Load the focus first. Wait out short pauses before fetching neighbors.
+    // Minimal Select needs the whole ring as it expands. Depth can wait
+    // out short pauses before fetching its neighbors.
     if (++this.stableFrames === 6) {
       this.controller = new AbortController()
       const targets = new Set(
@@ -292,7 +313,7 @@ export class Posters {
       for (const target of targets) {
         if (this.detailIds.includes(target)) continue
         while (targets.has(this.detailIds[layer])) layer++
-        if (target === id)
+        if (target === id || selected)
           void this.loadDetail(target, layer, this.controller.signal)
         else this.pending.push({ id: target, layer })
         layer++

@@ -27,7 +27,7 @@ import wakeShader from './wake.wgsl?raw'
 // Keep the repeated ray samples independent of the poster color lookup.
 const DEPTH_COLOR = 'rgb10a2unorm'
 const DEPTH_EDGE = 'r16float'
-const LENS_SHAPE_OFFSET = 72
+const LENS_SHAPE_OFFSET = 76
 
 // Snap to pairs of canvas pixels to keep the outer sampling grid stable.
 function stripStart(center, extent, native, compact) {

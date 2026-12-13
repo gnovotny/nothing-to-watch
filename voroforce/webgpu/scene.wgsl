@@ -100,13 +100,18 @@ fn artworkVisible(edge: f32) -> bool {
 }
 
 fn poster(id: u32, uv: vec2f, width: f32, report: bool) -> vec3f {
-  if (view.detailId == f32(id) && width > 80.0) {
-    return textureSampleLevel(detail, filtering, uv, 0, 0).rgb;
-  }
-  if (depth && width > 80.0) {
+  if (width > 80.0 || (!depth && width > highEnd && view.extraDetailIds.x >= 0.0)) {
+    if (view.detailId == f32(id)) {
+      return textureSampleLevel(detail, filtering, uv, 0, 0).rgb;
+    }
+    // A cached focus can occupy any layer after a neighbor takes focus.
     let matches = view.extraDetailIds == vec4f(f32(id));
-    if (any(matches)) {
-      let layer = dot(select(vec4u(0), vec4u(1,2,3,4), matches), vec4u(1));
+    var layer = dot(select(vec4u(0), vec4u(1,2,3,4), matches), vec4u(1));
+    if (!depth) {
+      let more = view.moreDetailIds == vec4f(f32(id));
+      layer += dot(select(vec4u(0), vec4u(5,6,7,8), more), vec4u(1));
+    }
+    if (layer != 0u) {
       return textureSampleLevel(detail, filtering, uv, i32(layer), 0).rgb;
     }
   }
