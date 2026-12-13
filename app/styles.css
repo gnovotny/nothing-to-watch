@@ -162,3 +162,24 @@
     @apply !top-auto !right-auto left-4 bottom-4 z-50 !w-sm;
   }
 }
+.settings-submit:enabled::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 20%, transparent),
+              0 0 16px color-mix(in srgb, var(--primary) 28%, transparent);
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-submit:enabled::after {
+    animation: settings-pulse 2.6s ease-in-out infinite;
+  }
+}
+
+@keyframes settings-pulse {
+  0%, 100% { opacity: 0.12; }
+  50% { opacity: 1; }
+}

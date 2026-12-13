@@ -357,7 +357,7 @@ export function CoreSettingsWidget({
           disabled={!renderer && supported === undefined}
           {...submitProps}
           className={cn(
-            'w-full cursor-pointer text-lg',
+            'settings-submit relative w-full cursor-pointer text-lg',
             submitProps?.className,
           )}
         >
