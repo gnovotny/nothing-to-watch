@@ -61,6 +61,8 @@ struct MeshVertex {
   // Atlas column, row, resident layer (-1 if missing) and filter width.
   @location(4) @interpolate(flat) tile: vec4f,
   @location(5) @interpolate(flat) verticalScale: f32,
+  // Minimal frame fade start, end and artwork brightness.
+  @location(6) @interpolate(flat) frame: vec3f,
 }
 
 fn meshCorner(col: u32, row: u32) -> vec2f {
@@ -108,6 +110,7 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
   // the vertex stage and keep the normal feedback path for missing layers.
   var edgeScale = min(span, thickness);
   var verticalScale = 1.5;
+  var frame = vec3f(0);
   var tile = vec4f(-1);
   if (!depth) {
     // A long, oblique tile can still be only a few pixels thick.
@@ -125,6 +128,14 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
     let aspect = max(1.5, height / max(span, 0.001));
     let fitted = aspect * (1.0 + 0.3 * large);
     verticalScale = 1.0 / mix(1.0 / 1.5, 1.0 / fitted, 0.5);
+    // Blend the scene-space fade with a crisper inset proportional to
+    // the poster. Interpolate the thresholds so there is only one edge.
+    let inset = (0.043 + 0.07 * (1.0 - smoothstep(6, 35, width))) * edgeScale;
+    let aa = 0.6 * edgeScale / max(1.0, width);
+    let soft = vec2f(1.0 - view.softness, 1.0) * view.border;
+    let compact = vec2f(inset - aa, inset + aa);
+    let light = 0.26 + 0.74 * smoothstep(3, 55, width);
+    frame = mix(vec3f(soft, 1.0), vec3f(compact, light), 0.45);
     let grid = select(view.low, view.mid, size > midStart);
     let id = sites[i].id;
     let layer = atlasLayer(id, grid);
@@ -132,7 +143,7 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
     tile = vec4f(atlasTile(id, grid), select(-1.0, f32(layer), loaded), size);
   }
   return MeshVertex(vec4f(clip, 0, 1), vec3f(uv, 1) / weights[vertexId], i,
-                    width, edgeScale, tile, verticalScale);
+                    width, edgeScale, tile, verticalScale, frame);
 }
 
 // 0 is square, 0.5 is the original rounded rectangle, 1 is the default.
@@ -194,6 +205,7 @@ struct MeshPixel {
   let screen = v.position.xy * (view.size / select(view.frameSize, canvasSize(), foveated));
   let media = litPoster(image, v.index, site, screen);
   if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, encodeSurface(distance / view.scale)); }
-  let color = mix(view.background, media, minimalCoverage(distance));
+  let mask = smoothstep(v.frame.x, max(v.frame.x + 0.01, v.frame.y), distance);
+  let color = mix(view.background, media * v.frame.z, mask);
   return MeshPixel(vec4f(color, 1), v.index + 1u, 0);
 }
