@@ -6,7 +6,7 @@ struct Frame {
   radius: f32, radiusSquared: f32, push: f32, stretch: f32,
   pushAxes: vec2f, focusFactor: f32, softRadius: f32,
   stretchLimit: vec2f, alignCols: f32, alignment: f32,
-  meshPreview: f32,
+  meshPreview: f32, breathLag: f32, breathAxes: vec2f,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -91,7 +91,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if (gap.y == 0.0 && gap.x < frame.alignCols) {
       impulse.y *= 1.0 - frame.alignment * (1.0 - max(gap.x, 1.0) / frame.alignCols);
     }
-    if (f32(i) == frame.focus) { impulse *= frame.focusFactor; }
+    if (f32(i) == frame.focus) {
+      impulse *= frame.focusFactor;
+    } else if (frame.breathLag != 0.0 || any(frame.breathAxes != vec2f(0.0))) {
+      // Opposite walls breathe together. The double-angle terms change
+      // smoothly across neighbors and vanish at the optical center.
+      let axis = vec2f(delta.x * delta.x - delta.y * delta.y, 2.0 * delta.x * delta.y);
+      let local = dot(axis, frame.breathAxes) / (squared + 0.001 * frame.radiusSquared);
+      let outer = squared / (squared + 0.025 * frame.radiusSquared);
+      impulse *= 1.0 + mix(local, frame.breathLag, outer);
+    }
     velocity += impulse;
   }
   velocity *= frame.damping;

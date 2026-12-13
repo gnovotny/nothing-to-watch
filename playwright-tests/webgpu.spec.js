@@ -328,7 +328,7 @@ test('WebGPU softens center crossings without weakening distant cells', async ({
           vy: 0,
         }))
         // Isolate a radial push at the origin, without springs or drag.
-        const frame = new Float32Array(29)
+        const frame = new Float32Array(32)
         frame.set([5, 2])
         frame[4] = 1
         frame[28] = Number(mesh)
@@ -2755,4 +2755,40 @@ test('touch cancellation, taps and pinches coexist with mouse selection', async 
   await page.waitForFunction(() => !window.instance.controls.hasSelection())
   await page.mouse.click(x, y)
   await page.waitForFunction(() => window.instance.controls.hasSelection())
+})
+
+test('WebGPU breathing balances opposite sites and leaves the center still', async ({
+  page,
+}) => {
+  await page.goto('/?noLoaderUI=1')
+  test.skip(
+    !(await page.evaluate(
+      async () => !!(await navigator.gpu?.requestAdapter()),
+    )),
+    'No WebGPU adapter',
+  )
+  const speeds = await page.evaluate(async () => {
+    const { GpuLattice } = await import('/voroforce/webgpu/lattice.js')
+    const gpu = await GpuLattice.create()
+    try {
+      const cells = Array.from({ length: 9 }, (_, i) => {
+        const x = 10 * ((i % 3) - 1)
+        const y = 10 * (Math.floor(i / 3) - 1)
+        return { x, y, ix: x, iy: y, vx: 0, vy: 0 }
+      })
+      const frame = new Float32Array(32)
+      frame.set([3, 4])
+      frame.set([1, 1], 10)
+      frame.set([100, 10000, 1, 0, 1, 1, 1], 16)
+      frame.set([0.02, 0.04, -0.03], 29)
+      await gpu.step(cells, frame, () => {})
+      return cells.map((c) => Math.hypot(c.vx, c.vy))
+    } finally {
+      gpu.dispose()
+    }
+  })
+  expect(speeds[4]).toBe(0)
+  for (let i = 0; i < 4; i++) expect(speeds[i]).toBeCloseTo(speeds[8 - i], 5)
+  expect(speeds[5]).toBeGreaterThan(speeds[1])
+  expect(speeds[0]).toBeLessThan(speeds[2])
 })

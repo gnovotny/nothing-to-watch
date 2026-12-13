@@ -145,3 +145,18 @@ export function previewBreath(cycles) {
   const t = Math.min(1, value / 0.2)
   return value * t * (2 - t)
 }
+
+// The push is strongest near the trough, when the grid springs relax.
+// Shift some of that motion later in the outer rows. Vary the direction
+// of the leading pair slowly so every breath doesn't follow the same path.
+export function breathTiming(cycles, breath, amplitude) {
+  const phase = 2 * Math.PI * cycles
+  const delayed = previewBreath(cycles - 0.12)
+  const pulse = amplitude * (previewBreath(cycles + 0.12) - delayed)
+  const angle = 0.95 * Math.sin(0.23 * phase) + 0.4 * Math.sin(0.39 * phase)
+  return [
+    0.62 * amplitude * (breath - delayed),
+    0.76 * pulse * Math.cos(angle),
+    0.76 * pulse * Math.sin(angle),
+  ]
+}

@@ -10,6 +10,7 @@ import {
   smoothstep,
 } from '../../../../utils'
 import {
+  breathTiming,
   diaphragmaticBreathing,
   previewBreath,
 } from './utils/diaphragmatic-breathing'
@@ -303,8 +304,9 @@ export const omniForce = () => {
     const renderer = globalConfig.display?.renderer
     const smoothModeChange =
       renderer?.preset === 'minimal' || renderer?.preset === 'depth'
-    const breathingLens =
-      smoothGestures && renderer.geometry !== 'mesh' && smoothModeChange
+    const localBreathing = smoothGestures && smoothModeChange
+    const breathingLens = localBreathing && renderer.geometry !== 'mesh'
+    let timing = [0, 0, 0]
     let breathOffset = 0
     let selectSpeed = 0
     let driftX = 0
@@ -409,6 +411,7 @@ export const omniForce = () => {
           Number(
             smoothGestures && globalConfig.display.renderer.geometry === 'mesh',
           ),
+          ...timing,
         ])
         const pending = gpu.step(cells, frame, publishGpuCell)
         if (pending) return pending.then(updateSharedData)
@@ -698,8 +701,9 @@ export const omniForce = () => {
         breathingStartTime ??= now
         // Keep phase and variation on the same clock across CPU and GPU ticks.
         const elapsed = now - breathingStartTime
-        const breath = breathingLens
-          ? previewBreath(elapsed / breathingCycleDuration)
+        const cycles = elapsed / breathingCycleDuration
+        const breath = localBreathing
+          ? previewBreath(cycles)
           : diaphragmaticBreathing(
               (elapsed % breathingCycleDuration) / breathingCycleDuration,
               { seed: Math.floor(elapsed) },
@@ -714,6 +718,9 @@ export const omniForce = () => {
           1 - breathingVariability + breath * amplitude,
           mix,
         )
+        if (localBreathing) {
+          timing = breathTiming(cycles, breath, amplitude * mix)
+        }
         breathOffset = breathingLens ? (breath - 0.5) * amplitude * mix : 0
       }
 
