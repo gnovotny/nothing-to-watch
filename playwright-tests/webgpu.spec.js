@@ -860,7 +860,8 @@ test('Mobile at 10k keeps the focused poster large in Preview and Select', async
     controls.requestSelection(controls.pointer)
   })
   await page.waitForFunction(() => window.instance.controls.hasSelection())
-  await covers(73, 104)
+  await covers(81, 118)
+  await expect(page.getByRole('dialog')).toBeVisible()
 })
 
 for (const preset of ['minimal', 'mobile', 'depth']) {

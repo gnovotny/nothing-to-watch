@@ -128,7 +128,7 @@ export default {
                 value: 1.2,
               },
               [VOROFORCE_MODE.select]: {
-                value: 1.2,
+                value: 1.25,
               },
             },
           },

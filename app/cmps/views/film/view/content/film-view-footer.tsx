@@ -38,7 +38,7 @@ export const FilmViewFooter = ({
   return (
     <div
       className={cn(
-        'relative flex w-full flex-row justify-between gap-3 px-4 py-4 md:gap-6 md:p-6 lg:p-6 xl:p-9',
+        'relative flex w-full flex-row justify-between gap-3 px-4 py-4 md:gap-6 md:p-6 lg:p-6 xl:p-9 max-md:portrait:py-3',
         className,
         {},
       )}
