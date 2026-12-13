@@ -20,7 +20,12 @@ export function SettingsSwitch({
     <HoverTooltip description={description}>
       <div className={cn('flex items-center gap-2', className)}>
         <Switch {...props} />
-        <Label htmlFor={props.id}>{label}</Label>
+        <Label
+          className='cursor-pointer max-md:py-2 max-[360px]:text-xs'
+          htmlFor={props.id}
+        >
+          {label}
+        </Label>
       </div>
     </HoverTooltip>
   )

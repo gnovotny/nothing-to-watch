@@ -51,12 +51,14 @@ const processPresetItem = (
 }
 
 export function PresetSelector({
+  compact = false,
   className = '',
   value,
   onValueChange,
   showMobile,
   chaosAvailable,
 }: {
+  compact?: boolean
   chaosAvailable: boolean
   showMobile: boolean
   className?: string
@@ -91,7 +93,10 @@ export function PresetSelector({
         {/*</p>*/}
       </div>
       <Selector
-        itemClassName='text-white light:bg-foreground max-lg:landscape:py-1'
+        itemClassName={cn(
+          'light:bg-foreground text-white max-lg:landscape:py-1',
+          compact && 'items-center justify-center rounded-lg px-1 py-1 text-sm',
+        )}
         itemBgClassName='z-1'
         value={value}
         onValueChange={(value) => {

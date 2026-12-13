@@ -26,9 +26,24 @@ import { defaultCellLimit, defaultPreset } from './defaults'
 import { PresetSelector } from './preset-selector'
 import { SettingsSwitch } from './settings-switch'
 
+function SettingsGroup({
+  title,
+  children,
+}: { title: string; children: ReactNode }) {
+  return (
+    <fieldset className='min-w-0 max-md:contents md:flex md:flex-col md:items-start md:gap-2'>
+      <legend className='mb-2 font-semibold text-muted-foreground text-xs max-md:sr-only'>
+        {title}
+      </legend>
+      {children}
+    </fieldset>
+  )
+}
+
 export function CoreSettingsWidget({
   children,
   voronoiControls,
+  devTools,
   showEngine = false,
   className = '',
   onSubmit,
@@ -38,6 +53,7 @@ export function CoreSettingsWidget({
 }: {
   children?: ReactNode
   voronoiControls?: ReactNode
+  devTools?: ReactNode
   showEngine?: boolean
   className?: string
   onSubmit?: () => void
@@ -89,6 +105,8 @@ export function CoreSettingsWidget({
     setTheme: state.setTheme,
   }))
 
+  const pickerLayout =
+    showEngine && 'md:grid md:grid-cols-[8rem_1fr] md:items-center'
   const phone = deviceType === 'mobile'
   const [preset, setPreset] = useState(storePreset ?? defaultPreset(deviceType))
   const [chosenLimit, setCellLimit] = useState(storeCellLimit)
@@ -156,14 +174,14 @@ export function CoreSettingsWidget({
       innerClassName={cn('flex flex-col gap-4', className)}
     >
       {showEngine && (
-        <div className='flex items-center gap-4'>
+        <div className={cn('flex items-center gap-4', pickerLayout)}>
           <div className='flex items-center gap-2 font-semibold text-xl leading-none'>
             <Cpu className='h-5 w-5' />
             Engine
           </div>
           <Selector
             className='grow flex-row'
-            itemClassName='items-center justify-center rounded-lg py-1 text-sm'
+            itemClassName='items-center justify-center rounded-lg py-1 text-sm max-md:px-2'
             value={activeEngine}
             items={[
               {
@@ -191,10 +209,11 @@ export function CoreSettingsWidget({
         </div>
       )}
       <PresetSelector
+        compact={showEngine}
         chaosAvailable={
           activeEngine === 'webgl' && activeGeometry === 'voronoi'
         }
-        className='max-md:hidden'
+        className={cn('max-md:hidden', pickerLayout)}
         value={preset}
         onValueChange={(next) => {
           if (
@@ -208,7 +227,9 @@ export function CoreSettingsWidget({
         showMobile={phone || preset === VOROFORCE_PRESET.mobile}
       />
       {activeEngine === 'webgpu' && (
-        <div className='flex items-center gap-4 max-md:hidden'>
+        <div
+          className={cn('flex items-center gap-4 max-md:hidden', pickerLayout)}
+        >
           <div className='flex items-center gap-2 font-semibold text-xl leading-none'>
             <Shapes className='h-5 w-5' />
             Geometry
@@ -239,7 +260,7 @@ export function CoreSettingsWidget({
         </div>
       )}
       <CellLimitSelector
-        className='max-md:hidden'
+        className={cn('max-md:hidden', pickerLayout)}
         max={maxLimit}
         value={cellLimit}
         onValueChange={setCellLimit}
@@ -247,35 +268,44 @@ export function CoreSettingsWidget({
       />
       {children && (
         <fieldset
-          className='flex flex-wrap items-center gap-x-6 gap-y-4'
+          className={cn(
+            'grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 border-foreground/15 border-t pt-3',
+            (showDepth || showResolution) && 'md:grid-cols-[1fr_1.2fr_1fr]',
+          )}
           aria-label='Additional settings'
         >
-          {children}
-          {showDepth && (
-            <SettingsSwitch
-              id='fast-depth'
-              label='Fast Depth'
-              description='Simplify depth effects for smoother motion.'
-              checked={fastDepth}
-              onCheckedChange={setFastDepth}
-            />
+          <SettingsGroup title='View'>{children}</SettingsGroup>
+          {(showDepth || showResolution) && (
+            <SettingsGroup title='Rendering'>
+              {showDepth && (
+                <SettingsSwitch
+                  id='fast-depth'
+                  label='Fast Depth'
+                  description='Simplify depth effects for smoother motion.'
+                  checked={fastDepth}
+                  onCheckedChange={setFastDepth}
+                />
+              )}
+              {showResolution && (
+                <SettingsSwitch
+                  id='full-resolution'
+                  label='Full resolution'
+                  description='Keep full detail during motion. May reduce frame rate.'
+                  checked={fullResolution}
+                  onCheckedChange={setFullResolution}
+                />
+              )}
+            </SettingsGroup>
           )}
-          {showResolution && (
-            <SettingsSwitch
-              id='full-resolution'
-              label='Full resolution'
-              description='Keep full detail during motion. May reduce frame rate.'
-              checked={fullResolution}
-              onCheckedChange={setFullResolution}
-            />
-          )}
-          {activeGeometry === 'voronoi' ? (
-            voronoiControls
-          ) : (
+          <SettingsGroup title='Tools'>
+            {activeGeometry === 'voronoi' && voronoiControls}
+            {devTools}
+          </SettingsGroup>
+          {activeGeometry === 'mesh' && (
             <HoverTooltip
               description={`0 square · 50 classic · ${DEFAULT_MESH_ROUNDING} default · ${MAX_MESH_ROUNDING} maximum`}
             >
-              <div className='flex items-center gap-2 max-md:hidden'>
+              <div className='col-span-full flex items-center gap-3 max-md:hidden'>
                 <Label htmlFor='mesh-rounding'>Mesh rounding</Label>
                 <input
                   id='mesh-rounding'
@@ -284,7 +314,7 @@ export function CoreSettingsWidget({
                   max={MAX_MESH_ROUNDING}
                   value={meshRounding}
                   onChange={(event) => setRounding(event.target.value)}
-                  className='h-4 w-24 cursor-pointer accent-current'
+                  className='h-4 min-w-0 flex-1 cursor-pointer accent-current'
                 />
                 <input
                   aria-label='Mesh rounding value'

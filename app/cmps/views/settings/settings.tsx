@@ -88,10 +88,27 @@ export const Settings = () => {
         className='min-h-0 w-full cursor-default bg-background/60'
         innerClassName='max-h-[calc(95dvh-8rem)]'
       >
-        <div className='flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6 md:pr-10'>
+        <div className='flex w-full flex-col gap-4 p-4 md:pr-10 md:pl-6'>
           <SmallScreenWarning />
           <CoreSettingsWidget
             showEngine
+            devTools={
+              <SettingsSwitch
+                label='Dev tools'
+                description='Show performance statistics and simulation controls.'
+                className='max-md:hidden'
+                id='dev-tools'
+                checked={Boolean(userConfig.devTools)}
+                onCheckedChange={(checked) => {
+                  setUserConfig({ ...userConfig, devTools: checked })
+                  if (checked) {
+                    voroforce?.initDevTools(true)
+                  } else {
+                    voroforce?.disposeDevTools()
+                  }
+                }}
+              />
+            }
             voronoiControls={
               <SettingsSwitch
                 label='Cell seeds'
@@ -117,21 +134,6 @@ export const Settings = () => {
               />
             )}
             <SettingsSwitch
-              label='Dev tools'
-              description='Show performance statistics and simulation controls.'
-              className='max-md:hidden'
-              id='dev-tools'
-              checked={Boolean(userConfig.devTools)}
-              onCheckedChange={(checked) => {
-                setUserConfig({ ...userConfig, devTools: checked })
-                if (checked) {
-                  voroforce?.initDevTools(true)
-                } else {
-                  voroforce?.disposeDevTools()
-                }
-              }}
-            />
-            <SettingsSwitch
               label='Fullscreen'
               description='Expand the gallery to fill your screen.'
               className='max-md:hidden'
@@ -154,7 +156,7 @@ export const Settings = () => {
           </CoreSettingsWidget>
         </div>
       </ScrollArea>
-      <footer className='flex w-full shrink-0 flex-row justify-between gap-3 p-4 md:gap-6 md:p-6'>
+      <footer className='flex w-full shrink-0 flex-row justify-between gap-3 p-4 md:gap-6 md:px-6'>
         <Button variant='outline' onClick={() => setOpen(false)}>
           Close
         </Button>
