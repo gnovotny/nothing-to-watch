@@ -70,7 +70,7 @@ export const Hotkeys = ({ className }: { className?: string }) => {
           {/* ESC - Left side of row 1 */}
           <HotkeyItem
             icon={escIcon}
-            description='Close current view or modal'
+            description='Close or go back'
             className='col-start-1 row-start-1'
             imgClassName='-mb-2'
           />
@@ -78,7 +78,7 @@ export const Hotkeys = ({ className }: { className?: string }) => {
           {/* Enter - Right side (2x2) */}
           <HotkeyItem
             icon={enterIcon}
-            description='Toggle view mode'
+            description='Switch between Preview and Select'
             className='col-span-2 col-start-9 row-span-2 row-start-1 justify-start'
             imgClassName='object-contain w-auto h-[103%] -ml-3.75'
           />
@@ -86,30 +86,30 @@ export const Hotkeys = ({ className }: { className?: string }) => {
           {/* Arrow keys - Top center */}
           <HotkeyItem
             icon={upIcon}
-            description='Navigate up'
+            description='Move focus up'
             className='col-start-7 row-start-1'
             imgClassName='-mb-2'
           />
           <HotkeyItem
             icon={leftIcon}
-            description='Navigate left'
+            description='Move focus left'
             className='col-start-6 row-start-2'
           />
           <HotkeyItem
             icon={downIcon}
-            description='Navigate down'
+            description='Move focus down'
             className='col-start-7 row-start-2'
           />
           <HotkeyItem
             icon={rightIcon}
-            description='Navigate right'
+            description='Move focus right'
             className='col-start-8 row-start-2'
           />
 
           {/* Spacebar - Bottom Left (wide) */}
           <HotkeyItem
             icon={spaceIcon}
-            description='Toggle view mode'
+            description='Switch between Preview and Select'
             className='!aspect-auto col-span-5 col-start-1 row-start-2'
             imgClassName='h-full w-full'
             overlay={
@@ -127,9 +127,9 @@ export const Hotkeys = ({ className }: { className?: string }) => {
           </TooltipTrigger>
           <TooltipContent>
             <p>
-              <b>Click</b>: Toggle view mode
+              <b>Click</b> to select a poster. Click again to deselect.
               <br />
-              <b>Wheel</b>: Zoom in/out
+              <b>Scroll</b> to zoom in or out.
             </p>
           </TooltipContent>
         </Tooltip>

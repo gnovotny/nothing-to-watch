@@ -19,7 +19,7 @@ const Link = ({ children, href }: PropsWithChildren<{ href: string }>) => (
   <a
     href={href}
     target='_blank'
-    rel='noreferrer noopener noreferer'
+    rel='noreferrer noopener'
     className='font-bold underline underline-offset-2'
   >
     {children}
@@ -35,47 +35,12 @@ const ToggleVoroforceDevMode = () => {
       size='sm'
       className='mx-1 cursor-pointer'
     >
-      Toggle
+      {voroforceDevSceneEnabled ? 'Hide cell seeds' : 'Show cell seeds'}
     </Button>
   )
 }
 
 const items = [
-  {
-    title: 'Copyright Disclaimer',
-    content: (
-      <>
-        <p>
-          <b>This is a non-commercial project</b>. The content is intended
-          solely for educational and informational purposes. All rights to the
-          materials used remain with their respective owners. I do not claim
-          ownership of any third-party content. If you are the rightful owner of
-          any material featured here and have concerns about its use, please{' '}
-          <Link href={`mailto:${config.contactEmail}`}>contact</Link> me - I
-          will address the issue promptly.
-        </p>
-        <br />
-        <p>
-          The dataset is made available under the{' '}
-          <Link href='http://opendatacommons.org/licenses/by/1.0/'>
-            Open Data Commons Attribution License
-          </Link>{' '}
-          and is sourced from{' '}
-          <Link href='https://www.kaggle.com/datasets/asaniczka/tmdb-movies-dataset-2023-930k-movies/data'>
-            Kaggle's TMDB Movies Dataset
-          </Link>
-        </p>
-        <br />
-        <p>
-          Much of the shader code is heavily inspired by - and in some cases
-          directly copied from - the work of talented creators on{' '}
-          <Link href='https://shadertoy.com'>Shadertoy</Link>. Many of the
-          underlying algorithms they use are themselves adapted from other
-          sources.
-        </p>
-      </>
-    ),
-  },
   {
     title: 'About',
     content: (
@@ -86,16 +51,14 @@ const items = [
         </p>
         <br />
         <p>
-          This gallery features a collection of the 50,000 most <i>popular*</i>{' '}
-          movies according to <Link href={config.tmdbUrl}>TMDB</Link>, with data
-          current as of early 2025. The movies are sorted by popularity in
-          descending order, starting from the center of the grid and moving
-          outward.
+          This gallery features 50,000 of the most <i>popular*</i> films based
+          on <Link href={config.tmdbUrl}>TMDB</Link> data from early 2025. The
+          most popular films cluster around the center of the grid.
         </p>
         <br />
         <p>
           <small>
-            <i>*Not to be confused with the highest rated movies</i>
+            <i>*Not to be confused with the highest-rated films.</i>
           </small>
         </p>
       </>
@@ -103,7 +66,16 @@ const items = [
   },
   {
     title: 'Controls',
-    content: <Hotkeys />,
+    content: (
+      <>
+        <Hotkeys />
+        <p className='mt-3'>
+          In Preview, shake the mouse to freeze the focus. Move the pointer back
+          over the focused poster to resume browsing, or click another poster to
+          move there.
+        </p>
+      </>
+    ),
     className: 'hidden mouse:block',
   },
   {
@@ -111,18 +83,17 @@ const items = [
     content: (
       <>
         <p>
-          This is an experimental gallery designed to visualize tens of
-          thousands of images as a Voronoi diagram. The Voronoi seeds are
-          generated using a custom grid-constrained force graph layout. The
-          gallery uses WebGPU for simulation and rendering when available, with
-          WebGL2 as a fallback.
+          A custom force simulation moves thousands of points, one for each film
+          poster. They form a Voronoi diagram or a flexible mesh. On supported
+          devices, WebGPU handles both simulation and rendering. The gallery
+          falls back to WebGL 2 when needed.
         </p>
         <br />
         <Button variant='default' asChild>
           <a
             href={config.sourceCodeUrl}
             target='_blank'
-            rel='noreferrer noopener noreferer'
+            rel='noreferrer noopener'
           >
             <GithubIcon /> Source code
           </a>
@@ -138,47 +109,59 @@ const items = [
           <Link href='https://en.wikipedia.org/wiki/Voronoi_diagram'>
             Voronoi diagrams
           </Link>{' '}
-          are fascinating. Once you're aware of them, you'll start noticing them
-          everywhere - from{' '}
+          are fascinating. Once you know what to look for, you’ll spot them
+          everywhere, from{' '}
           <Link href='https://www.google.com/search?q=examples+of+voronoi+patterns+in+nature'>
             nature
           </Link>{' '}
-          to art and architecture. While they’re aesthetically pleasing, they
-          haven’t traditionally had a strong use case in user interfaces. This
-          is an attempt to give them one - though admittedly, a similar effect
-          could be achieved by simply distorting a grid.
+          to art and architecture. I wanted to see how they’d work as a way to
+          browse films.
         </p>
         <br />
         <p>
-          It’s worth noting that this is not a typical Voronoi diagram. The
-          seeds are loosely constrained to a grid, which makes the resulting
-          cells fairly uniform. The distance metric is biased 1.5x along the
-          y-axis. Depending on the view mode, there are also cell weights and
-          various distortion effects.
+          In a Voronoi diagram, each point, or seed, gets the area closest to
+          it. Here, the seeds stay loosely tied to a grid. Horizontal distances
+          count 1.5 times as much as vertical ones, giving the cells their
+          poster proportions. Some presets also give the focused seed more
+          weight so its poster takes up more room.
         </p>
         <br />
         <p className='hidden md:inline-block'>
-          You can <ToggleVoroforceDevMode /> to see the Voronoi cell seeds but
-          depending on the level of distortion these may not be representative
-          of the actual Voronoi diagram.
+          <ToggleVoroforceDevMode /> In Voronoi mode, distortion can make the
+          seeds appear off-center.
+        </p>
+        <p className='mt-3'>
+          As it turns out, simply distorting a grid works rather well too. See
+          Mesh.
         </p>
       </>
     ),
   },
   {
-    title: 'Force-directed graph layout',
+    title: 'Mesh',
+    content: (
+      <p>
+        In Mesh mode, neighboring posters share corners. As one poster moves,
+        the grid bends around it. This gives the gallery a more regular shape
+        and takes less work to render, especially at high resolutions. Mesh is
+        available with WebGPU in Minimal and Depth.
+      </p>
+    ),
+  },
+  {
+    title: 'Force simulation',
     content: (
       <>
         <p>
           The force simulation draws inspiration from{' '}
-          <Link href='https://github.com/d3/d3-force'>D3-force</Link>. Each
+          <Link href='https://github.com/d3/d3-force'>d3-force</Link>. Each
           poster moves in response to its neighbors, its original grid position
           and the pointer.
         </p>
         <br />
         <p>
           With WebGPU, the GPU updates poster positions and draws the results
-          directly. With WebGL2, JavaScript normally calculates the motion and
+          directly. With WebGL 2, JavaScript normally calculates the motion and
           can run that work in a separate worker.
         </p>
       </>
@@ -189,35 +172,66 @@ const items = [
     content: (
       <>
         <p>
-          Many of the shader algorithms draw heavy inspiration from - if not
-          directly reinterpret - the work of several brilliant creators on{' '}
-          <Link href='https://shadertoy.com'>Shadertoy</Link>.
+          Much of the shader code draws on the work of creators on{' '}
+          <Link href='https://shadertoy.com'>Shadertoy</Link>. Some portions
+          come directly from their shaders.
         </p>
         <br />
         <p>
-          To find the poster at each pixel, the shaders compare nearby grid
-          cells with candidates from the previous frame. At higher resolutions,
-          WebGPU can share this search across a small block of pixels before
-          refining the result for each pixel.
+          In Voronoi mode, the shaders work out which poster covers each pixel
+          by checking nearby cells and likely matches from the previous frame.
+          At higher resolutions, WebGPU can search once for a small block of
+          pixels, then refine the result for each pixel.
+        </p>
+        <br />
+        <p>
+          Mesh skips that search. The GPU draws each poster directly as a
+          four-sided shape that bends with the grid.
         </p>
       </>
     ),
   },
   {
-    title: 'Visualizing large image datasets',
+    title: 'Rendering thousands of posters',
     content: (
       <>
         <p>
-          The film posters are packed into image montages, also known as texture
-          atlases. These montages are served on demand as compressed textures,
-          with multiple quality levels available. The lowest quality level
-          delivers images as small as 4×6 pixels.
+          Posters are packed into large images called texture atlases. The
+          gallery loads them on demand at different resolutions. The smallest
+          posters are just 4 × 6 pixels.
+        </p>
+        <br />
+        <p>
+          If you’re interested in visualizing large numbers of images but find
+          this project a bit silly, check out the (unrelated) project{' '}
+          <Link href='https://github.com/pleonard212/pix-plot'>pix-plot</Link>.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: 'Copyright Disclaimer',
+    content: (
+      <>
+        <p>
+          <b>This is a non-commercial project</b> for educational and
+          informational purposes. All rights to third-party materials remain
+          with their respective owners. If you own material featured here and
+          have concerns about its use, please{' '}
+          <Link href={`mailto:${config.contactEmail}`}>contact me</Link>. I’ll
+          address the issue promptly.
         </p>
         <br />
         <p className='pb-6'>
-          If you're just interested in visualizing large amounts of images but
-          find this project a bit silly, check out the (unrelated) project{' '}
-          <Link href='https://github.com/pleonard212/pix-plot'>pix-plot</Link>.
+          The film data comes from{' '}
+          <Link href='https://www.kaggle.com/datasets/asaniczka/tmdb-movies-dataset-2023-930k-movies/data'>
+            Kaggle’s TMDB Movies Dataset
+          </Link>{' '}
+          and is available under the{' '}
+          <Link href='http://opendatacommons.org/licenses/by/1.0/'>
+            Open Data Commons Attribution License
+          </Link>
+          .
         </p>
       </>
     ),
@@ -241,12 +255,12 @@ export const About = () => {
         <Accordion
           type='multiple'
           className='w-full p-6 pb-18 md:pr-10 lg:pt-12 lg:pb-24'
-          defaultValue={['1', '2', '3']}
+          defaultValue={['About', 'Controls', 'Technical TL;DR']}
         >
-          {items.map(({ title, content, className }, index) => (
+          {items.map(({ title, content, className }) => (
             <AccordionItem
               key={title}
-              value={`${index}`}
+              value={title}
               className={cn('w-full cursor-auto', className)}
             >
               <AccordionTrigger className='w-full cursor-pointer font-bold text-lg uppercase leading-none underline-offset-3 [&>svg]:size-6'>
