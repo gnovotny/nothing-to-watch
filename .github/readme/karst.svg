@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100%" height="136" role="img" aria-labelledby="title">
+  <title id="title">Latest project · Karst — An experimental AI builder for reshaping running apps.</title>
+  <style>
+    text { font-family: Arial, sans-serif; fill: #f5f9ec }
+    .label { font: bold 11px monospace; letter-spacing: 2px; fill: #cbf887 }
+    .name { font-size: 42px; font-weight: bold; letter-spacing: -2px }
+    .description { font-size: 16px; fill: #d4e4dc }
+    .compact { display: none }
+    @media (max-width: 560px) {
+      .wide { display: none }
+      .compact { display: inline }
+      .copy { transform: translate(-10px, -5px) }
+      .description { font-size: 14px }
+      .name { font-size: 36px }
+      .arrow { transform: translate(10px, -20px) }
+    }
+  </style>
+  <defs>
+    <linearGradient id="ground">
+      <stop stop-color="#0b2020"/>
+      <stop offset="1" stop-color="#184739"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop offset="0.62" stop-color="white" stop-opacity="0"/>
+      <stop offset="0.88" stop-color="white"/>
+    </linearGradient>
+    <mask id="right"><rect width="100%" height="128" rx="12" fill="url(#fade)"/></mask>
+    <path id="ridge" d="M-520 105 C-390 0 -365 173 -281 93 S-203 -12 -115 19 S-35 16 30 -52"/>
+    <g id="ridges">
+      <use xlink:href="#ridge"/>
+      <use xlink:href="#ridge" x="3" y="7"/>
+      <use xlink:href="#ridge" x="6" y="14"/>
+      <use xlink:href="#ridge" x="9" y="21"/>
+    </g>
+  </defs>
+  <svg y="8" height="128">
+    <rect width="100%" height="128" rx="12" fill="url(#ground)"/>
+    <g mask="url(#right)" stroke="#b4eb84" stroke-opacity=".55" fill="none">
+      <use xlink:href="#ridges" x="100%" y="-84" transform="translate(-36)"/>
+      <use xlink:href="#ridges" x="100%" y="-56" transform="translate(-24)"/>
+      <use xlink:href="#ridges" x="100%" y="-28" transform="translate(-12)"/>
+      <use xlink:href="#ridges" x="100%"/>
+      <use xlink:href="#ridges" x="100%" y="28" transform="translate(12)"/>
+      <use xlink:href="#ridges" x="100%" y="56" transform="translate(24)"/>
+      <use xlink:href="#ridges" x="100%" y="84" transform="translate(36)"/>
+      <use xlink:href="#ridges" x="100%" y="112" transform="translate(48)"/>
+    </g>
+    <g class="copy">
+      <text x="28" y="29" class="label">LATEST PROJECT</text>
+      <text x="26" y="76" class="name">Karst</text>
+      <text class="description wide" x="28" y="104">An experimental AI builder for reshaping running apps.</text>
+      <text class="description compact" x="28" y="98">An experimental AI builder for<tspan x="28" dy="18">reshaping running apps.</tspan></text>
+    </g>
+    <svg x="100%" overflow="visible">
+      <g class="arrow">
+        <circle cx="-54" cy="64" r="24" fill="#cbf887"/>
+        <path d="M-62 72l16-16m-15 0h15v15" stroke="#102d25" stroke-width="2.5" fill="none"/>
+      </g>
+    </svg>
+  </svg>
+</svg>

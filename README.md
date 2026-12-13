@@ -1,8 +1,8 @@
+<a href="https://github.com/gnovotny/karst"><img src=".github/readme/karst.svg" width="100%" height="136" align="top" alt="Latest project · Karst — An experimental AI builder for reshaping running apps."></a>
+
 # There's _still_ nothing to watch...
 
 An unnecessarily elaborate way to browse 50,000 films and still find nothing to watch.
-
-The silver screen's heyday is arguably behind us. Luckily, we have over a hundred years of cinema to fall back on.
 
 [Voroforce](voroforce/) turns the posters into an interactive, force-directed Voronoi diagram or a flexible mesh.
 The gallery runs on WebGPU with WebGL 2 as a fallback.
@@ -15,15 +15,6 @@ The gallery runs on WebGPU with WebGL 2 as a fallback.
 [![WebGPU and WebGL 2](https://img.shields.io/badge/rendering-WebGPU%20%2F%20WebGL%202-7952b3)](voroforce/)
 
 ### [Live gallery](https://nothing-to-watch.port80.ch/)
-
-![Browsing the gallery, zooming in on a film and returning to the grid](.github/readme/browse.webp)
-
-One film, 50,000 cells, four ways to look at it. All four screenshots show Select mode.
-
-| Preset | Voronoi | Mesh |
-| --- | --- | --- |
-| **Minimal** | ![Minimal with Voronoi cells](.github/readme/minimal-voronoi.jpg) | ![Minimal with a flexible mesh](.github/readme/minimal-mesh.jpg) |
-| **Depth** | ![Depth with raised Voronoi rims](.github/readme/depth-voronoi.jpg) | ![Depth with raised mesh rims](.github/readme/depth-mesh.jpg) |
 
 ## December 2026 Slop Update
 
@@ -47,7 +38,18 @@ The amount of effort invested in making it slightly more pleasant to find nothin
   updates per second**. Both WebGPU modes reached the test's 60 Hz ceiling. WebGPU Voronoi used **68% less
   renderer CPU time per update** than optimized WebGL.
 
-WebGPU can draw up to 500,000 cells. Once you run out of films, the collection repeats.
+In [another test](PERF.md), WebGPU rendered **two million cells** in Minimal Mesh at 1080p on the same Radeon 780M.
+You can override the cell count in the URL. [Try one million cells](https://nothing-to-watch.port80.ch/?renderer=webgpu&preset=minimal&geometry=mesh&cells=1000000).
+The films repeat, so your odds of finding something to watch remain unchanged.
+
+### One film, four ways to look at it
+
+All four screenshots show the same film in Select mode with 50,000 cells.
+
+| Preset | Voronoi | Mesh |
+| --- | --- | --- |
+| **Minimal** | ![Minimal with Voronoi cells](.github/readme/minimal-voronoi.jpg) | ![Minimal with a flexible mesh](.github/readme/minimal-mesh.jpg) |
+| **Depth** | ![Depth with raised Voronoi rims](.github/readme/depth-voronoi.jpg) | ![Depth with raised mesh rims](.github/readme/depth-mesh.jpg) |
 
 ## Controls
 
@@ -145,7 +147,3 @@ the [TMDB Movies Dataset on Kaggle](https://www.kaggle.com/datasets/asaniczka/tm
 
 The MIT license covers the code except for shaders (CC BY-NC-SA 3.0). Film data and images are covered by ODC-By 1.0.
 See [LICENSE](LICENSE) for details.
-
-## Other projects
-
-[Karst](https://github.com/gnovotny/karst) is an experimental AI builder for reshaping running apps.
