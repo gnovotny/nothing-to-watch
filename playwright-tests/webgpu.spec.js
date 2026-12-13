@@ -724,7 +724,10 @@ for (const gpu of [true, false]) {
     await expect(page.locator('#minimal')).toBeChecked()
     await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
     if (gpu) await expect(page.locator('#chaos')).toBeDisabled()
-    else await expect(page.locator('#chaos')).toBeEnabled()
+    else {
+      await expect(page.locator('#chaos')).toBeEnabled()
+      await expect(page.getByText('Geometry', { exact: true })).toHaveCount(0)
+    }
     await page.getByRole('button', { name: 'Continue' }).click()
     await waitForPreview(page)
     expect(
@@ -851,7 +854,7 @@ test('Engine settings restrict Chaos and persist the applied renderer', async ({
     'Only available in WebGL and Voronoi',
   )
   await page.locator('label[for="webgl"]').click()
-  await expect(page.locator('#mesh')).toBeDisabled()
+  await expect(page.getByText('Geometry', { exact: true })).toHaveCount(0)
   await chaos.click()
   await expect(page.locator('#chaos')).toBeChecked()
   await page.getByRole('button', { name: 'Apply' }).click()
@@ -896,8 +899,8 @@ test('geometry survives preset changes and applying settings clears link overrid
   await expect(page.locator('#chaos')).toBeDisabled()
   await page.locator('label[for="webgl"]').click()
   await expect(slider).toBeHidden()
-  await expect(page.locator('#mesh')).toBeDisabled()
-  await expect(page.locator('#voronoi')).toBeChecked()
+  await expect(page.getByText('Geometry', { exact: true })).toHaveCount(0)
+  await expect(page.locator('#voronoi, #mesh')).toHaveCount(0)
   await page.locator('label[for="webgpu"]').click()
   await page.locator('label[for="minimal"]').click()
   await expect(page.locator('#mesh')).toBeChecked()

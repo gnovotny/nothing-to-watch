@@ -203,24 +203,26 @@ export function CoreSettingsWidget({
         onValueChange={setPreset}
         deviceClass={deviceClass}
       />
-      <div className='flex items-center gap-4 max-md:hidden'>
-        <div className='flex items-center gap-2 font-semibold text-xl leading-none'>
-          <Shapes className='h-5 w-5' />
-          Geometry
+      {activeEngine === 'webgpu' && (
+        <div className='flex items-center gap-4 max-md:hidden'>
+          <div className='flex items-center gap-2 font-semibold text-xl leading-none'>
+            <Shapes className='h-5 w-5' />
+            Geometry
+          </div>
+          <Selector
+            className='grow'
+            itemClassName='items-center justify-center rounded-lg py-1 text-sm'
+            value={activeGeometry}
+            items={[
+              { value: 'voronoi', label: 'Voronoi' },
+              { value: 'mesh', label: 'Mesh', disabled: !meshAvailable },
+            ]}
+            onValueChange={(value) =>
+              setGeometry(value === 'mesh' ? 'mesh' : 'voronoi')
+            }
+          />
         </div>
-        <Selector
-          className='grow'
-          itemClassName='items-center justify-center rounded-lg py-1 text-sm'
-          value={activeGeometry}
-          items={[
-            { value: 'voronoi', label: 'Voronoi' },
-            { value: 'mesh', label: 'Mesh', disabled: !meshAvailable },
-          ]}
-          onValueChange={(value) =>
-            setGeometry(value === 'mesh' ? 'mesh' : 'voronoi')
-          }
-        />
-      </div>
+      )}
       {meshAvailable && geometry === 'mesh' && (
         <div className='space-y-1 max-md:hidden'>
           <div className='flex items-center gap-3'>
