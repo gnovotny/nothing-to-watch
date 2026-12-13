@@ -3,13 +3,13 @@ import { IdleLight } from './idle-light'
 
 test('Preview waits for steady focus and then lights the surroundings gradually', () => {
   const light = new IdleLight()
-  for (let i = 0; i < 90; i++) light.step(0, false, {})
+  for (let i = 0; i < 45; i++) light.step(0, false, {})
   expect(light.intensity).toBe(0)
   light.step(0, false, {})
   expect(light.intensity).toBeGreaterThan(0)
   expect(light.intensity).toBeLessThan(0.001)
   const start = light.x
-  for (let i = 0; i < 120; i++) light.step(0, false, {})
+  for (let i = 0; i < 72; i++) light.step(0, false, {})
   expect(light.intensity).toBeGreaterThan(0.65)
   expect(light.x).not.toBe(start)
   expect(Math.hypot(light.x, light.y)).toBeCloseTo(1)
@@ -33,7 +33,7 @@ test.each([
     expect(light.intensity).toBeGreaterThan(peak * 0.9)
     for (let i = 0; i < 12; i++) light.step(focus, selected, pointer)
     expect(light.intensity).toBe(0)
-    for (let i = 0; i < 65; i++) light.step(0, false, {})
+    for (let i = 0; i < 40; i++) light.step(0, false, {})
     expect(light.intensity).toBe(0)
   },
 )

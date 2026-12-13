@@ -170,14 +170,15 @@ fn duotone(color: vec3f, amount: f32) -> vec3f {
   return result * result;
 }
 
-// Use one exposure per poster, leaving the focused print untouched.
-// Return a little color on desaturated themes and roll off highlights.
-fn litPoster(image: vec3f, i: u32, site: Site) -> vec3f {
+// Sweep across the print in screen space. A soft reflection keeps the
+// light visible on dark artwork without washing out pale highlights.
+fn litPoster(image: vec3f, i: u32, site: Site, screen: vec2f) -> vec3f {
   let fade = 0.75 * view.fade * (1.0 - site.weight);
-  if (!depth && view.idleLight.z > 0.0 && f32(i) != view.focus) {
-    let light = idleLightAt(site.center);
-    let color = duotone(image, fade * (1.0 - 0.22 * light));
-    return color + 0.24 * light * color * (1.0 - color);
+  if (view.idleLight.z > 0.0 && f32(i) != view.focus) {
+    let light = idleLightAt(screen) * select(1.0, 0.9, depth);
+    let color = duotone(image, fade * (1.0 - 0.4 * light));
+    let sheen = vec3f(0.075, 0.11, 0.16) * light * light;
+    return color + (0.72 * light * color + sheen) * (1.0 - color);
   }
   return duotone(image, fade);
 }

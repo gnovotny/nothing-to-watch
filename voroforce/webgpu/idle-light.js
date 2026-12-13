@@ -18,10 +18,10 @@ export class IdleLight {
       (pointer?.zoom ?? 1) === this.zoom
     this.focus = focus
     this.zoom = pointer?.zoom ?? 1
-    this.quiet = resting ? Math.min(90, this.quiet + 1) : 0
+    this.quiet = resting ? Math.min(45, this.quiet + 1) : 0
     this.gain =
-      this.quiet === 90
-        ? Math.min(1, this.gain + 1 / 120)
+      this.quiet === 45
+        ? Math.min(1, this.gain + 1 / 72)
         : Math.max(0, this.gain - 1 / 12)
     if (!this.gain) {
       this.intensity = 0
@@ -29,13 +29,13 @@ export class IdleLight {
     }
     this.time += 1 / 60
     const t = this.time
-    const angle = -2.3 + 0.37 * t + 0.48 * Math.sin(0.53 * t)
+    const angle = -2.3 + 0.65 * t + 0.35 * Math.sin(0.7 * t)
     this.x = Math.cos(angle)
     this.y = Math.sin(angle)
     this.intensity =
       this.gain *
       this.gain *
       (3 - 2 * this.gain) *
-      (0.84 + 0.16 * Math.sin(0.83 * t))
+      (0.9 + 0.1 * Math.sin(0.83 * t))
   }
 }

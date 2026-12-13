@@ -946,9 +946,7 @@ class GpuDisplay {
       this.uniforms[LIGHT_OFFSET] = light.x
       this.uniforms[LIGHT_OFFSET + 1] = light.y
       this.uniforms[LIGHT_OFFSET + 2] = light.intensity
-      // Minimal Voronoi sites are still in the unprojected grid.
-      this.uniforms[LIGHT_OFFSET + 3] =
-        (lens && !this.pipelines.post ? 4 : 2.5) / scale
+      this.uniforms[LIGHT_OFFSET + 3] = 2.5 / scale
     }
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }

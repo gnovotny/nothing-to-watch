@@ -324,7 +324,7 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
     color = mix(color, view.background, 0.5 * fade);
     return scenePixel(chaosColor(screen, color, t, blend), pool.indices, 0);
   }
-  color = litPoster(color, winner, site);
+  color = litPoster(color, winner, site, screen);
   if (depth) { return scenePixel(color, pool.indices, encodeSurface(edge / view.scale)); }
   color = mix(view.background, color, blend);
   if (view.debug > 0.0 && length(p - site.center) < 1.5) { color = vec3f(1, 0, 0); }

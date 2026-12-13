@@ -71,7 +71,7 @@
   var frameLight = (reflection * exposure + cool * travelling * relief) * frame * shadow;
   if (view.idleLight.z > 0.0) {
     let grazing = max(0.0, dot(normal.xy, view.idleLight.xy));
-    frameLight += cool * (0.22 * idleLightAt(screen) * grazing * grazing * relief * frame * shadow);
+    frameLight += cool * ((0.15 + 0.85 * grazing * grazing) * idleLightAt(screen) * relief * frame * shadow);
   }
   let lit = (color + 0.4 * shine) * lighting + frameLight
           + (color + 0.17) * cool * glaze * relief * 2.6;
