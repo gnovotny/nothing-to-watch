@@ -1,4 +1,10 @@
-import { useDeferredValue, useLayoutEffect, useState } from 'react'
+import {
+  Component,
+  createRef,
+  useDeferredValue,
+  useLayoutEffect,
+  useState,
+} from 'react'
 import { store, useShallowState } from '../../store'
 import { Modal } from '../common/modal'
 import { About } from './about'
@@ -8,8 +14,57 @@ import { HotkeysView } from './hotkeys'
 import { LowFpsAlert } from './low-fps-alert'
 import { Settings } from './settings'
 
+type Panel = 'settings' | 'about' | 'favorites'
+
+// Measure the outgoing contents before React replaces them. Keep the drawer
+// and overlay mounted, and let the new panel size itself normally afterwards.
+class PanelBody extends Component<{ panel: Panel }> {
+  private body = createRef<HTMLDivElement>()
+  private transition?: Animation
+
+  getSnapshotBeforeUpdate(previous: { panel: Panel }) {
+    if (previous.panel === this.props.panel) return null
+    return this.body.current?.offsetHeight ?? null
+  }
+
+  componentDidUpdate(
+    _previous: { panel: Panel },
+    _state: unknown,
+    height: number | null,
+  ) {
+    const body = this.body.current
+    if (!body || height === null) return
+    this.transition?.cancel()
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    this.transition = body.animate(
+      [
+        { height: `${height}px`, opacity: 0.45 },
+        { height: `${body.offsetHeight}px`, opacity: 1 },
+      ],
+      { duration: 200, easing: 'cubic-bezier(0.22, 0.75, 0.35, 1)' },
+    )
+  }
+
+  render() {
+    const { panel } = this.props
+    return (
+      <div ref={this.body} className='relative h-full overflow-hidden'>
+        {panel === 'settings' ? (
+          <div className='flex max-h-[95dvh] flex-col'>
+            <Settings />
+          </div>
+        ) : panel === 'about' ? (
+          <About />
+        ) : (
+          <Favorites />
+        )}
+      </div>
+    )
+  }
+}
+
 function SidePanel() {
-  const active = useShallowState((state) =>
+  const active = useShallowState<Panel | null>((state) =>
     state.settingsOpen
       ? 'settings'
       : state.aboutOpen
@@ -35,7 +90,6 @@ function SidePanel() {
   const [panel, setPanel] = useState(visible)
   if (visible && panel !== visible) setPanel(visible)
   if (!panel) return null
-  const settings = panel === 'settings'
   return (
     <Modal
       rootProps={{
@@ -50,10 +104,7 @@ function SidePanel() {
           }),
       }}
       overlay
-      handle={!settings}
-      innerContentProps={{
-        className: settings ? 'flex max-h-[95dvh] flex-col' : undefined,
-      }}
+      handle={panel !== 'settings'}
       contentProps={{
         onAnimationEnd: (event) => {
           if (event.target === event.currentTarget && !visible) setPanel(null)
@@ -67,7 +118,7 @@ function SidePanel() {
         },
       }}
     >
-      {settings ? <Settings /> : panel === 'about' ? <About /> : <Favorites />}
+      <PanelBody panel={panel} />
     </Modal>
   )
 }
