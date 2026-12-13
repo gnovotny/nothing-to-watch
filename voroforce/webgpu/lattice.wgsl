@@ -7,6 +7,7 @@ struct Frame {
   pushAxes: vec2f, focusFactor: f32, softRadius: f32,
   stretchLimit: vec2f, alignCols: f32, alignment: f32,
   meshPreview: f32, breathLag: f32, breathAxes: vec2f,
+  momentum: vec2f,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -105,6 +106,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let local = dot(axis, frame.breathAxes) / (squared + 0.001 * frame.radiusSquared);
       let outer = squared / (squared + 0.025 * frame.radiusSquared);
       impulse *= 1.0 + mix(local, frame.breathLag, outer);
+    }
+    if (f32(i) != frame.focus && any(frame.momentum != vec2f(0.0))) {
+      // Carry the neighbors forward by opening the leading side and
+      // relaxing the trailing side. Peak at a tenth of the push radius.
+      let shoulder = 0.2 * frame.radius / (squared + 0.01 * frame.radiusSquared);
+      impulse *= 1.0 + shoulder * dot(delta, frame.momentum);
     }
     velocity += impulse;
   }

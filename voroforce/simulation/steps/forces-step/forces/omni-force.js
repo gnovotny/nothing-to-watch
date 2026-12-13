@@ -15,6 +15,8 @@ import {
   previewBreath,
 } from './utils/diaphragmatic-breathing'
 
+import { PreviewMomentum } from './utils/preview-momentum'
+
 const LERP_FACTOR_DEFAULT = 0.025
 const BREATH_RESUME_TICKS = 36
 
@@ -307,6 +309,8 @@ export const omniForce = () => {
     const smoothModeChange =
       renderer?.preset === 'minimal' || renderer?.preset === 'depth'
     const responsivePreview = smoothGestures && smoothModeChange
+    const momentum = new PreviewMomentum()
+    const maxSpeed = globalConfig.controls?.maxSpeed ?? 10
     const breathingLens = responsivePreview && renderer.geometry !== 'mesh'
     let timing = [0, 0, 0]
     let breathOffset = 0
@@ -409,7 +413,7 @@ export const omniForce = () => {
           commonPushYMod,
           primaryCellPushFactor,
           // Soften the push within two ticks of pointer travel.
-          2 * (globalConfig.controls?.maxSpeed ?? 10) * gesture,
+          2 * maxSpeed * gesture,
           pushCenterXStretchMaxLevelsX,
           pushCenterXStretchMaxLevelsY,
           pushAlignmentMaxLevelsX,
@@ -418,6 +422,10 @@ export const omniForce = () => {
             smoothGestures && globalConfig.display.renderer.geometry === 'mesh',
           ),
           ...timing,
+          momentum.x,
+          momentum.y,
+          0,
+          0,
         ])
         const pending = gpu.step(cells, frame, publishGpuCell)
         if (pending) return pending.then(updateSharedData)
@@ -677,6 +685,11 @@ export const omniForce = () => {
       }
 
       if (responsivePreview) {
+        momentum.step(
+          pointerX - (previousX ?? pointerX),
+          pointerY - (previousY ?? pointerY),
+          maxSpeed,
+        )
         // While the pointer is parked, let the grid under the lens catch
         // up together. Pulling only the winner can fold it past its neighbors.
         const still = 1 - smoothstep(0.006, 0.04, gesture)
