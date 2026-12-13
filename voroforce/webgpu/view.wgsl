@@ -56,8 +56,8 @@ fn lensFalloff(delta: vec2f, lift: f32) -> f32 {
   // The spring stretches the direction of travel and squeezes across
   // it. Keep the response bounded even through repeated sharp turns.
   let axis = vec2f(axes.x - axes.y, 2.0 * direction.x * direction.y);
-  let fit = dot(view.lensShape.xyz, vec3f(direction, axis.x));
-  let elastic = clamp(dot(view.stretch, axis), -0.14, 0.14) + fit * view.lensShape.w;
+  let fit = dot(view.lensShape, vec4f(direction, axis));
+  let elastic = clamp(dot(view.stretch, axis), -0.14, 0.14) + fit;
   // Open only toward the approaching poster. During a reversal the
   // slower trails can overlap the new lead, so cap the combined reach.
   let lead = max(0.0, dot(direction, view.lead));

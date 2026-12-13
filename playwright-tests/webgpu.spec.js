@@ -942,6 +942,88 @@ for (const geometry of ['voronoi', 'mesh']) {
   }
 }
 
+test('Voronoi lens follows diagonal spacing and stays bounded during turns', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=minimal&geometry=voronoi&cells=10000',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  const shapes = await page.evaluate(async () => {
+    const { display } = window.instance
+    const { device, pipelines } = display
+    const sample = async (shear, stretch = 0) => {
+      const view = new Float32Array(display.uniforms.length)
+      view.set([300, 300, 3, 9])
+      view.set([1, 4, 0, 0, 1.5], 11)
+      view[66] = stretch
+      // Mirror the diagonals while keeping identical width and height.
+      const motion = new Float32Array(9 * 4)
+      for (let i = 0; i < 9; i++) {
+        const x = (i % 3) - 1
+        const y = Math.floor(i / 3) - 1
+        motion.set(
+          [100 + 20 * (x + shear * y), 100 + 30 * (y + shear * x)],
+          4 * i,
+        )
+      }
+      const buffers = [
+        view,
+        motion,
+        new Float32Array(18),
+        new Float32Array(72),
+        new Float32Array(4),
+      ].map((data, i) => {
+        const buffer = device.createBuffer({
+          size: data.byteLength,
+          usage:
+            (i ? GPUBufferUsage.STORAGE : GPUBufferUsage.UNIFORM) |
+            GPUBufferUsage.COPY_DST |
+            GPUBufferUsage.COPY_SRC,
+        })
+        device.queue.writeBuffer(buffer, 0, data)
+        return buffer
+      })
+      const staging = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      })
+      const encoder = device.createCommandEncoder()
+      const pass = encoder.beginComputePass()
+      pass.setPipeline(pipelines.prepare)
+      pass.setBindGroup(
+        0,
+        display.group(
+          pipelines.prepare,
+          buffers.map((buffer, i) => [i === 4 ? 16 : i, { buffer }]),
+        ),
+      )
+      pass.dispatchWorkgroups(1)
+      pass.end()
+      encoder.copyBufferToBuffer(buffers[4], 0, staging, 0, 16)
+      device.queue.submit([encoder.finish()])
+      await staging.mapAsync(GPUMapMode.READ)
+      const shape = Array.from(new Float32Array(staging.getMappedRange()))
+      staging.destroy()
+      for (const buffer of buffers) buffer.destroy()
+      return shape
+    }
+    return [
+      await sample(0),
+      await sample(0.2),
+      await sample(-0.2),
+      await sample(0.7, 0.13),
+    ]
+  })
+  const [neutral, down, up, turn] = shapes
+  expect(neutral).toEqual([0, 0, 0, 0])
+  expect(down.slice(0, 3)).toEqual([0, 0, 0])
+  expect(down[3]).toBeGreaterThan(0.05)
+  expect(up[3]).toBeCloseTo(-down[3], 5)
+  expect(turn[3]).toBeCloseTo(0.05, 5)
+})
+
 test('Voronoi recovers stale winners and crosses a compressed row at the lens edge', async ({
   page,
 }) => {
