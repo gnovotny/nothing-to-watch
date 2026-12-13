@@ -323,6 +323,12 @@ export const omniForce = () => {
 
     const changingMode = !refreshLattice && smoothModeChange
     const selected = originLatticeScale > 1
+    const depthSelect =
+      selected &&
+      renderer?.webgpu &&
+      renderer.preset === 'depth' &&
+      renderer.geometry !== 'mesh'
+    let catchUp = 0
     if (!gpu || !renderer?.webgpu || !smoothModeChange) selectionMotion = null
     else if (!changingMode || !selectionMotion)
       selectionMotion = new SelectionMotion(selected)
@@ -395,6 +401,21 @@ export const omniForce = () => {
       const spring = alpha * latticeStrength * (1 - (1 - breathingPushMod) * 5)
       if (gpu && cellsLen === cells.length) {
         selectionMotion?.step(selected)
+        // At 10x zoom the grid can keep scrolling for seconds after a sweep.
+        // Measure lag in unscaled grid coordinates, including Preview's offset.
+        // Ramp up the return spring and retain momentum only during catch-up.
+        if (depthSelect && primaryCell) {
+          const lag = Math.hypot(
+            primaryCell.localIx + offsetX - centerX,
+            primaryCell.localIy + offsetY - centerY,
+          )
+          const target = max(
+            smoothstep(0.1, 0.6, pointerSpeedScale),
+            smoothstep(0.004 * pushRadius, 0.025 * pushRadius, lag),
+          )
+          catchUp = clamp(catchUp * 0.94, catchUp + 0.08, target)
+        }
+        const origin = commonOriginMod * (1 + 7 * catchUp)
         // Matches Frame in lattice.wgsl.
         const frame = new Float32Array([
           latticeCols,
@@ -408,9 +429,9 @@ export const omniForce = () => {
           offsetX,
           offsetY,
           latticeScale,
-          1 - velocityDecay,
-          originXFactor * commonOriginMod,
-          originYFactor * commonOriginMod,
+          1 - velocityDecay + 0.32 * catchUp,
+          originXFactor * origin,
+          originYFactor * origin,
           latticeCenterX,
           latticeCenterY,
           pushRadius,

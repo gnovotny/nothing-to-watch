@@ -1523,6 +1523,64 @@ for (const geometry of ['voronoi', 'mesh']) {
   }
 }
 
+test('dense Depth Select stops scrolling after a sweep and rapid zoom reversals', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(
+    '/?renderer=webgpu&preset=depth&geometry=voronoi&cells=500000&noLoaderUI=1&disableUI=1',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(() => window.instance.cells.focusedIndex != null)
+  await page.mouse.move(720, 450)
+  await page.evaluate(() => {
+    const { cells, controls, display } = window.instance
+    const gpu = display.gpu
+    const step = gpu.step.bind(gpu)
+    window.ticks = 0
+    gpu.step = (...args) => {
+      step(...args)
+      window.ticks++
+    }
+    controls.attach()
+    controls.selectCell(cells.focusedIndex)
+  })
+  const advance = async (ticks) => {
+    const start = await page.evaluate(() => window.ticks)
+    await page.waitForFunction((end) => window.ticks >= end, start + ticks)
+  }
+  await advance(80)
+  await page.mouse.move(400, 235, { steps: 3 })
+  await advance(30)
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.instance.controls.deselect())
+    await advance(12)
+    await page.evaluate(() => {
+      const { cells, controls } = window.instance
+      controls.selectCell(cells.focusedIndex)
+    })
+    await advance(14)
+  }
+  await page.waitForFunction(() => {
+    const { pointer } = window.instance.controls
+    return Math.hypot(pointer.x - 400, pointer.y - 235) < 1
+  })
+  await advance(100)
+  const focus = () =>
+    page.evaluate(() => {
+      const { col, row } = window.instance.cells.focused
+      return [col, row]
+    })
+  const [x, y] = await focus()
+  await advance(60)
+  const [nextX, nextY] = await focus()
+  // Allow a final handoff at a border, but no continued travel across rows.
+  expect(
+    Math.max(Math.abs(nextX - x), Math.abs(nextY - y)),
+  ).toBeLessThanOrEqual(2)
+})
+
 test('Minimal Select keeps the Voronoi lens shape steady across horizontal focus changes', async ({
   page,
 }) => {
