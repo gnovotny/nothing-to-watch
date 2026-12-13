@@ -263,3 +263,15 @@ test('Mesh carries the grid only during fine mouse tracking and releases on a sw
   move(-10, 100)
   expect(shift).toBe(0)
 })
+
+test('speed carried across zoom modes saturates at the new speed limit', () => {
+  const capped = minimalSelect()
+  const carried = minimalSelect()
+  capped.pointer.speedScale = 1
+  carried.pointer.speedScale = 2.5
+  for (let i = 0; i < 20; i++) {
+    capped.step()
+    carried.step()
+    expect(carried.cells.focused.weight).toBe(capped.cells.focused.weight)
+  }
+})

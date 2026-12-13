@@ -540,7 +540,9 @@ export const omniForce = () => {
       if (handlePointerSpeedScale) {
         pointerSpeedScale = minLerp(
           pointerSpeedScale,
-          pointer.speedScale,
+          // The previous mode’s speed history can exceed the new limit.
+          // Keep the complementary weight nonnegative before taking its root.
+          clamp(0, 1, pointer.speedScale ?? 0),
           defaultLerpFactor * 4,
         )
 
