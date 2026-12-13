@@ -16,16 +16,41 @@ An experimental WebGPU and WebGL2 gallery that visualizes tens of thousands of f
 
 ## How it works
 
-The [React app](app/) manages film data and settings with Zustand.
-[Voroforce](voroforce/) is the custom engine that runs the force simulation and renders the gallery.
+[Voroforce](voroforce/) separates the force simulation from the geometry it draws.
+The same lattice of moving points can drive a weighted Voronoi diagram or a mesh
+of connected quads. The [WebGPU backend](voroforce/webgpu/) runs both simulation
+and rendering on the GPU. WebGL 2 remains available as a fallback.
 
-The simulation moves one point per poster. In Voronoi mode, the renderer assigns each
-pixel to the nearest point. That gives each poster its shape without having to build
-a polygon for every film.
+### Force simulation
 
-The [WebGPU renderer](voroforce/webgpu/) keeps the simulation and rendering on the GPU.
-It also uses the rendered cell IDs to identify the poster at any pixel.
-WebGL 2 serves as the fallback.
+Each poster has a position, velocity and rest position. A [compute shader](voroforce/webgpu/lattice.wgsl)
+updates one point per invocation. It combines local spring forces, radial repulsion
+and a pull toward the rest position, then applies damping. Each invocation reads
+from the previous state and writes to a separate buffer, so neighboring points
+can update in parallel.
+
+### Geometry and shading
+
+- **Voronoi** uses a [weighted distance function](voroforce/webgpu/refinement.wgsl)
+  to determine which poster owns each pixel. The renderer keeps the four closest
+  candidates from the previous frame, recalculates their distances and tests
+  candidates from nearby pixels. This avoids searching the entire lattice per pixel.
+- **Mesh** computes each [shared corner](voroforce/webgpu/mesh.wgsl) once by averaging
+  four neighboring points. The GPU then draws one instanced quad per poster.
+- **Depth** adds a second pass to either geometry. It treats the distance to cell
+  edges as a height field and [traces rays through it](voroforce/webgpu/trace.wgsl)
+  to render raised borders and parallax.
+
+### Textures and picking
+
+Poster images are stored at multiple resolutions in
+texture atlases. Shaders flag the high-resolution layers they need in a bitset.
+The [poster loader](voroforce/webgpu/posters.js) reads it asynchronously and loads those layers on demand.
+
+[Picking](voroforce/webgpu/picking.js) uses data from the displayed frame.
+In Voronoi mode, a compute shader maps the pointer to the render resolution
+and checks the stored candidates. The Depth pass and the picker share the same
+ray tracing code so both account for the displacement of the surface.
 
 ## Run locally
 
