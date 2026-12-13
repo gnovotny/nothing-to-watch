@@ -10,29 +10,26 @@ over a hundred years of cinema to fall back on.
 [![React 19.1](https://img.shields.io/badge/React-19.1-61dafb)](package.json)
 [![WebGPU and WebGL 2](https://img.shields.io/badge/rendering-WebGPU%20%2F%20WebGL%202-7952b3)](voroforce/)
 
-[Browse the gallery](https://nothing-to-watch.port80.ch/) to explore tens of thousands of films by their posters.
-The most popular films on TMDB sit at the center. The farther you move toward the edges,
-the more likely you are to find something you've never heard of.
+An experimental WebGPU and WebGL2 gallery that visualizes tens of thousands of film posters in an interactive force-directed voronoi diagram.
 
-## Browsing
-
-Select a poster to read the synopsis, open the film on IMDb or TMDB, or save it to your favorites.
-
-- Use the arrow keys to move between posters.
-- Press Enter or Space to switch views.
-- Press Esc to close the current view.
+[Live gallery](https://nothing-to-watch.port80.ch/)
 
 ## How it works
 
-Each poster fills a cell in a Voronoi diagram. When you focus on a film, its cell grows
-and the surrounding posters shift to make room.
+The [React app](app/) manages film data and settings with Zustand.
+[Voroforce](voroforce/) is the custom engine that runs the force simulation and renders the gallery.
 
-[Voroforce](voroforce/) simulates that movement and draws the posters using WebGPU or WebGL 2.
-The [React app](app/) handles the controls, film details and favorites. It uses Zustand for state.
+The simulation moves one point per poster. In Voronoi mode, the renderer assigns each
+pixel to the nearest point. That gives each poster its shape without having to build
+a polygon for every film.
+
+The [WebGPU renderer](voroforce/webgpu/) keeps the simulation and rendering on the GPU.
+It also uses the rendered cell IDs to identify the poster at any pixel.
+WebGL 2 serves as the fallback.
 
 ## Run locally
 
-With [Bun](https://bun.sh/) installed, run these commands from a fresh checkout.
+Use [Bun](https://bun.sh/) or a package manager of your choice. The examples use Bun.
 
 ```sh
 bun install
