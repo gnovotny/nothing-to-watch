@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from 'react'
+import { useDeferredValue, useLayoutEffect, useState } from 'react'
 import { store, useShallowState } from '../../store'
 import { Modal } from '../common/modal'
 import { About } from './about'
@@ -18,6 +18,17 @@ function SidePanel() {
           ? 'favorites'
           : null,
   )
+  const ticker = useShallowState((state) => state.voroforce?.ticker)
+  const open = !!active
+  useLayoutEffect(() => {
+    if (!open || !ticker || !('fpsLimit' in ticker)) return
+    const previous = ticker.fpsLimit
+    ticker.fpsLimit = previous ? Math.min(previous, 30) : 30
+    return () => {
+      ticker.fpsLimit = previous
+    }
+  }, [open, ticker])
+
   // Let clicks and canvas frames interrupt the more expensive panel mount.
   const visible = useDeferredValue(active)
   // Retain the last contents while the drawer slides out.

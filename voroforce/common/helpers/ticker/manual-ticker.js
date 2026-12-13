@@ -2,6 +2,7 @@ import { CustomEventTarget } from '../../../utils/custom-event-target'
 import { TickEvent } from './utils'
 
 export class ManualTicker extends CustomEventTarget {
+  fpsLimit = 0
   nextRequests = 0
   totalPausedTime = 0
   pauseStart = 0
@@ -22,6 +23,7 @@ export class ManualTicker extends CustomEventTarget {
     if (this.running) return
     this.running = true
     this.frameTime = undefined
+    this.deadline = undefined
 
     if (this.pauseStart) {
       this.totalPausedTime += performance.now() - this.pauseStart
@@ -42,6 +44,23 @@ export class ManualTicker extends CustomEventTarget {
   }
 
   tick(frameTime) {
+    if (!this.running) return
+    if (this.fpsLimit > 0) {
+      // Both producers have finished. Wait for the next display interval
+      // without requesting another simulation or losing the elapsed time.
+      const interval = 1000 / this.fpsLimit
+      const due =
+        this.deadline ?? (this.frameTime ?? frameTime - interval) + interval
+      // Chrome rounds frame timestamps to fractions of a millisecond.
+      if (frameTime + 0.25 < due) {
+        requestAnimationFrame(this.tick)
+        return
+      }
+      // Keep fractional refresh intervals, but never catch up after a stall.
+      this.deadline = (frameTime - due >= interval ? frameTime : due) + interval
+    } else {
+      this.deadline = undefined
+    }
     this.nextRequests = 0
     this.fpsGraph?.end()
     this.fpsGraph?.begin()
