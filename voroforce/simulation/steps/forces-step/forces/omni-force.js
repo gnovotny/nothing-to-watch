@@ -314,7 +314,6 @@ export const omniForce = () => {
     const momentum = new PreviewMomentum()
     const maxSpeed = globalConfig.controls?.maxSpeed ?? 10
     const meshPreview = responsivePreview && renderer.geometry === 'mesh'
-    const breathingLens = responsivePreview && !meshPreview
     const offsetLimit = 0.032 * pushRadius
     let timing = [0, 0, 0]
     let breathOffset = 0
@@ -779,8 +778,8 @@ export const omniForce = () => {
         )
         if (responsivePreview) {
           timing = breathTiming(cycles, breath, amplitude * mix)
+          breathOffset = (breath - 0.5) * amplitude * mix
         }
-        breathOffset = breathingLens ? (breath - 0.5) * amplitude * mix : 0
       }
 
       if (configPushSpeedFactor > 0) {

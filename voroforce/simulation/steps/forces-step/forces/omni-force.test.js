@@ -86,42 +86,48 @@ test('very slow focus changes ease into motion and come to rest', () => {
   expect(Math.abs(velocity)).toBeLessThan(0.1)
 })
 
-test('returning to Preview keeps the lens center and rejoins breathing gradually', () => {
-  const blueprint = omniForce()
-  const cells = [{ index: 0, x: 300, y: 200, vx: 0, vy: 0, weight: 0 }]
-  cells.focused = cells[0]
-  const sharedData = {}
-  const setup = (preview) =>
-    blueprint.init({
-      cells,
-      sharedData,
-      refreshLattice: !preview,
-      pointer: { x: 300, y: 200, speedScale: 0, indices: [0] },
-      globalConfig: {
-        display: { renderer: { webgpu: true, preset: 'minimal' } },
-        lattice: {
-          cols: 1,
-          rows: 1,
-          cellWidth: 10,
-          cellHeight: 15,
-          latticeWidth: 10,
-          latticeHeight: 15,
+test.each(['voronoi', 'mesh'])(
+  '%s returns to Preview with a steady center and resumes breathing gradually',
+  (geometry) => {
+    const blueprint = omniForce()
+    const cells = [{ index: 0, x: 300, y: 200, vx: 0, vy: 0, weight: 0 }]
+    cells.focused = cells[0]
+    const sharedData = {}
+    const setup = (preview) =>
+      blueprint.init({
+        cells,
+        sharedData,
+        refreshLattice: !preview,
+        pointer: { x: 300, y: 200, speedScale: 0, indices: [0] },
+        globalConfig: {
+          display: { renderer: { webgpu: true, preset: 'minimal', geometry } },
+          lattice: {
+            cols: 1,
+            rows: 1,
+            cellWidth: 10,
+            cellHeight: 15,
+            latticeWidth: 10,
+            latticeHeight: 15,
+          },
         },
-      },
-      dimensions: { get: () => 900 },
-      config: { breathing: { enabled: preview }, smoothPrimaryCell: preview },
-      gpu: { step() {} },
-    })
-  setup(false)(0.15, 0.8)
-  const strength = sharedData.centerForceStrengthMod
-  cells[0].x += 20
-  const force = setup(true)
-  force(0.15, 0.9)
-  expect(sharedData.centerForceX).toBeCloseTo(300, 0)
-  expect(sharedData.centerForceStrengthMod).toBe(strength)
-  for (let i = 0; i < 40; i++) force(0.15, 0.9)
-  expect(sharedData.centerForceStrengthMod).toBeLessThan(strength)
-})
+        dimensions: { get: () => 900 },
+        config: { breathing: { enabled: preview }, smoothPrimaryCell: preview },
+        gpu: { step() {} },
+      })
+    setup(false)(0.15, 0.8)
+    expect(sharedData.breathOffset).toBe(0)
+    const strength = sharedData.centerForceStrengthMod
+    cells[0].x += 20
+    const force = setup(true)
+    force(0.15, 0.9)
+    expect(sharedData.centerForceX).toBeCloseTo(300, 0)
+    expect(sharedData.centerForceStrengthMod).toBe(strength)
+    expect(Math.abs(sharedData.breathOffset)).toBe(0)
+    for (let i = 0; i < 40; i++) force(0.15, 0.9)
+    expect(sharedData.centerForceStrengthMod).toBeLessThan(strength)
+    expect(Math.abs(sharedData.breathOffset)).toBeGreaterThan(0)
+  },
+)
 
 test('Preview yields locally after a stop and keeps its grid through Select', () => {
   const blueprint = omniForce()
