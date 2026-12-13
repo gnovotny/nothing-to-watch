@@ -193,3 +193,56 @@ test('leaving mid-press cancels the browser click without losing the next one', 
   await Promise.resolve()
   expect(controls.cells.selectedIndex).toBe(0)
 })
+
+test('wheel zoom eases by elapsed time, reverses and respects browser gestures', () => {
+  const { controls: c } = desktopControls()
+  c.onWheel({ deltaY: -100, ctrlKey: true })
+  c.onWheel({ deltaY: -10, deltaX: 80 })
+  expect(c.wheelFrame).toBeUndefined()
+  c.onWheel({ deltaY: -5, deltaMode: 1 })
+  c.onWheel({ deltaY: -20 })
+  expect(c.zoom).toBeCloseTo(1.1)
+  const start = c.wheelFrame
+  c.advanceWheelZoom(start + 16)
+  c.advanceWheelZoom(start + 32)
+  expect(c.pointer.zoom).toBeCloseTo(1.1 - 0.1 / Math.E, 5)
+  c.onWheel({ deltaY: 100 })
+  c.advanceWheelZoom(start + 48)
+  expect(c.pointer.zoom).toBeLessThan(1.06)
+  c.advanceWheelZoom(start + 200)
+  expect(c.pointer.zoom).toBe(1)
+  expect(c.wheelFrame).toBeUndefined()
+})
+
+test('a reversal or leaving cancels an unfinished zoom into Select', () => {
+  const { controls: c } = desktopControls()
+  c.pointer.index = 0
+  c.onWheel({ deltaY: -600 })
+  c.advanceWheelZoom(c.wheelFrame + 32)
+  expect(c.hasSelection()).toBe(false)
+  c.onWheel({ deltaY: 100 })
+  c.advanceWheelZoom(c.wheelFrame + 200)
+  expect(c.pointer.zoom).toBeCloseTo(1.4)
+  expect(c.hasSelection()).toBe(false)
+  c.onWheel({ deltaY: -200 })
+  c.handlePointerOut()
+  expect(c.wheelFrame).toBeUndefined()
+  expect(c.zoom).toBe(c.pointer.zoom)
+})
+
+test('Select ignores rebound and accumulates small outward steps only in one gesture', () => {
+  const { controls: c } = desktopControls()
+  c.pointer.index = 0
+  c.onWheel({ deltaY: -500 })
+  c.advanceWheelZoom(c.wheelFrame + 200)
+  expect(c.cells.selectedIndex).toBe(0)
+  c.options.zoomMax = 1.01
+  c.onWheel({ deltaY: -80, timeStamp: 10 })
+  c.onWheel({ deltaY: 15, timeStamp: 20 })
+  c.onWheel({ deltaY: 25, timeStamp: 400 })
+  c.onWheel({ deltaY: 14, timeStamp: 415 })
+  expect(c.cells.selectedIndex).toBe(0)
+  c.onWheel({ deltaY: 1, timeStamp: 430 })
+  expect(c.hasSelection()).toBe(false)
+  expect(c.pointer.zoom).toBe(1)
+})

@@ -13,6 +13,9 @@ const { pow, sqrt } = Math
 const MAX_SPEED_HISTORY = 10
 const RESUME_TICKS = 6
 const CLICK_TOLERANCE = 6
+const WHEEL_EASE_MS = 32
+const WHEEL_EXIT_PX = 40
+const WHEEL_GAP_MS = 150
 
 function updateAverageSpeed(history, speed) {
   history.push(speed)
@@ -106,6 +109,7 @@ export default class Controls extends BaseControls {
   }
 
   handleUpdate() {
+    if (this.wheelFrame != null) this.advanceWheelZoom(performance.now())
     this.handlePositions()
     this.handleCursor()
 
@@ -377,6 +381,7 @@ export default class Controls extends BaseControls {
   }
 
   onPointerDown(e) {
+    this.stopWheelZoom()
     this.detachGestureHandler?.reset()
     if (this.isTouching) return
     super.onPointerDown(e)
@@ -439,6 +444,7 @@ export default class Controls extends BaseControls {
   }
 
   handlePointerOut() {
+    this.stopWheelZoom()
     this.cancelPress()
     // Discard the exit sample and pending hover reads. Motion outside
     // the canvas must not look like a jolt on the next visit.
@@ -705,6 +711,7 @@ export default class Controls extends BaseControls {
   }
 
   handlePinchGesture(touches) {
+    this.stopWheelZoom()
     this.isPinching = true
     this.logger?.debug('onPinch')
 
@@ -735,17 +742,59 @@ export default class Controls extends BaseControls {
 
   zoom = 1
   onWheel(e) {
-    // e.preventDefault()
-    this.logger?.debug('onWheel', { deltaY: e.deltaY })
+    // Leave browser zoom and horizontal trackpad gestures alone.
+    if (
+      !this.options.zoom ||
+      e.ctrlKey ||
+      e.metaKey ||
+      this.pointer.down ||
+      !e.deltaY ||
+      Math.abs(e.deltaX) > Math.abs(e.deltaY)
+    )
+      return
 
-    if (!this.options.zoom) return
+    const unit =
+      e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1
+    const pixels = e.deltaY * unit
+    const { zoomMin, zoomMax } = this.options
+    const next = this.zoom * 1000 - pixels
+    this.zoom = Math.max(zoomMin, Math.min(zoomMax, next / 1000))
 
-    const deltaScale = Math.abs(e.deltaY) * 0.001
-    this.zoom =
-      e.deltaY > 0
-        ? Math.max(this.options.zoomMin, this.zoom - deltaScale)
-        : Math.min(this.options.zoomMax, this.zoom + deltaScale)
-    this.handleZoom(this.zoom)
+    // Select starts at minimum zoom. Require deliberate scrolling at
+    // that limit so a tiny trackpad rebound can't undo a selection.
+    if (this.hasSelection() && pixels > 0 && next <= zoomMin * 1000) {
+      if (e.timeStamp - this.lastWheelOut > WHEEL_GAP_MS) this.wheelOut = 0
+      this.lastWheelOut = e.timeStamp
+      this.wheelOut += zoomMin * 1000 - next
+      if (this.wheelOut >= WHEEL_EXIT_PX) {
+        this.deselect()
+        return
+      }
+    } else {
+      this.wheelOut = 0
+    }
+    this.wheelFrame ??= performance.now()
+  }
+
+  advanceWheelZoom(now) {
+    const elapsed = now - this.wheelFrame
+    const remaining =
+      (this.zoom - this.pointer.zoom) * Math.exp(-elapsed / WHEEL_EASE_MS)
+    if (Math.abs(remaining) > 0.005) {
+      this.pointer.zoom = this.zoom - remaining
+      this.wheelFrame = now
+      return
+    }
+    this.pointer.zoom = this.zoom
+    this.wheelFrame = undefined
+    if (!this.hasSelection() && this.zoom >= this.options.zoomMax)
+      this.requestSelection(this.pointer)
+  }
+
+  stopWheelZoom() {
+    this.wheelFrame = undefined
+    this.wheelOut = 0
+    this.zoom = this.pointer.zoom
   }
 
   handleZoom(zoom) {
@@ -764,7 +813,8 @@ export default class Controls extends BaseControls {
   }
 
   resetZoom() {
-    this.pointer.zoom = this.zoom = 1
+    this.pointer.zoom = 1
+    this.stopWheelZoom()
   }
 
   initEventListeners() {

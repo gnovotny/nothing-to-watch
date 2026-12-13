@@ -2630,3 +2630,48 @@ test('high-resolution posters survive page compaction and reload in the correct 
   expect(result.total).toBe(31)
   expect(result.ids).toEqual(Array.from({ length: 31 }, (_, i) => i))
 })
+
+for (const [renderer, preset] of [
+  ['webgpu', 'minimal'],
+  ['webgpu', 'depth'],
+  ['webgl', 'minimal'],
+]) {
+  test(`${renderer} ${preset} wheel zoom enters Select and ignores a small rebound`, async ({
+    page,
+  }) => {
+    await page.goto(
+      `/?renderer=${renderer}&preset=${preset}&geometry=voronoi&cells=10000&noLoaderUI=1`,
+    )
+    if (renderer === 'webgpu') await requirePosterSupport(page)
+    await waitForPreview(page)
+    await page.waitForFunction(
+      () =>
+        window.instance.cells.focused && window.instance.controls.boundOnWheel,
+    )
+    await page.mouse.wheel(0, -100)
+    await page.waitForFunction(
+      () => window.instance.controls.pointer.zoom > 1.09,
+    )
+    await page.mouse.wheel(0, -400)
+    await page.waitForFunction(
+      () => window.instance.cells.selectedIndex != null,
+    )
+    await page.mouse.wheel(0, -100)
+    await page.mouse.wheel(0, 15)
+    await page.waitForFunction(
+      () =>
+        window.instance.controls.wheelOut > 0 ||
+        window.instance.cells.selectedIndex == null,
+    )
+    expect(
+      await page.evaluate(() => window.instance.controls.hasSelection()),
+    ).toBe(true)
+    await page.mouse.wheel(0, 100)
+    await page.waitForFunction(
+      () => window.instance.cells.selectedIndex == null,
+    )
+    expect(
+      await page.evaluate(() => window.instance.controls.pointer.zoom),
+    ).toBe(1)
+  })
+}
