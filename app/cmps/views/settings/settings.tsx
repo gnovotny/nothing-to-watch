@@ -1,18 +1,26 @@
 import { useShallowState } from '@/store'
 import { useState } from 'react'
+import { canStartWebGPU } from '√/webgpu/compute'
 import { THEME } from '../../../consts'
 import { reload } from '../../../utils/misc'
+import { resetDisplaySettings } from '../../../utils/settings'
 import { VOROFORCE_PRESET } from '../../../vf'
 import { CoreSettingsWidget } from '../../common/core-settings/core-settings-widget'
+import {
+  defaultCellLimit,
+  defaultPreset,
+} from '../../common/core-settings/defaults'
 import { SettingsSwitch } from '../../common/core-settings/settings-switch'
 import { Modal } from '../../common/modal'
 import { SmallScreenWarning } from '../../common/small-screen-warning'
 import { useTheme } from '../../layout'
 import { Button } from '../../ui/button'
 import { ScrollArea } from '../../ui/scroll-area'
+import { HoverTooltip } from '../../ui/tooltip'
 
 export const Settings = () => {
   const {
+    deviceType,
     open,
     setOpen,
     voroforce,
@@ -23,6 +31,7 @@ export const Settings = () => {
     setVoroforceDevSceneEnabled,
     canChangeTheme,
   } = useShallowState((state) => ({
+    deviceType: state.ua.getDevice().type,
     open: state.settingsOpen,
     setOpen: state.setSettingsOpen,
     voroforce: state.voroforce,
@@ -39,6 +48,33 @@ export const Settings = () => {
   const { theme, setTheme } = useTheme()
 
   const [fullscreen, setFullscreen] = useState(false)
+
+  const reset = async () => {
+    const preset = defaultPreset(deviceType)
+    const gpu =
+      voroforce?.canvas.dataset.renderer === 'webgpu' ||
+      (await canStartWebGPU())
+    resetDisplaySettings(
+      preset,
+      defaultCellLimit(preset, gpu ? 'webgpu' : 'webgl', deviceType),
+    )
+    const url = new URL(window.location.href)
+    for (const key of [
+      'renderer',
+      'simulation',
+      'preset',
+      'depth',
+      'geometry',
+      'meshRounding',
+      'cells',
+      'resolution',
+      'depthMode',
+      'search',
+    ])
+      url.searchParams.delete(key)
+    window.history.replaceState(window.history.state, '', url)
+    reload()
+  }
 
   return (
     <Modal
@@ -61,15 +97,22 @@ export const Settings = () => {
           <Button variant='outline' onClick={() => setOpen(false)}>
             Close
           </Button>
-          <Button
-            variant='outline'
-            onClick={() => {
-              setPlayedIntro(false)
-              reload()
-            }}
-          >
-            Replay Intro
-          </Button>
+          <div className='flex gap-3'>
+            <HoverTooltip description='Restore display defaults and reload. Keeps favorites and custom links.'>
+              <Button variant='outline' onClick={reset}>
+                Reset
+              </Button>
+            </HoverTooltip>
+            <Button
+              variant='outline'
+              onClick={() => {
+                setPlayedIntro(false)
+                reload()
+              }}
+            >
+              Replay Intro
+            </Button>
+          </div>
         </footer>
       }
     >

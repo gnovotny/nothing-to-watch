@@ -22,6 +22,7 @@ import { AnimateDimensionsChange } from '../animate-dimensions-change'
 import { FadeTransition } from '../fade-transition'
 import { Selector } from '../selector'
 import { CellLimitSelector } from './cell-limit-selector'
+import { defaultCellLimit, defaultPreset } from './defaults'
 import { PresetSelector } from './preset-selector'
 import { SettingsSwitch } from './settings-switch'
 
@@ -89,12 +90,7 @@ export function CoreSettingsWidget({
   }))
 
   const phone = deviceType === 'mobile'
-  const tablet =
-    deviceType === 'tablet' ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  const [preset, setPreset] = useState(
-    storePreset ?? (phone ? VOROFORCE_PRESET.mobile : VOROFORCE_PRESET.minimal),
-  )
+  const [preset, setPreset] = useState(storePreset ?? defaultPreset(deviceType))
   const [chosenLimit, setCellLimit] = useState(storeCellLimit)
   const [geometry, setGeometry] = useState(storeGeometry)
   const [rounding, setRounding] = useState(String(storeRounding))
@@ -116,12 +112,7 @@ export function CoreSettingsWidget({
   const maxLimit = activeEngine === 'webgl' ? CELL_LIMIT.md : CELL_LIMIT.xxl
   const cellLimit = Math.min(
     maxLimit,
-    chosenLimit ??
-      (preset === VOROFORCE_PRESET.mobile
-        ? CELL_LIMIT.xs
-        : tablet || activeEngine === 'webgl'
-          ? CELL_LIMIT.sm
-          : CELL_LIMIT.md),
+    chosenLimit ?? defaultCellLimit(preset, activeEngine, deviceType),
   )
   const meshAvailable = supportsMesh(preset) && activeEngine === 'webgpu'
   const activeGeometry = meshAvailable ? geometry : 'voronoi'

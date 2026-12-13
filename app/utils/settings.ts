@@ -186,6 +186,23 @@ const cleanupLegacyKeys = (): void => {
   })
 }
 
+export function resetDisplaySettings(
+  preset: VOROFORCE_PRESET,
+  cellLimit: CELL_LIMIT,
+) {
+  const {
+    playedIntro,
+    userConfig: { favorites, customLinks },
+  } = getPersistentSettings()
+  setPersistentSettings({
+    ...getDefaultSettings(),
+    preset,
+    cellLimit,
+    playedIntro,
+    userConfig: { favorites, customLinks },
+  })
+}
+
 // Reset all settings to defaults
 export const resetPersistentSettings = (): PersistentSettings => {
   const defaults = getDefaultSettings()

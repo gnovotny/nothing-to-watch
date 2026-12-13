@@ -1001,6 +1001,51 @@ test('WebGL caps the picker at 50k and preserves pending WebGPU choices', async 
   expect(await page.evaluate(() => window.instance.cells.length)).toBe(50000)
 })
 
+test('Reset restores display defaults without replaying Intro or losing saved films and links', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!localStorage.settings)
+      localStorage.settings = JSON.stringify({
+        version: 2,
+        playedIntro: true,
+        theme: 'dark',
+        engine: 'webgl',
+        geometry: 'mesh',
+        meshRounding: 12,
+        cellLimit: 25000,
+        preset: 'depth',
+        userConfig: {
+          fastDepth: true,
+          fullResolution: true,
+          favorites: { 42: { title: 'Saved', tmdbId: 42 } },
+          customLinks: [{ name: 'Saved link', baseUrl: 'https://example.org' }],
+        },
+      })
+  })
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgl&preset=depth&geometry=voronoi&cells=25000&resolution=full&depthMode=analytic&search=fast',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await openSettings(page)
+  await page.getByRole('button', { name: 'Reset' }).click()
+  await page.waitForURL('**/?noLoaderUI=1')
+  await waitForPreview(page)
+  expect(await page.evaluate(() => JSON.parse(localStorage.settings))).toEqual({
+    version: 2,
+    playedIntro: true,
+    theme: 'dark',
+    preset: 'minimal',
+    cellLimit: 50000,
+    userConfig: {
+      favorites: { 42: { title: 'Saved', tmdbId: 42 } },
+      customLinks: [{ name: 'Saved link', baseUrl: 'https://example.org' }],
+    },
+  })
+  await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(1)
+})
+
 test('rendering switches follow pending choices and override links on Apply', async ({
   page,
 }) => {
