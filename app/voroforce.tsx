@@ -19,9 +19,9 @@ export function Voroforce() {
     const unsub = store.subscribe(
       (s) => s.preset,
       () => {
-        setTimeout(() => {
-          void tryInit()
-        }, 700)
+        // Continue writes the cell count after the preset in the same click.
+        // Start loading as soon as both settings are available.
+        queueMicrotask(tryInit)
       },
     )
     return () => {

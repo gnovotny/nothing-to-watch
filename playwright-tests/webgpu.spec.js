@@ -710,6 +710,47 @@ async function openSettings(page) {
   })
 }
 
+test('Continue animates the WebGPU intro grid into Preview', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await requirePosterSupport(page)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await waitForPreview(page)
+  await page.waitForFunction(() => {
+    const { lattice } = window.instance.config
+    return lattice.cellWidth && !lattice.targetCellSizeViewportPercentage
+  })
+  const [first, later, target] = await page.evaluate(async () => {
+    const { display, config } = window.instance
+    const { device } = display
+    // Read two adjacent sites from the actual simulation. The CPU copy
+    // only holds the target grid once WebGPU owns the motion.
+    const read = device.createBuffer({
+      size: 32,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    })
+    async function spacing() {
+      const encoder = device.createCommandEncoder()
+      encoder.copyBufferToBuffer(display.previousMotion, 0, read, 0, 32)
+      device.queue.submit([encoder.finish()])
+      await read.mapAsync(GPUMapMode.READ)
+      const data = new Float32Array(read.getMappedRange())
+      const width = data[4] - data[0]
+      read.unmap()
+      return width
+    }
+    for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame)
+    const start = await spacing()
+    for (let i = 0; i < 30; i++) await new Promise(requestAnimationFrame)
+    const end = await spacing()
+    read.destroy()
+    return [start, end, config.lattice.cellWidth]
+  })
+  expect(later).toBeLessThan(first * 0.95)
+  expect(later).toBeGreaterThan(target)
+})
+
 for (const gpu of [true, false]) {
   test(`Intro hides Engine and defaults to ${gpu ? 'WebGPU' : 'WebGL'}`, async ({
     page,

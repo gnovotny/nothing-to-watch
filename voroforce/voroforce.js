@@ -285,6 +285,15 @@ export class Voroforce extends CustomEventTarget {
     })
   }
 
+  // The intro changes grid spacing inside the same viewport. Keep the
+  // current GPU positions and move only the spring targets. Worker-based
+  // simulations still need the deferred resize to synchronize their data.
+  retargetLattice() {
+    if (!this.backend) return this.resize()
+    this.handleLattice()
+    this.simulation.resize(this.dimensions)
+  }
+
   resize() {
     this.pendingResize = true
   }

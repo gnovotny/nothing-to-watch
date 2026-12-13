@@ -85,32 +85,28 @@ const handleIntro = () => {
 
   const { controls, dimensions } = voroforce
 
+  voroforce.config.lattice = {
+    ...baseLatticeConfig,
+    rows: voroforce.config.lattice.rows,
+    cols: voroforce.config.lattice.cols,
+  }
+  voroforce.retargetLattice()
+
+  revealVoroforceContainer()
+  setPlayedIntro(true)
+
   setTimeout(() => {
-    if (!voroforce) return
+    handleModeChange(VOROFORCE_MODE.preview)
 
-    voroforce.config.lattice = {
-      ...baseLatticeConfig,
-      rows: voroforce.config.lattice.rows,
-      cols: voroforce.config.lattice.cols,
+    controls.targetPointer = {
+      x:
+        dimensions.get('width') / 2 +
+        (0.5 - Math.random()) * 0.05 * dimensions.get('width'),
+      y:
+        dimensions.get('height') / 2 +
+        (0.5 - Math.random()) * 0.05 * dimensions.get('height'),
     }
-    voroforce.resize()
-
-    revealVoroforceContainer()
-    setPlayedIntro(true)
-
-    setTimeout(() => {
-      handleModeChange(VOROFORCE_MODE.preview)
-
-      controls.targetPointer = {
-        x:
-          dimensions.get('width') / 2 +
-          (0.5 - Math.random()) * 0.05 * dimensions.get('width'),
-        y:
-          dimensions.get('height') / 2 +
-          (0.5 - Math.random()) * 0.05 * dimensions.get('height'),
-      }
-    }, 3000)
-  }, 1000)
+  }, 3000)
 }
 
 export const handleMode = () => {
@@ -127,7 +123,7 @@ export const handleMode = () => {
         ticker.listenOnce('tick', handleIntro)
       })
     } else {
-      handleIntro()
+      ticker.listenOnce('tick', handleIntro)
     }
   } else {
     if (config.media.enabled && config.media.preload) {
