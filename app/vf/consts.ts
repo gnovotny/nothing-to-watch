@@ -46,6 +46,7 @@ export function supportsMesh(preset?: VOROFORCE_PRESET) {
 export type PresetItem = {
   id: VOROFORCE_PRESET
   name: string
+  description: string
   videoSrc?: string
   imgSrc?: string
   wip?: boolean
@@ -58,26 +59,31 @@ export const PRESET_ITEMS: PresetItems = [
   {
     id: VOROFORCE_PRESET.mobile,
     name: 'Mobile',
+    description: 'Larger posters and simpler effects for small screens.',
   },
   {
     id: VOROFORCE_PRESET.minimal,
     name: 'Minimal',
+    description: 'Clean edges and subtle shading keep posters in focus.',
     // videoSrc: '/tmp.webm',
   },
   {
     id: VOROFORCE_PRESET.depth,
     name: 'Depth',
+    description: 'Curved rims and shadows give each poster a recessed look.',
     // videoSrc: '/tmp.webm',
   },
   [
     {
       id: VOROFORCE_PRESET.chaos,
       name: 'Chaos',
+      description: 'A looser layout with more dramatic movement.',
       wip: true,
     },
     {
       id: VOROFORCE_PRESET.contours,
       name: 'Contours',
+      description: 'An experimental outline effect, currently unavailable.',
       wip: true,
       disabled: true,
     },

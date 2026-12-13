@@ -14,6 +14,7 @@ const processPresetItem = (
 ) => {
   const blocked = presetItem.id === VOROFORCE_PRESET.chaos && !chaosAvailable
   return {
+    description: presetItem.description,
     disabled: blocked || presetItem.disabled,
     disabledReason: blocked ? 'Only available in WebGL and Voronoi' : undefined,
     label: (
@@ -42,10 +43,7 @@ const processPresetItem = (
     ),
     value: presetItem.id,
     addon: presetItem.wip ? (
-      <Badge
-        title='Work in progress'
-        className='-translate-x-1/2 -translate-y-1/2 !text-background -rotate-90 absolute top-1/2 left-0 z-5 cursor-pointer px-1 text-xxs'
-      >
+      <Badge className='-translate-x-1/2 -translate-y-1/2 !text-background -rotate-90 absolute top-1/2 left-0 z-5 cursor-pointer px-1 text-xxs'>
         WIP
       </Badge>
     ) : undefined,

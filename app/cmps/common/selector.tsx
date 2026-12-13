@@ -3,7 +3,7 @@ import {
   Root as RadioGroupPrimitiveRoot,
 } from '@radix-ui/react-radio-group'
 import { Check } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { cn } from '../../utils/tw'
 import { Label } from '../ui/label'
 import {
@@ -17,6 +17,7 @@ export type SelectorItem = {
   value: string
   label: ReactNode | string
   disabled?: boolean
+  description?: string
   disabledReason?: string
   addon?: ReactNode | string
   className?: string
@@ -38,6 +39,9 @@ function SelectorItem({
 }) {
   const itemValue = String(item.value)
   const isSelected = value === itemValue
+
+  const [open, setOpen] = useState(false)
+  const description = (item.disabled && item.disabledReason) || item.description
 
   const option = (
     <div
@@ -97,12 +101,20 @@ function SelectorItem({
       {item.addon}
     </div>
   )
-  if (!item.disabled || !item.disabledReason) return option
+  if (!description) return option
   return (
     <TooltipProvider delayDuration={200}>
-      <Tooltip>
-        <TooltipTrigger asChild>{option}</TooltipTrigger>
-        <TooltipContent className='z-80'>{item.disabledReason}</TooltipContent>
+      <Tooltip
+        open={!isSelected && open}
+        onOpenChange={setOpen}
+        disableHoverableContent
+      >
+        <TooltipTrigger asChild onFocus={(event) => event.preventDefault()}>
+          {option}
+        </TooltipTrigger>
+        <TooltipContent className='pointer-events-none z-80 max-w-64'>
+          {description}
+        </TooltipContent>
       </Tooltip>
     </TooltipProvider>
   )

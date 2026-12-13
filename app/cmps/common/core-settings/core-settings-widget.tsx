@@ -143,13 +143,19 @@ export function CoreSettingsWidget({
               {
                 value: 'webgpu',
                 label: 'WebGPU',
+                description:
+                  'Runs motion and drawing on the GPU. Supports Mesh.',
                 disabled: !supported,
                 disabledReason:
                   supported === undefined
                     ? 'Checking WebGPU support'
                     : 'WebGPU is unavailable or unsupported on this device',
               },
-              { value: 'webgl', label: 'WebGL' },
+              {
+                value: 'webgl',
+                label: 'WebGL',
+                description: 'Works on more devices and supports Chaos.',
+              },
             ]}
             onValueChange={(value) => {
               setEngine(value === 'webgpu' ? 'webgpu' : 'webgl')
@@ -187,8 +193,19 @@ export function CoreSettingsWidget({
             itemClassName='items-center justify-center rounded-lg py-1 text-sm'
             value={activeGeometry}
             items={[
-              { value: 'voronoi', label: 'Voronoi' },
-              { value: 'mesh', label: 'Mesh', disabled: !meshAvailable },
+              {
+                value: 'voronoi',
+                label: 'Voronoi',
+                description: 'Organic cells change shape as posters move.',
+              },
+              {
+                value: 'mesh',
+                label: 'Mesh',
+                description:
+                  'A flexible grid keeps neighboring posters together.',
+                disabled: !meshAvailable,
+                disabledReason: 'Only available with Minimal and Depth',
+              },
             ]}
             onValueChange={(value) =>
               setGeometry(value === 'mesh' ? 'mesh' : 'voronoi')

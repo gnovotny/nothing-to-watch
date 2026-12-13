@@ -970,6 +970,37 @@ for (const portrait of [false, true]) {
   })
 }
 
+test('picker descriptions appear only when hovering unselected choices', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=minimal&geometry=voronoi&cells=50000',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await openSettings(page)
+  const tooltip = page.getByRole('tooltip')
+  const option = (id) => page.locator(`label[for="${id}"]`)
+  await page.locator('#depth').focus()
+  await page.waitForTimeout(300)
+  await expect(tooltip).toHaveCount(0)
+  for (const [id, text] of [
+    ['webgl', 'Chaos'],
+    ['depth', 'Curved rims'],
+    ['mesh', 'flexible grid'],
+  ]) {
+    await option(id).hover()
+    await expect(tooltip).toContainText(text)
+  }
+  await option('mesh').click()
+  await expect(tooltip).toHaveCount(0)
+  for (const id of ['webgpu', 'minimal', 'mesh']) {
+    await option(id).hover()
+    await page.waitForTimeout(300)
+    await expect(tooltip).toHaveCount(0)
+  }
+})
+
 test('Engine settings restrict Chaos and persist the applied renderer', async ({
   page,
 }) => {
