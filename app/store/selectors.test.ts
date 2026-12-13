@@ -56,8 +56,6 @@ const createMockState = (overrides: Partial<StoreState> = {}): StoreState => ({
   meshRounding: 100,
   setMeshRounding: () => {},
   setCellLimit: () => {},
-  setDeviceClass: () => {},
-  setEstimatedDeviceClass: () => {},
   setUserConfig: () => {},
   userConfig: { cells: 100, devTools: false },
   configUniforms: {

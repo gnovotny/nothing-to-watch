@@ -4,11 +4,8 @@
   - When enabled and an endpoint is provided, events are sent via sendBeacon/fetch(keepalive).
   - If enabled but no endpoint is set, events are only logged to console (for local dev insights).
   - Privacy: Captures only error details and coarse device info (UA string, platform, HW concurrency,
-    device memory, screen metrics, and WebGL vendor/renderer if available) plus app-specific device class
-    from store. No PII is intentionally collected. See README Privacy & Telemetry section.
+    device memory, screen metrics, and WebGL vendor/renderer if available). No PII is intentionally collected. See README Privacy & Telemetry section.
 */
-
-import { store } from '../../store'
 
 export type TelemetryInitConfig = {
   enabled: boolean
@@ -31,8 +28,6 @@ type DeviceInfo = {
     renderer?: string | null
     version?: string | null
   }
-  deviceClass?: unknown
-  estimatedDeviceClass?: unknown
 }
 
 type ErrorEventPayload = {
@@ -108,13 +103,6 @@ function collectDeviceInfo(): DeviceInfo {
           ? collectWebGLInfo()
           : { supported: false },
     }
-    // pull device class from store if available
-    try {
-      const s = store.getState?.()
-      device.deviceClass = s?.deviceClass
-      device.estimatedDeviceClass = s?.estimatedDeviceClass
-    } catch {}
-
     state.device = device
     return device
   } catch {

@@ -79,7 +79,6 @@ describe('Settings Utils', () => {
         playedIntro: true,
         preset: VOROFORCE_PRESET.chaos,
         cellLimit: undefined,
-        deviceClass: undefined,
         userConfig: { legacy: true },
       })
 

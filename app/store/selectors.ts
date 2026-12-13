@@ -70,8 +70,6 @@ export const selectVoroforceReady = (state: StoreState) =>
   !!state.voroforce && state.voroforceMediaPreloaded
 
 export const selectDeviceInfo = (state: StoreState) => ({
-  deviceClass: state.deviceClass,
-  estimatedDeviceClass: state.estimatedDeviceClass,
   cellLimit: state.cellLimit,
   preset: state.preset,
 })

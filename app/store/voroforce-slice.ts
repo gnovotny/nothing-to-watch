@@ -8,7 +8,6 @@ import {
 import type {
   CELL_LIMIT,
   ConfigUniforms,
-  DEVICE_CLASS,
   PerformanceMonitorApi,
   UserConfig,
   VOROFORCE_PRESET,
@@ -49,10 +48,6 @@ export interface VoroforceSlice {
   setGeometry: (geometry: Geometry) => void
   cellLimit?: CELL_LIMIT
   setCellLimit: (cellLimit: CELL_LIMIT) => void
-  deviceClass?: DEVICE_CLASS
-  setDeviceClass: (deviceClass: DEVICE_CLASS) => void
-  estimatedDeviceClass?: DEVICE_CLASS
-  setEstimatedDeviceClass: (deviceClass: DEVICE_CLASS) => void
   userConfig: UserConfig
   setUserConfig: (userConfig: UserConfig) => void
   configUniforms: {
@@ -134,15 +129,6 @@ export const createEngineSlice: StateCreator<
     setCellLimit: (cellLimit: CELL_LIMIT) => {
       updatePersistentSetting('cellLimit', cellLimit)
       set({ cellLimit })
-    },
-    deviceClass: persistentSettings.deviceClass,
-    setDeviceClass: (deviceClass: DEVICE_CLASS) => {
-      updatePersistentSetting('deviceClass', deviceClass)
-      set({ deviceClass })
-    },
-    estimatedDeviceClass: undefined,
-    setEstimatedDeviceClass: (estimatedDeviceClass: DEVICE_CLASS) => {
-      set({ estimatedDeviceClass })
     },
     userConfig: persistentSettings.userConfig,
     setUserConfig: (userConfig: UserConfig) => {

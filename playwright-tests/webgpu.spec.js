@@ -710,17 +710,14 @@ for (const gpu of [true, false]) {
     page,
   }) => {
     await page.addInitScript((gpu) => {
-      localStorage.settings = JSON.stringify({
-        version: 2,
-        deviceClass: 2,
-        playedIntro: false,
-        theme: 'dark',
-        userConfig: {},
-      })
       if (!gpu) Object.defineProperty(navigator, 'gpu', { value: undefined })
     }, gpu)
     await page.goto('/')
     if (gpu) await requirePosterSupport(page)
+    await expect(page.getByText('Your device')).toHaveCount(0)
+    await expect(
+      page.getByRole('radio', { name: gpu ? '50,000' : '25,000', exact: true }),
+    ).toBeChecked()
     await expect(page.locator('#minimal')).toBeChecked()
     await expect(page.getByText('Engine', { exact: true })).toHaveCount(0)
     if (gpu) await expect(page.locator('#chaos')).toBeDisabled()
@@ -735,6 +732,42 @@ for (const gpu of [true, false]) {
         () => window.instance.canvas.dataset.renderer ?? 'webgl',
       ),
     ).toBe(gpu ? 'webgpu' : 'webgl')
+  })
+}
+
+for (const [device, width, height, preset, count, userAgent] of [
+  [
+    'phone',
+    390,
+    844,
+    'mobile',
+    5000,
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+  ],
+  [
+    'tablet',
+    1024,
+    1366,
+    'minimal',
+    10000,
+    'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+  ],
+]) {
+  test.describe(`First visit on a ${device}`, () => {
+    test.use({ userAgent, viewport: { width, height }, hasTouch: true })
+    test('applies the default preset and film count in one step', async ({
+      page,
+    }) => {
+      await page.goto('/')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await waitForPreview(page)
+      expect(
+        await page.evaluate(() => JSON.parse(localStorage.settings)),
+      ).toMatchObject({ preset, cellLimit: count })
+      expect(await page.evaluate(() => window.instance.cells.length)).toBe(
+        count,
+      )
+    })
   })
 }
 

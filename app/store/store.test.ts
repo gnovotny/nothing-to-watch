@@ -74,35 +74,6 @@ describe('Store', () => {
     })
   })
 
-  describe('Device class', () => {
-    it('should update deviceClass and persist to storage', () => {
-      const deviceClass = 2
-
-      store.getState().setDeviceClass(deviceClass)
-
-      expect(store.getState().deviceClass).toBe(deviceClass)
-
-      const persistedSettings = JSON.parse(
-        localStorage.getItem('settings') || '{}',
-      )
-      expect(persistedSettings.deviceClass).toBe(deviceClass)
-    })
-
-    it('should update estimatedDeviceClass without persisting', () => {
-      const estimatedClass = 3
-
-      store.getState().setEstimatedDeviceClass(estimatedClass)
-
-      expect(store.getState().estimatedDeviceClass).toBe(estimatedClass)
-
-      // Estimated device class should not be persisted (it's computed at runtime)
-      const persistedSettings = JSON.parse(
-        localStorage.getItem('settings') || '{}',
-      )
-      expect(persistedSettings.estimatedDeviceClass).toBeUndefined()
-    })
-  })
-
   describe('User config', () => {
     it('should update userConfig and persist to storage', () => {
       const config = { cells: 150, devTools: true }

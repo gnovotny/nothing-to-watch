@@ -1,14 +1,12 @@
 import type { THEME } from '../consts'
 import type { UserConfig, VOROFORCE_PRESET } from '../vf'
-import type { CELL_LIMIT, DEVICE_CLASS } from '../vf/consts'
+import type { CELL_LIMIT } from '../vf/consts'
 
 export const STORAGE_KEYS = {
   THEME: 'theme',
   PLAYED_INTRO: 'playedIntro',
   PRESET: 'preset',
   CELL_LIMIT: 'cellLimit',
-  DEVICE_CLASS: 'deviceClass',
-  ESTIMATED_DEVICE_CLASS: 'estimatedDeviceClass',
   USER_CONFIG: 'userConfig',
 } as const
 
@@ -17,8 +15,6 @@ type StorageSchema = {
   [STORAGE_KEYS.PLAYED_INTRO]: boolean
   [STORAGE_KEYS.PRESET]: VOROFORCE_PRESET
   [STORAGE_KEYS.CELL_LIMIT]: CELL_LIMIT
-  [STORAGE_KEYS.DEVICE_CLASS]: DEVICE_CLASS
-  [STORAGE_KEYS.ESTIMATED_DEVICE_CLASS]: DEVICE_CLASS
   [STORAGE_KEYS.USER_CONFIG]: UserConfig
 }
 
@@ -37,8 +33,6 @@ export const getStorageItem = <K extends StorageKey>(
         return Boolean(value) as StorageSchema[K]
 
       case STORAGE_KEYS.CELL_LIMIT:
-      case STORAGE_KEYS.DEVICE_CLASS:
-      case STORAGE_KEYS.ESTIMATED_DEVICE_CLASS:
         return (value ? Number.parseInt(value, 10) : null) as StorageSchema[K]
 
       case STORAGE_KEYS.USER_CONFIG:
@@ -69,8 +63,6 @@ export const setStorageItem = <K extends StorageKey>(
         break
 
       case STORAGE_KEYS.CELL_LIMIT:
-      case STORAGE_KEYS.DEVICE_CLASS:
-      case STORAGE_KEYS.ESTIMATED_DEVICE_CLASS:
         stringValue = String(value)
         break
 

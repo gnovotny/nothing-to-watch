@@ -1,20 +1,14 @@
 import { useEffect, useReducer, useState } from 'react'
 import { useShallowState } from '../../../store'
-import { isDefined } from '../../../utils/misc'
 import { cn } from '../../../utils/tw'
 import { VOROFORCE_MODE } from '../../../vf'
 import { OBSCURE_VISUAL_DEFECTS } from '../../../vf/consts'
 import { CoreSettingsWidget } from '../../common/core-settings/core-settings-widget'
-import { DeviceClassWidget } from '../../common/device-class/device-class-widget'
 import { FadeTransition } from '../../common/fade-transition'
 import { SmallScreenWarning } from '../../common/small-screen-warning'
 
 export const Intro = () => {
-  const { preset, hasDeviceClass } = useShallowState((state) => ({
-    preset: state.preset,
-    hasDeviceClass: isDefined(state.deviceClass),
-  }))
-
+  const preset = useShallowState((state) => state.preset)
   const [initialPreset] = useState(preset)
 
   const visible = useIntroVisible()
@@ -68,17 +62,7 @@ export const Intro = () => {
           )}
         >
           <FadeTransition
-            visible={!hasDeviceClass}
-            className='absolute inset-x-0 bottom-12 w-full duration-1000 max-md:hidden max-lg:landscape:bottom-6'
-            transitionOptions={{
-              timeout: 500,
-            }}
-          >
-            <DeviceClassWidget />
-            <MoviesDatasetLicenseInfo />
-          </FadeTransition>
-          <FadeTransition
-            visible={hasDeviceClass && !preset}
+            visible={!preset}
             className='absolute inset-x-0 bottom-12 w-full duration-1000 max-lg:landscape:bottom-6'
             transitionOptions={{
               timeout: 500,

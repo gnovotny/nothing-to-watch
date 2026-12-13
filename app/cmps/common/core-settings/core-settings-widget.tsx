@@ -3,21 +3,15 @@ import { type ReactNode, useEffect, useState } from 'react'
 
 import { canStartWebGPU } from '√/webgpu/compute'
 import { THEME } from '../../../consts'
-import { useMediaQuery } from '../../../hooks/use-media-query'
 import { useShallowState } from '../../../store'
-import { isDefined } from '../../../utils/misc'
-import { down } from '../../../utils/mq'
 import { cn } from '../../../utils/tw'
 import { VOROFORCE_PRESET } from '../../../vf'
 import {
   CELL_LIMIT,
   CELL_LIMIT_ITEMS,
   DEFAULT_MESH_ROUNDING,
-  DEVICE_CLASS,
   type Engine,
   MAX_MESH_ROUNDING,
-  PRESET_ITEMS,
-  type PresetItem,
   meshRoundingValue,
   supportsMesh,
 } from '../../../vf/consts'
@@ -44,8 +38,7 @@ export function CoreSettingsWidget({
   submitVisibility?: 'dirty' | 'always'
 }) {
   const {
-    storeDeviceClass,
-    estimatedDeviceClass,
+    deviceType,
     setStorePreset,
     storePreset,
     storeGeometry,
@@ -79,57 +72,19 @@ export function CoreSettingsWidget({
       CELL_LIMIT_ITEMS.find(
         (item) => item.value === state.voroforce?.cells.length,
       )?.value,
-    storeDeviceClass: state.deviceClass,
-    estimatedDeviceClass: state.estimatedDeviceClass,
+    deviceType: state.ua.getDevice().type,
     theme: state.theme,
     setTheme: state.setTheme,
   }))
 
-  const deviceClass = isDefined(storeDeviceClass)
-    ? storeDeviceClass
-    : estimatedDeviceClass
-
-  const isSmallScreen = useMediaQuery(down('md'))
-
-  const [preset, setPreset] = useState<VOROFORCE_PRESET | undefined>(
-    storePreset ??
-      (isSmallScreen
-        ? deviceClass === DEVICE_CLASS.mobile
-          ? VOROFORCE_PRESET.mobile
-          : VOROFORCE_PRESET.minimal
-        : isDefined(deviceClass)
-          ? (
-              PRESET_ITEMS.filter(
-                (p) =>
-                  !Array.isArray(p) &&
-                  (p.id !== VOROFORCE_PRESET.mobile ||
-                    deviceClass === DEVICE_CLASS.mobile),
-              ) as PresetItem[]
-            ).find((p) =>
-              isDefined(p.recommendedDeviceClass)
-                ? p.recommendedDeviceClass <= deviceClass
-                : true,
-            )?.id
-          : undefined),
+  const phone = deviceType === 'mobile'
+  const tablet =
+    deviceType === 'tablet' ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const [preset, setPreset] = useState(
+    storePreset ?? (phone ? VOROFORCE_PRESET.mobile : VOROFORCE_PRESET.minimal),
   )
-
-  const [cellLimit, setCellLimit] = useState<CELL_LIMIT | undefined>(
-    storeCellLimit ??
-      (isSmallScreen
-        ? deviceClass === DEVICE_CLASS.mobile
-          ? CELL_LIMIT.xxs
-          : CELL_LIMIT.xs
-        : isDefined(deviceClass)
-          ? CELL_LIMIT_ITEMS.findLast(
-              (p) =>
-                !p.doNotRecommend &&
-                (isDefined(p.recommendedDeviceClass)
-                  ? p.recommendedDeviceClass <= deviceClass
-                  : true),
-            )?.value
-          : undefined),
-  )
-
+  const [chosenLimit, setCellLimit] = useState(storeCellLimit)
   const [geometry, setGeometry] = useState(storeGeometry)
   const [rounding, setRounding] = useState(String(storeRounding))
   const meshRounding = meshRoundingValue(rounding, storeRounding)
@@ -147,6 +102,15 @@ export function CoreSettingsWidget({
     renderer === 'webgl' ? 'webgl' : 'webgpu',
   )
   const activeEngine = supported === false ? 'webgl' : engine
+  const cellLimit =
+    chosenLimit ??
+    (phone
+      ? CELL_LIMIT.xxs
+      : tablet
+        ? CELL_LIMIT.xs
+        : activeEngine === 'webgpu'
+          ? CELL_LIMIT.md
+          : CELL_LIMIT.sm)
   const meshAvailable = supportsMesh(preset) && activeEngine === 'webgpu'
   const activeGeometry = meshAvailable ? geometry : 'voronoi'
   const [initial] = useState({ preset, geometry, engine, cellLimit })
@@ -201,7 +165,7 @@ export function CoreSettingsWidget({
         className='max-md:hidden'
         value={preset}
         onValueChange={setPreset}
-        deviceClass={deviceClass}
+        showMobile={phone || preset === VOROFORCE_PRESET.mobile}
       />
       {activeEngine === 'webgpu' && (
         <div className='flex items-center gap-4 max-md:hidden'>
@@ -259,7 +223,7 @@ export function CoreSettingsWidget({
         className='max-md:hidden'
         value={cellLimit}
         onValueChange={setCellLimit}
-        deviceClass={deviceClass}
+        showMobile={phone || preset === VOROFORCE_PRESET.mobile}
       />
       <FadeTransition
         transitionOptions={{
@@ -272,13 +236,7 @@ export function CoreSettingsWidget({
           onClick={() => {
             if (isSubmitted) return
             setIsSubmitted(true)
-            const newPreset = isDefined(preset)
-              ? preset
-              : VOROFORCE_PRESET.minimal
-            if (
-              theme === THEME.light &&
-              newPreset !== VOROFORCE_PRESET.minimal
-            ) {
+            if (theme === THEME.light && preset !== VOROFORCE_PRESET.minimal) {
               setTheme(THEME.dark)
             }
             // Applied settings take precedence on the next reload.
@@ -297,17 +255,15 @@ export function CoreSettingsWidget({
               url.searchParams.delete('cells')
             window.history.replaceState(window.history.state, '', url)
             setStoreGeometry(
-              newPreset === VOROFORCE_PRESET.chaos ? 'voronoi' : geometry,
+              preset === VOROFORCE_PRESET.chaos ? 'voronoi' : geometry,
             )
             setStoreRounding(meshRounding)
-            setStorePreset(newPreset)
-            setStoreCellLimit(isDefined(cellLimit) ? cellLimit : CELL_LIMIT.sm)
+            setStorePreset(preset)
+            setStoreCellLimit(cellLimit)
             onSubmit?.()
           }}
           size='lg'
-          disabled={
-            !isSmallScreen && (!isDefined(preset) || !isDefined(cellLimit))
-          }
+          disabled={!renderer && supported === undefined}
           {...submitProps}
           className={cn(
             'w-full cursor-pointer text-lg',

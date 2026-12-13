@@ -6,7 +6,7 @@ import { useShallowState } from '../../../store'
 import { orientation, up } from '../../../utils/mq'
 import { cn } from '../../../utils/tw'
 import { CELL_LIMIT, VOROFORCE_PRESET } from '../../../vf'
-import { DEVICE_CLASS, VOROFORCE_MODE } from '../../../vf/consts'
+import { VOROFORCE_MODE } from '../../../vf/consts'
 import { CoreSettingsWidget } from '../../common/core-settings/core-settings-widget'
 import { Modal } from '../../common/modal'
 import { Button } from '../../ui/button'
@@ -20,9 +20,6 @@ export const LowFpsAlert = () => {
     preset,
     ticker,
     mode,
-    deviceClass,
-    estimatedDeviceClass,
-    setEstimatedDeviceClass,
     setAboutOpen,
     setSettingsOpen,
     cellLimit,
@@ -31,23 +28,18 @@ export const LowFpsAlert = () => {
     preset: state.preset,
     ticker: state.voroforce?.ticker,
     mode: state.mode,
-    deviceClass: state.deviceClass,
-    estimatedDeviceClass: state.estimatedDeviceClass,
-    setEstimatedDeviceClass: state.setEstimatedDeviceClass,
     setAboutOpen: state.setAboutOpen,
     setSettingsOpen: state.setSettingsOpen,
-    cellLimit: state.userConfig.cells,
+    cellLimit: state.voroforce?.cells.length,
   }))
 
   const canLowerQuality = preset
     ? [VOROFORCE_PRESET.contours, VOROFORCE_PRESET.depth].includes(preset) ||
-      (deviceClass === DEVICE_CLASS.mobile &&
-        preset !== VOROFORCE_PRESET.mobile) ||
-      (cellLimit &&
+      !!(
+        cellLimit &&
         cellLimit >
-          (deviceClass === DEVICE_CLASS.mobile
-            ? CELL_LIMIT.xxs
-            : CELL_LIMIT.xs))
+          (preset === VOROFORCE_PRESET.mobile ? CELL_LIMIT.xxs : CELL_LIMIT.xs)
+      )
     : false
   const warnLimit = !canLowerQuality ? 1 : 2
 
@@ -74,28 +66,11 @@ export const LowFpsAlert = () => {
       setSettingsOpen(false)
     }
 
-    switch (estimatedDeviceClass) {
-      case DEVICE_CLASS.high:
-        setEstimatedDeviceClass(DEVICE_CLASS.mid)
-        break
-      case DEVICE_CLASS.mid:
-        setEstimatedDeviceClass(DEVICE_CLASS.low)
-        break
-    }
-
     ticker.freeze()
     setIsOpen(true)
     setOpenedCount((opened) => opened + 1)
     setCooldown(true)
-  }, [
-    ticker,
-    estimatedDeviceClass,
-    setEstimatedDeviceClass,
-    isLgScreen,
-    setAboutOpen,
-    setSettingsOpen,
-    cooldown,
-  ])
+  }, [ticker, isLgScreen, setAboutOpen, setSettingsOpen, cooldown])
 
   const close = useCallback(() => {
     setIsOpen(false)

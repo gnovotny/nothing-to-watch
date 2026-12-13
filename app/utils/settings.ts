@@ -2,7 +2,6 @@ import type { THEME } from '../consts'
 import type { UserConfig } from '../vf'
 import {
   type CELL_LIMIT,
-  type DEVICE_CLASS,
   type Engine,
   type Geometry,
   VOROFORCE_PRESET,
@@ -21,7 +20,6 @@ export type PersistentSettings = {
   geometry?: Geometry
   meshRounding?: number
   cellLimit?: CELL_LIMIT
-  deviceClass?: DEVICE_CLASS
   userConfig: UserConfig
 }
 
@@ -34,7 +32,6 @@ type LegacySettings = {
   playedIntro?: boolean
   preset?: string
   cellLimit?: number
-  deviceClass?: number
   userConfig?: Record<string, unknown>
 }
 
@@ -50,7 +47,6 @@ const migrations: Record<
     playedIntro: oldSettings?.playedIntro ?? false,
     preset: oldSettings?.preset as VOROFORCE_PRESET,
     cellLimit: oldSettings?.cellLimit as CELL_LIMIT,
-    deviceClass: oldSettings?.deviceClass as DEVICE_CLASS,
     userConfig: oldSettings?.userConfig ?? {},
   }),
   2: (settings) => ({
@@ -84,7 +80,6 @@ export const getPersistentSettings = (): PersistentSettings => {
       playedIntro: localStorage.getItem('playedIntro'),
       preset: localStorage.getItem('preset'),
       cellLimit: localStorage.getItem('cellLimit'),
-      deviceClass: localStorage.getItem('deviceClass'),
       userConfig: localStorage.getItem('userConfig'),
     }
 
@@ -98,9 +93,6 @@ export const getPersistentSettings = (): PersistentSettings => {
         preset: legacy.preset || undefined,
         cellLimit: legacy.cellLimit
           ? Number.parseInt(legacy.cellLimit, 10)
-          : undefined,
-        deviceClass: legacy.deviceClass
-          ? Number.parseInt(legacy.deviceClass, 10)
           : undefined,
         userConfig: legacy.userConfig ? JSON.parse(legacy.userConfig) : {},
       }
