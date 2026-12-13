@@ -130,7 +130,10 @@ export const getVoroforceConfig = (state: StoreState) => {
   }
 
   // Keep the standalone GPU simulation available with the WebGL renderer.
-  const gpuSimulation = urlParams.get('simulation') === 'webgpu'
+  // Chaos loses focus on its expanded lattice with GPU simulation.
+  const gpuSimulation =
+    preset !== VOROFORCE_PRESET.chaos &&
+    urlParams.get('simulation') === 'webgpu'
   const renderer =
     urlParams.get('renderer') ?? (gpuSimulation ? 'webgl' : 'auto')
   if (gpuSimulation) {
@@ -146,7 +149,6 @@ export const getVoroforceConfig = (state: StoreState) => {
     [
       VOROFORCE_PRESET.minimal,
       VOROFORCE_PRESET.depth,
-      VOROFORCE_PRESET.chaos,
       VOROFORCE_PRESET.mobile,
     ].includes(preset)
   ) {

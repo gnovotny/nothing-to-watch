@@ -4,7 +4,7 @@ React, TypeScript, Vite and Zustand drive an interactive film-poster canvas. Sta
 
 ## Renderer
 
-- Minimal and Depth support Voronoi and Mesh. Chaos uses Voronoi. Contours is a legacy experiment outside the WebGPU port.
+- Minimal and Depth support Voronoi and Mesh. Chaos uses WebGL Voronoi with CPU simulation only. Contours is a legacy experiment outside the WebGPU port.
 - Always specify geometry in test links because saved preferences can override expectations. [Open WebGPU Depth in Voronoi mode](http://localhost:3000/?renderer=webgpu&preset=depth&geometry=voronoi&cells=100000&noLoaderUI=1&disableUI=1).
 - Eligible Voronoi paths use browser scaling during motion. `resolution=adaptive` forces WebGPU upscaling. `resolution=full` keeps native detail. Keep picking aligned with the displayed frame across resolution changes.
 

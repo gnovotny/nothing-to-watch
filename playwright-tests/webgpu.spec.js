@@ -382,7 +382,6 @@ for (const [preset, count, search, format, mesh = false] of [
   ['minimal', 100000, 'full', 'rgba16uint+r8uint'],
   ['depth', 50000, 'full', 'rgba16uint'],
   ['depth', 100000, 'full', 'rgba16uint+r8uint'],
-  ['chaos', 50000, 'full', 'rgba16uint'],
   ['depth', 50000, 'auto', 'r32uint', true],
   ['minimal', 100000, 'auto', 'r32uint', true],
   ['mobile', 5000, 'full', 'rgba16uint'],
@@ -742,6 +741,22 @@ test('geometry survives preset changes and applying settings clears link overrid
   ).toEqual(['depth', 'mesh', true, true, 0, 0])
 })
 
+for (const query of ['', '&renderer=webgpu', '&simulation=webgpu']) {
+  test(`Chaos stays on WebGL with CPU simulation${query}`, async ({ page }) => {
+    await page.goto(
+      `/?noLoaderUI=1&preset=chaos&geometry=mesh&cells=50000${query}`,
+    )
+    await waitForPreview(page)
+    await page.waitForFunction(() => window.instance.cells.focused)
+    expect(
+      await page.evaluate(() => {
+        const { display, config } = window.instance
+        return [display.gl?.getError(), config.multiThreading.webgpu]
+      }),
+    ).toEqual([0, false])
+  })
+}
+
 test('legacy Mesh preferences migrate and unsupported presets use Voronoi', async ({
   page,
 }) => {
@@ -762,14 +777,9 @@ test('legacy Mesh preferences migrate and unsupported presets use Voronoi', asyn
   expect(
     await page.evaluate(() => {
       const { preset, geometry, cellLimit } = JSON.parse(localStorage.settings)
-      return [
-        preset,
-        geometry,
-        cellLimit,
-        window.instance.display.pipelines.mesh,
-      ]
+      return [preset, geometry, cellLimit, !!window.instance.display.gl]
     }),
-  ).toEqual(['minimal', 'mesh', 10000, false])
+  ).toEqual(['minimal', 'mesh', 10000, true])
   await page.goto('/?noLoaderUI=1')
   await waitForPreview(page)
   expect(
@@ -1577,7 +1587,6 @@ async function checkDepthSurface(page, geometry, mode) {
 
 for (const [preset, moving] of [
   ['minimal'],
-  ['chaos'],
   ['depth'],
   ['minimal', true],
   ['depth', true],
@@ -1586,9 +1595,7 @@ for (const [preset, moving] of [
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
-    // Chaos zooms into the middle rows. Use a larger grid to exercise
-    // indices above 16 bits there as well.
-    const count = preset === 'chaos' ? 200000 : 100000
+    const count = 100000
     await page.goto(
       `/?noLoaderUI=1&renderer=webgpu&cells=${count}&resolution=full&preset=${preset}&geometry=voronoi&search=blocks`,
     )
@@ -1622,8 +1629,8 @@ for (const [preset, moving] of [
       const module = device.createShaderModule({
         code: `
         const mesh=false; const foveated=false; const analyticDepth=false;
-        const chaos=${preset === 'chaos'}; const depth=${depth};
-        ${view} ${wakeSampling(preset !== 'chaos')} ${site} ${refinement} ${depth ? profile + trace : ''}
+        const chaos=false; const depth=${depth};
+        ${view} ${wakeSampling(true)} ${site} ${refinement} ${depth ? profile + trace : ''}
         @group(0) @binding(3) var blocks:texture_2d<u32>;
         @group(0) @binding(4) var<storage,read> sites:array<Site>;
         @vertex fn vertex(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
@@ -1869,7 +1876,6 @@ test.describe('WebGPU resolution', () => {
 
   for (const [preset, query, shared, count = 50000, compact = false] of [
     ['minimal', '', true, 50000, true],
-    ['chaos', '', true],
     ['minimal', '', true, 100000, true],
     ['minimal', '', false, 160000],
     ['depth', '', true, 50000, true],
@@ -1878,7 +1884,6 @@ test.describe('WebGPU resolution', () => {
     ['depth', '&search=full', false],
     ['mobile', '', false],
     ['minimal', '&search=full', false],
-    ['chaos', '&search=fast', false],
     ['minimal', '&resolution=foveated', false],
   ]) {
     test(`${preset} chooses the expected search for ${count} cells${query}`, async ({
