@@ -148,8 +148,7 @@ export function CoreSettingsWidget({
               {
                 value: 'webgpu',
                 label: 'WebGPU',
-                description:
-                  'Runs motion and drawing on the GPU. Supports Mesh.',
+                description: 'State of the art',
                 disabled: !supported,
                 disabledReason:
                   supported === undefined
@@ -159,7 +158,7 @@ export function CoreSettingsWidget({
               {
                 value: 'webgl',
                 label: 'WebGL',
-                description: 'Works on more devices and supports Chaos.',
+                description: 'Fallback',
               },
             ]}
             onValueChange={(value) => {

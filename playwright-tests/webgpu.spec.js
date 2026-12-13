@@ -1016,7 +1016,7 @@ test('picker descriptions appear only when hovering unselected choices', async (
   await page.waitForTimeout(300)
   await expect(tooltip).toHaveCount(0)
   for (const [id, text] of [
-    ['webgl', 'Chaos'],
+    ['webgl', 'Fallback'],
     ['depth', 'Curved rims'],
     ['mesh', 'flexible grid'],
   ]) {
@@ -1030,6 +1030,9 @@ test('picker descriptions appear only when hovering unselected choices', async (
     await page.waitForTimeout(300)
     await expect(tooltip).toHaveCount(0)
   }
+  await option('webgl').click()
+  await option('webgpu').hover()
+  await expect(tooltip).toHaveText('State of the art')
 })
 
 test('Engine settings restrict Chaos and persist the applied renderer', async ({
