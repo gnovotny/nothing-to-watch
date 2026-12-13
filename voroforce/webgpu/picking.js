@@ -12,11 +12,17 @@ export class Picker {
     this.cells = cells
   }
 
-  request({ x, y }) {
+  request({ x, y, focusMargin = 0 }) {
     // Only coalesce adjacent reads. A click sequence A, B, A must stay ordered.
     const last = this.requests.at(-1)
-    if (last && last.x === x && last.y === y) return last.result
-    const request = { x, y }
+    if (
+      last &&
+      last.x === x &&
+      last.y === y &&
+      last.focusMargin === focusMargin
+    )
+      return last.result
+    const request = { x, y, focusMargin }
     request.result = new Promise((resolve) => {
       request.resolve = resolve
     })
@@ -67,7 +73,7 @@ export class Picker {
           coord(request.x, dimensions.width, canvas.width),
           coord(request.y, dimensions.height, canvas.height),
           pinned ?? -1,
-          0,
+          Math.round((request.focusMargin * canvas.width) / dimensions.width),
         ]),
       )
       const pass = encoder.beginComputePass()

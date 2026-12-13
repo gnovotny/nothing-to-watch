@@ -43,6 +43,7 @@ export default class Controls extends BaseControls {
       maxSpeedPinned: this.config.maxSpeedPinned || this.config.maxSpeed || 10,
       ease: this.config.ease || 0.15,
       trackingEase: this.config.trackingEase,
+      focusMargin: this.config.focusMargin ?? 0,
       easePinned: this.config.easePinned || this.config.ease || 0.15,
       interactionMaxSpeed: this.config.interactionMaxSpeed || 5,
       zoom:
@@ -137,12 +138,30 @@ export default class Controls extends BaseControls {
       })
     }
 
-    this.getCellIndices(this.pointer, (index, indices) => {
+    const focusMargin = this.hoverMargin()
+    const position = focusMargin
+      ? { x: this.pointer.x, y: this.pointer.y, focusMargin }
+      : this.pointer
+    this.getCellIndices(position, (index, indices) => {
       this.assignPointer({
         indices,
       })
       this.focusCell(index)
     })
+  }
+
+  hoverMargin() {
+    if (
+      !this.options.focusMargin ||
+      this.isDetached() ||
+      this.isTouching ||
+      this.pointer.down
+    )
+      return 0
+    // Use current speed as well as its average so the first fast tick
+    // crosses immediately, even before the history fills.
+    const speed = Math.max(this.speed.total, this.avgSpeedTotal)
+    return this.options.focusMargin * (1 - smoothstep(0.4, 2.5, speed))
   }
 
   handlePositions() {
@@ -378,13 +397,23 @@ export default class Controls extends BaseControls {
     // Readback may finish after another pointer move or a change of focus.
     const { x, y } = this.rawPosition
     const selectable = this.selectableIndex()
+    const direct = this.options.focusMargin && !this.isTouching
     const detached = !this.isTouching && this.isDetached()
     const target = this.isFrozen() ? selectable : this.pinnedPosition?.index
     this.getCellIndices({ x, y }, (index, indices) => {
       if (this.rawPosition?.x === x && this.rawPosition.y === y) {
         Object.assign(this.rawPosition, { index, indices })
       }
-      if (detached && index !== target) {
+      // A deliberate click owns the exact pixel, even when the hover
+      // margin held the previous focus or the pointer is still catching up.
+      if (direct) {
+        const follow =
+          !this.hasSelection() &&
+          index !== this.cells.focusedIndex &&
+          !this.isFrozen()
+        this.requestSelection({ index }, index)
+        if (follow) this.pinPointer(this.cells.selected)
+      } else if (detached && index !== target) {
         this.navigateToCell(index)
       } else {
         this.requestSelection({ index }, selectable)

@@ -11,7 +11,7 @@ function follower(ease, maxSpeed) {
       trackingEase: 0.3,
     },
     pointer: {},
-    speed: {},
+    speed: { x: 0, y: 0, total: 0 },
     lastPosition: { x: 0, y: 0 },
   })
   const move = (x, y = 0) => {
@@ -46,4 +46,19 @@ test('tracking preserves small adjustments, diagonal speed limits and pinned mot
   const x = c.lastPosition.x
   c.pinnedPosition = { x: x + 10, y: c.lastPosition.y }
   expect(move(x + 10, c.lastPosition.y) - x).toBeCloseTo(1.5)
+})
+
+test('hover protection fades with speed and leaves deliberate navigation alone', () => {
+  const { c } = follower(0.15, 10)
+  c.options.focusMargin = 2
+  c.avgSpeedTotal = 0
+  expect(c.hoverMargin()).toBe(2)
+  c.speed.total = 1.5
+  expect(c.hoverMargin()).toBeGreaterThan(0)
+  expect(c.hoverMargin()).toBeLessThan(2)
+  c.speed.total = 3
+  expect(c.hoverMargin()).toBe(0)
+  c.speed.total = 0
+  c.pinnedPosition = { x: 1, y: 1 }
+  expect(c.hoverMargin()).toBe(0)
 })

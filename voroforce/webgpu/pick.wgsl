@@ -18,9 +18,32 @@ fn sourceTexel(pixel: vec2u) -> vec2u {
   return ((2u * pixel + 1u) * vec2u(view.frameSize)) / (2u * vec2u(canvasSize()));
 }
 
+fn pickAt(pixel: vec2u) -> vec4u {
+  return readHistory(image, vec2i(pickPixel(sourceTexel(pixel))));
+}
+
+// Only probe a contested border. Sample in native pixels before applying
+// resolution scaling and Depth projection, just like an exact click.
+fn hover(indices: vec4u) -> vec4u {
+  if (request.w == 0u || view.focus < 0.0 || indices.x >= u32(view.count)) { return indices; }
+  let focus = u32(view.focus);
+  if (focus == indices.x || all(indices.yzw != vec3u(focus))) { return indices; }
+  let r = i32(request.w);
+  let offsets = array<vec2i, 4>(vec2i(r, 0), vec2i(-r, 0), vec2i(0, r), vec2i(0, -r));
+  for (var i = 0; i < 4; i++) {
+    let p = clamp(vec2i(request.xy) + offsets[i], vec2i(0), vec2i(canvasSize()) - 1);
+    if (pickAt(vec2u(p)).x == focus) {
+      // Keep the real winner second for the force simulation.
+      if (indices.y == focus) { return indices.yxzw; }
+      if (indices.z == focus) { return indices.zxyw; }
+      return indices.wxyz;
+    }
+  }
+  return indices;
+}
+
 @compute @workgroup_size(1) fn main() {
-  let source = sourceTexel(request.xy);
-  let indices = readHistory(image, vec2i(pickPixel(source)));
+  let indices = hover(pickAt(request.xy));
   result.indices = indices;
   for (var k = 0; k < 4; k++) {
     if (indices[k] < arrayLength(&states)) {

@@ -644,28 +644,54 @@ export default class BaseScene {
           this.getPositionRenderTargetColorTexture(rt),
       )
     }
-    const data = new Uint32Array(4) // Float32Array texture but packed as uint
-    // Convert to the same pixel as WebGPU before flipping the WebGL row.
-    const x = Math.floor((position.x * rt.width) / this.dimensions.width)
-    const y = Math.floor((position.y * rt.height) / this.dimensions.height)
+    // Read the hover margin with the same fence as the center pixel.
+    // Exact picks and clicks still read just one texel.
+    const scale = rt.width / this.dimensions.width
+    const focus = this.cells.focusedIndex
+    const r =
+      focus == null ? 0 : Math.round((position.focusMargin ?? 0) * scale)
+    const x = Math.max(
+      0,
+      Math.min(
+        rt.width - 1,
+        Math.floor((position.x * rt.width) / this.dimensions.width),
+      ),
+    )
+    const row = Math.floor((position.y * rt.height) / this.dimensions.height)
+    const y = rt.height - 1 - Math.max(0, Math.min(rt.height - 1, row))
+    const left = Math.max(0, x - r)
+    const bottom = Math.max(0, y - r)
+    const width = Math.min(rt.width, x + r + 1) - left
+    const height = Math.min(rt.height, y + r + 1) - bottom
+    const data = new Uint32Array(4 * width * height)
     await readPixelsAsync(
       this.gl,
-      Math.max(0, Math.min(x, rt.width - 1)),
-      rt.height - 1 - Math.max(0, Math.min(y, rt.height - 1)),
-      1,
-      1,
+      left,
+      bottom,
+      width,
+      height,
       data,
       this.gl.RGBA,
       this.gl.FLOAT,
     )
-
-    const index = data[0] - 1
-    const index2 = data[1] - 1
-    const index3 = data[2] - 1
-    const index4 = data[3] - 1
-    if (index >= 0) {
-      return [index, index2, index3, index4]
+    const cx = x - left
+    const cy = y - bottom
+    const center = 4 * (cy * width + cx)
+    if (!data[center]) return
+    const ids = Array.from(data.subarray(center, center + 4), (id) => id - 1)
+    if (r && ids.indexOf(focus) > 0) {
+      const neighbors = [
+        cy * width,
+        cy * width + width - 1,
+        cx,
+        (height - 1) * width + cx,
+      ]
+      if (neighbors.some((i) => data[i * 4] === focus + 1)) {
+        ids.splice(ids.indexOf(focus), 1)
+        ids.unshift(focus)
+      }
     }
+    return ids
   }
 
   dispose() {}

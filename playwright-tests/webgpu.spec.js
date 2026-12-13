@@ -605,6 +605,58 @@ test('WebGL handles a missing WebGPU adapter before acquiring the canvas', async
   expect(top?.[0]).toBeGreaterThanOrEqual(0)
 })
 
+for (const [renderer, preset, geometry] of [
+  ['webgpu', 'minimal', 'voronoi'],
+  ['webgpu', 'depth', 'voronoi'],
+  ['webgpu', 'depth', 'mesh'],
+  ['webgl', 'minimal', 'voronoi'],
+]) {
+  test(`${renderer} ${preset} ${geometry} holds a slow hover at the border but clicks the exact neighbor`, async ({
+    page,
+  }) => {
+    await page.goto(
+      `/?renderer=${renderer}&preset=${preset}&geometry=${geometry}&cells=10000&noLoaderUI=1`,
+    )
+    if (renderer === 'webgpu') await requirePosterSupport(page)
+    await waitForPreview(page)
+    await page.waitForFunction(() => window.instance.cells.focused)
+    // Let the initial expansion settle so the pointer is inside the
+    // focused cell before we search outward for its first boundary.
+    await page.waitForFunction(() => window.instance.ticker.elapsed > 1200)
+    const result = await page.evaluate(async () => {
+      const { ticker, controls, display, cells } = window.instance
+      ticker.kill()
+      await new Promise(requestAnimationFrame)
+      controls.attach()
+      const focus = cells.focusedIndex
+      const y = Math.floor(controls.pointer.y)
+      const pick = (x, focusMargin = 0) =>
+        display.getPositionCellIndices({ x, y, focusMargin })
+      // Find the first pixel across the horizontal boundary on a fixed frame.
+      let left = Math.floor(controls.pointer.x)
+      let right = innerWidth - 1
+      while (right - left > 1) {
+        const x = Math.floor((left + right) / 2)
+        if ((await pick(x))?.[0] === focus) left = x
+        else right = x
+      }
+      const [hover, exact, inside] = await Promise.all([
+        pick(right, 2),
+        pick(right),
+        pick(right + 5, 2),
+      ])
+      controls.onPointerClick({ clientX: right, clientY: y })
+      for (let i = 0; i < 30 && cells.selectedIndex == null; i++)
+        await new Promise(requestAnimationFrame)
+      return { focus, hover, exact, inside, selected: cells.selectedIndex }
+    })
+    expect(result.exact[0]).not.toBe(result.focus)
+    expect(result.hover.slice(0, 2)).toEqual([result.focus, result.exact[0]])
+    expect(result.inside[0]).not.toBe(result.focus)
+    expect(result.selected).toBe(result.exact[0])
+  })
+}
+
 test('a delayed pick selects the original poster, including cell zero', async ({
   page,
 }) => {
