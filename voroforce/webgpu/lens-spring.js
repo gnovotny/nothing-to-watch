@@ -1,3 +1,5 @@
+const smooth = (t) => t * t * (3 - 2 * t)
+
 // Fixed 60 Hz, like the lattice. The two components encode stretch along
 // the horizontal and diagonal axes. A quarter turn reverses their sign.
 export class LensSpring {
@@ -17,8 +19,8 @@ export class LensSpring {
   handoff = 0
   previousHandoff = 0
 
-  // Both sites come from the same displayed pixel. Distance to their
-  // midpoint is independent of which one currently wins the pick.
+  // Both sites come from the same displayed pixel. Their shared
+  // bisector is independent of which one currently wins the pick.
   transfer(x, y, first, second, aspect) {
     let share = 0
     if (this.travel && first && second) {
@@ -28,10 +30,21 @@ export class LensSpring {
       if (gap > 1) {
         const mx = (first.x + second.x - 2 * x) * aspect
         const my = first.y + second.y - 2 * y
-        // Only share near the border, leaving the inner half of each
-        // poster stable while browsing within the same cell.
-        const t = Math.max(0, 1 - (4 * (mx * mx + my * my)) / gap)
-        share = this.travel * t * t * (3 - 2 * t)
+        // Measure across and along the border in half-gap units. Keep
+        // the inner half of each poster still, but let off-center
+        // crossings near a corner share some of the magnification.
+        const across = (mx * dx + my * dy) / gap
+        const along = (mx * dy - my * dx) / gap
+        const border = smooth(Math.max(0, 1 - 4 * across * across))
+        const taper = smooth(Math.max(0, 1 - along * along))
+        // Glide along a seam without pulsing. Use the filtered pointer
+        // velocity in the same poster proportions as the site positions.
+        const vx = this.speedX * aspect
+        const vy = this.speedY
+        const normal = vx * dx + vy * dy
+        const alignment = (normal * normal) / (gap * (vx * vx + vy * vy))
+        const crossing = smooth(Math.min(1, 2 * alignment))
+        share = this.travel * border * taper * crossing
       }
     }
     this.previousHandoff = this.handoff

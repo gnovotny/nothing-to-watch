@@ -173,3 +173,23 @@ test('breathing changes the horizontal stretch gently and settles in Select', ()
     expect(lens.handoff).toBe(0)
   }
 })
+
+test('off-center crossings share zoom while gliding along the seam stays quiet', () => {
+  const a = { x: 0, y: 0 }
+  const b = { x: 60, y: 0 }
+  const cross = (dx, dy, y) => {
+    const lens = new LensSpring()
+    for (let i = 0; i <= 12; i++) {
+      const x = 30 + dx * (i - 6)
+      lens.approach({ x, y: y + dy * (i - 6) }, 300)
+      lens.transfer(x, y + dy * (i - 6), x < 30 ? a : b, x < 30 ? b : a, 1.5)
+    }
+    return lens.handoff
+  }
+  const corner = cross(1, 1, 25)
+  expect(corner).toBeGreaterThan(0.2)
+  expect(corner).toBeLessThan(cross(1, 1, 0))
+  expect(cross(-1, 1, 25)).toBeCloseTo(corner, 6)
+  expect(cross(0, 1, 0)).toBe(0)
+  expect(cross(1, 1, 55)).toBe(0)
+})
