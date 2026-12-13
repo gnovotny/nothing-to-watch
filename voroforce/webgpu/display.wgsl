@@ -306,14 +306,7 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
   if (select(blend > 0.0 || report, artworkVisible(edge), depth)) {
     let width = abs(site.posterWidth);
     var local = (p - site.posterCenter) / vec2f(width, width * 1.5);
-    if (depth) {
-      // Ease the stretch on the basin walls while keeping the center and
-      // the mirrored seams at +/-0.5 fixed in poster space.
-      let wall = 1.0 - smoothstep(0.015, 0.055, edge / view.scale);
-      let taper = max(1.0 - 4.0 * local * local, vec2f(0.0));
-      local += 0.14 * wall * local * taper;
-      local = recessedPoster(local, edge);
-    }
+    if (depth) { local = recessedPoster(local, edge, width); }
     let uv = 0.005 + 0.99 * (1.0 - abs(fract(local * 0.5 + 0.25) * 2.0 - 1.0));
     let size = width * view.pixelRatio.x / (1.0 - zoom);
     color = poster(site.id, uv, size, report);

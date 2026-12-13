@@ -129,7 +129,7 @@ struct MeshPixel {
     return MeshPixel(vec4f(0, 0, 0, 1), v.index + 1u, encodeSurface(distance / view.scale));
   }
   var st = uv;
-  if (depth) { st = 0.5 + recessedPoster(uv - 0.5, distance); }
+  if (depth) { st = 0.5 + recessedPoster(uv - 0.5, distance, v.edgeScale); }
   st = clamp(st, vec2f(0.005), vec2f(0.995));
   var image: vec3f;
   let size = v.tile.w;

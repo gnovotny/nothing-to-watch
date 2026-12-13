@@ -49,7 +49,7 @@
   // The upper left is open to a broad cool light. A dimmer bounce
   // reaches the opposite wall. Keep the floor neutral under the artwork.
   let key = dot(normal.xy, vec2f(-0.55, -0.835));
-  let diffuse = 0.68 + key * (0.25 + 0.12 * key);
+  let diffuse = 0.68 + key * (0.42 + 0.14 * key);
   let ambient = diffuse * smoothstep(-1.0, 1.0, -normal.z);
   let lighting = mix(shadow, 1.0, blend) * ambient;
   let shine = pow(facing, 8.0) * (1.0 + normal.z);
@@ -61,9 +61,9 @@
   // Let the raised lip catch light along its length. Reduce contrast
   // on compressed, distant rims where a glint can be just one pixel.
   let crown = crest * crest;
-  let reflection = cool * (0.34 * pow(sky, 8.0) + 0.075 * fresnel + 0.18 * crown * max(0.0, key))
-                 + warm * (0.095 * reflected + 0.14 * back + 0.10 * crown * max(0.0, -key));
-  let exposure = relief * (0.24 + 1.2 * relief);
+  let reflection = cool * (0.34 * pow(sky, 8.0) + 0.23 * fresnel + 0.18 * crown * max(0.0, key))
+                 + warm * (0.14 * reflected + 0.14 * back + 0.10 * crown * max(0.0, -key));
+  let exposure = relief * (0.46 + 1.2 * relief);
   // The inner wall reflects the sky back into the recess. Let artwork
   // show through it and keep front-facing poster centers clear.
   let glaze = blend * (1.0 + normal.z) * reflected;
