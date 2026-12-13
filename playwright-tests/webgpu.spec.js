@@ -3343,6 +3343,68 @@ test('rapid arrow taps and Enter target the destination through mode changes', a
   )
 })
 
+for (const renderer of ['webgpu', 'webgl']) {
+  test(`${renderer} Mobile pinch opens the poster between the fingers and keeps it in focus`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'Touch injection uses Chrome DevTools',
+    )
+    await page.setViewportSize({ width: 390, height: 844 })
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setTouchEmulationEnabled', {
+      enabled: true,
+      maxTouchPoints: 5,
+    })
+    await page.goto(
+      `/?noLoaderUI=1&renderer=${renderer}&preset=mobile&geometry=voronoi&cells=10000&disableUI=1`,
+    )
+    if (renderer === 'webgpu') await requirePosterSupport(page)
+    await waitForPreview(page)
+    await page.waitForFunction(
+      () =>
+        window.instance.controls.pinnedIsFocused() &&
+        window.instance.ticker.elapsed > 2000,
+    )
+    expect(
+      await page.evaluate(
+        () => window.instance.canvas.dataset.renderer ?? 'webgl',
+      ),
+    ).toBe(renderer)
+    const target = await page.evaluate(async () => {
+      const { controls, display, cells } = window.instance
+      const x = Math.round(controls.pointer.x)
+      const y = Math.round(controls.pointer.y) + 160
+      const [index] = await display.getPositionCellIndices({ x, y })
+      return { x, y, index, previous: cells.focusedIndex }
+    })
+    expect(target.index).not.toBe(target.previous)
+    const send = (type, ...xs) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: xs.map((dx, id) => ({
+          x: target.x + dx,
+          y: target.y,
+          id,
+        })),
+      })
+    await send('touchStart', -45, 45)
+    await send('touchMove', -80, 80)
+    await send('touchEnd')
+    await page.waitForFunction(() => window.instance.controls.hasSelection())
+    expect(await page.evaluate(() => window.instance.cells.selectedIndex)).toBe(
+      target.index,
+    )
+    await page.waitForFunction(
+      (index) => window.instance.cells.focusedIndex === index,
+      target.index,
+      { timeout: 5000 },
+    )
+  })
+}
+
 test('touch cancellation, taps and pinches coexist with mouse selection', async ({
   page,
   browserName,

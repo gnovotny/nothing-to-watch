@@ -412,6 +412,7 @@ export default class Controls extends BaseControls {
     this.stopWheelZoom()
     this.detachGestureHandler?.reset()
     if (this.isTouching) return
+    this.pendingPinch = null
     super.onPointerDown(e)
     this.cancelledPress = false
     this.press = null
@@ -716,7 +717,8 @@ export default class Controls extends BaseControls {
     }
   }
 
-  resetTouch() {
+  resetTouch(completed = false) {
+    if (!completed) this.pendingPinch = null
     this.isTouching = false
     this.isPinching = false
     this.tap = null
@@ -729,16 +731,16 @@ export default class Controls extends BaseControls {
     e.preventDefault()
     this.stopWheelZoom()
     this.detachGestureHandler?.reset()
+    this.pendingPinch = null
     this.isTouching = true
     if (e.touches.length === 1) {
       const { clientX: x, clientY: y } = e.touches[0]
       this.tap = {
         x,
         y,
-        pick:
-          this.options.focusMargin && !this.isResizing
-            ? this.display.getPositionCellIndices({ x, y })
-            : undefined,
+        pick: !this.isResizing
+          ? this.display.getPositionCellIndices({ x, y })
+          : undefined,
       }
       return
     }
@@ -749,7 +751,21 @@ export default class Controls extends BaseControls {
     }
     this.isPinching = true
     if (e.touches.length === 2 && this.options.zoom) {
-      this.pinch = { start: distanceBetweenTouches(e.touches), zoom: this.zoom }
+      const [a, b] = e.touches
+      const midpoint = {
+        x: (a.clientX + b.clientX) / 2,
+        y: (a.clientY + b.clientY) / 2,
+      }
+      // Capture the poster before zooming moves the artwork under the fingers.
+      this.pinch = {
+        start: distanceBetweenTouches(e.touches),
+        zoom: this.zoom,
+        midpoint,
+        pick:
+          !this.hasSelection() && !this.isResizing
+            ? this.display.getPositionCellIndices(midpoint)
+            : undefined,
+      }
     }
   }
 
@@ -780,7 +796,7 @@ export default class Controls extends BaseControls {
     if (e.touches.length) return
     const touch = e.changedTouches[0]
     const tap = this.tap && this.withinTap(touch) ? this.tap : null
-    this.resetTouch()
+    this.resetTouch(true)
     if (tap) this.commitClick(touch, tap)
   }
 
@@ -800,7 +816,22 @@ export default class Controls extends BaseControls {
         this.deselect()
       }
     } else if (next >= zoomMax) {
-      if (this.requestSelection(this.pointer) != null) this.pinch = null
+      const pinch = this.pinch
+      this.pinch = null
+      if (!pinch.pick) return
+      this.pendingPinch = pinch
+      this.getCellIndices(
+        pinch.midpoint,
+        (index) => {
+          // A fast lift may precede readback. A cancellation or new gesture wins.
+          if (this.pendingPinch !== pinch || this.hasSelection()) return
+          this.pendingPinch = null
+          this.selectCell(index)
+          this.pinPointer(this.cells[index])
+          this.resetZoom()
+        },
+        pinch.pick,
+      )
     }
   }
 

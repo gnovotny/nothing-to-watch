@@ -343,6 +343,40 @@ test('a small finger wobble taps the original poster, but returning after a drag
   expect(c.cells.selectedIndex).toBe(0)
 })
 
+test('touch picks the first contact even without mouse hover protection', async () => {
+  const { controls: c } = desktopControls()
+  let index = 0
+  c.display.getPositionCellIndices = async () => [index]
+  c.onTouchStart(touches(300))
+  index = 1
+  c.onTouchEnd(lift(305))
+  await Promise.resolve()
+  expect(c.cells.selectedIndex).toBe(0)
+})
+
+test.each(['lift', 'cancel', 'restart'])(
+  'a delayed midpoint pick after pinch %s respects gesture ownership',
+  async (end) => {
+    const { controls: c } = desktopControls()
+    c.cells[1] = { index: 1, x: 500, y: 200 }
+    let resolve
+    const pending = new Promise((done) => {
+      resolve = done
+    })
+    c.display.getPositionCellIndices = ({ x }) =>
+      x === 500 ? pending : Promise.resolve([0])
+    c.onTouchStart(touches(400, 600))
+    c.onTouchMove(touches(380, 700))
+    if (end === 'cancel') c.handlePointerOut()
+    else c.onTouchEnd(lift(380))
+    if (end === 'restart') c.onTouchStart(touches(300))
+    resolve([1])
+    await Promise.resolve()
+    expect(c.cells.selectedIndex).toBe(end === 'lift' ? 1 : undefined)
+    if (end === 'lift') expect(c.pinnedPosition).toBe(c.cells[1])
+  },
+)
+
 test('pinch zoom follows total span and the last finger cannot drag or tap', async () => {
   const { controls: c } = desktopControls()
   c.onTouchStart(touches(200))
@@ -362,11 +396,12 @@ test('pinch zoom follows total span and the last finger cannot drag or tap', asy
   expect(c.hasSelection()).toBe(false)
 })
 
-test('one pinch switches modes only once and slight inward jitter keeps Select', () => {
+test('one pinch switches modes only once and slight inward jitter keeps Select', async () => {
   const { controls: c } = desktopControls()
   c.pointer.index = 0
   c.onTouchStart(touches(200, 400))
   c.onTouchMove(touches(150, 450))
+  await Promise.resolve()
   expect(c.hasSelection()).toBe(true)
   c.onTouchMove(touches(250, 350))
   c.onTouchEnd(lift(250))
