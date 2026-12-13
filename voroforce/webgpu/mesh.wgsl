@@ -139,7 +139,7 @@ struct MeshPixel {
   }
   if (!depth) { image = blendPoster(site.id, st, size, report, image); }
   let light = 0.26 + 0.74 * smoothstep(3, 55, width);
-  let media = duotone(image, 0.75 * view.fade * (1.0 - site.weight));
+  let media = litPoster(image, v.index, site);
   if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, encodeSurface(distance / view.scale)); }
   let bevel = smoothstep(0.0, 0.03, edge) * (1.0 - smoothstep(0.03, 0.08, edge));
   let rim = vec3f(0.06,0.08,0.12) * bevel * (1.0 - uv.y);

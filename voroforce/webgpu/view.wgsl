@@ -16,6 +16,7 @@ struct View {
   blockCount: vec2f, blockSize: f32, inverseBlockSize: f32,
   ahead: f32, weightDecay: f32, stretch: vec2f,
   extraDetailIds: vec4f, moreDetailIds: vec4f,
+  idleLight: vec4f,
   lensShape: vec4f,
 }
 @group(0) @binding(0) var<uniform> view: View;
@@ -74,4 +75,11 @@ fn lensFalloff(delta: vec2f, lift: f32) -> f32 {
   let t = clamp((r - 0.20) / 1.36, 0.0, 1.0);
   let u = 1.0 - t;
   return u*u*u * (1.0 + t * (3.0 + t * (6.0 - 26.0*t*u)));
+}
+
+// A broad, soft pool follows the shoulder of the lens.
+fn idleLightAt(point: vec2f) -> f32 {
+  let delta = (point - view.center) * view.idleLight.w - view.idleLight.xy;
+  let falloff = max(0.0, 1.0 - 0.45 * dot(delta, delta));
+  return view.idleLight.z * falloff * falloff;
 }

@@ -319,12 +319,12 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
     color = poster(site.id, uv, size, report);
     if (!depth) { color = blendPoster(site.id, uv, size, report, color); }
   }
-  let fade = view.fade * (1.0 - site.weight);
   if (chaos) {
+    let fade = view.fade * (1.0 - site.weight);
     color = mix(color, view.background, 0.5 * fade);
     return scenePixel(chaosColor(screen, color, t, blend), pool.indices, 0);
   }
-  color = duotone(color, 0.75 * fade);
+  color = litPoster(color, winner, site);
   if (depth) { return scenePixel(color, pool.indices, encodeSurface(edge / view.scale)); }
   color = mix(view.background, color, blend);
   if (view.debug > 0.0 && length(p - site.center) < 1.5) { color = vec3f(1, 0, 0); }

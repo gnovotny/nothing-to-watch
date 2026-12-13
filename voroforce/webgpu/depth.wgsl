@@ -68,7 +68,11 @@
   // artwork and let it vanish with the local wave slope.
   let catchLight = max(0.0, dot(normal.xy, wave));
   let travelling = 0.36 * catchLight * catchLight * (-normal.z);
-  let frameLight = (reflection * exposure + cool * travelling * relief) * frame * shadow;
+  var frameLight = (reflection * exposure + cool * travelling * relief) * frame * shadow;
+  if (view.idleLight.z > 0.0) {
+    let grazing = max(0.0, dot(normal.xy, view.idleLight.xy));
+    frameLight += cool * (0.22 * idleLightAt(screen) * grazing * grazing * relief * frame * shadow);
+  }
   let lit = (color + 0.4 * shine) * lighting + frameLight
           + (color + 0.17) * cool * glaze * relief * 2.6;
   // Ease bright reflections toward white without dimming the poster underneath.

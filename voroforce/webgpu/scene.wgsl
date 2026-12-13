@@ -169,3 +169,15 @@ fn duotone(color: vec3f, amount: f32) -> vec3f {
   let result = mix(gamma, tone, amount);
   return result * result;
 }
+
+// Use one exposure per poster, leaving the focused print untouched.
+// Return a little color on desaturated themes and roll off highlights.
+fn litPoster(image: vec3f, i: u32, site: Site) -> vec3f {
+  let fade = 0.75 * view.fade * (1.0 - site.weight);
+  if (!depth && view.idleLight.z > 0.0 && f32(i) != view.focus) {
+    let light = idleLightAt(site.center);
+    let color = duotone(image, fade * (1.0 - 0.22 * light));
+    return color + 0.24 * light * color * (1.0 - color);
+  }
+  return duotone(image, fade);
+}

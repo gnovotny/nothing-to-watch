@@ -3,6 +3,7 @@ import { createComputePipeline } from './compute'
 import depthShader from './depth.wgsl?raw'
 import shader from './display.wgsl?raw'
 import historyShader from './history.wgsl?raw'
+import { IdleLight } from './idle-light'
 import junctionShader from './junction.wgsl?raw'
 import { GpuLattice } from './lattice'
 import { LensSpring } from './lens-spring'
@@ -27,7 +28,8 @@ import wakeShader from './wake.wgsl?raw'
 // Keep the repeated ray samples independent of the poster color lookup.
 const DEPTH_COLOR = 'rgb10a2unorm'
 const DEPTH_EDGE = 'r16float'
-const LENS_SHAPE_OFFSET = 76
+const LIGHT_OFFSET = 76
+const LENS_SHAPE_OFFSET = LIGHT_OFFSET + 4
 
 // Snap to pairs of canvas pixels to keep the outer sampling grid stable.
 function stripStart(center, extent, native, compact) {
@@ -372,7 +374,7 @@ class GpuDisplay {
     this.previousCenter = new Float64Array(10)
     this.renderCenter = new Float64Array(10)
     this.uniforms = new Float32Array(LENS_SHAPE_OFFSET + 4)
-    this.uniforms.fill(-1, 68, LENS_SHAPE_OFFSET)
+    this.uniforms.fill(-1, 68, LIGHT_OFFSET)
     this.view = this.device.createBuffer({
       size: this.uniforms.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -399,6 +401,9 @@ class GpuDisplay {
   resize() {
     this.picker.reset()
     this.previousMotion = null
+    const preset = this.config.display.renderer.preset
+    if (preset === 'minimal' || preset === 'depth')
+      this.idleLight = new IdleLight()
     this.clock = new MotionClock()
     this.center = null
     this.strip = [0, 0]
@@ -744,8 +749,13 @@ class GpuDisplay {
     const y = this.shared.centerForceY || height / 2
     const strength = this.shared.centerForceStrengthMod || 0
     this.center ??= [x, y, x, y, strength, strength, x, y, strength, 0]
+    const controls = this.store.get('controls')
+    this.idleLight?.step(
+      this.cells.focusedIndex,
+      this.cells.selectedIndex != null,
+      controls?.pointer,
+    )
     if (this.lens) {
-      const controls = this.store.get('controls')
       const preview =
         this.cells.selectedIndex == null && !controls?.isDetached()
       this.lens.approach(
@@ -931,6 +941,15 @@ class GpuDisplay {
       lens ? lens.y - ahead * lens.vy : 0,
     ])
     this.uniforms.set(this.posters.extraDetailIds, 68)
+    const light = this.idleLight
+    if (light) {
+      this.uniforms[LIGHT_OFFSET] = light.x
+      this.uniforms[LIGHT_OFFSET + 1] = light.y
+      this.uniforms[LIGHT_OFFSET + 2] = light.intensity
+      // Minimal Voronoi sites are still in the unprojected grid.
+      this.uniforms[LIGHT_OFFSET + 3] =
+        (lens && !this.pipelines.post ? 4 : 2.5) / scale
+    }
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
 
