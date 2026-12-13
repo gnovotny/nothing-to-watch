@@ -1,4 +1,5 @@
 override focusSpread: f32 = 0.0;
+override previewSpread: f32 = 0.0;
 
 struct Frame {
   cols: f32, focus: f32, levels: f32, spring: f32,
@@ -82,6 +83,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let delta = origin - frame.center;
     let relative = delta / (0.18 * frame.radius);
     origin += delta * (focusSpread / (1.0 + dot(relative, relative)));
+  }
+  // Preview zoom ends at 1.5x and Select starts at 3x. Widen the
+  // narrow side cells close to the lens, preserving the outer rows.
+  if (previewSpread > 0.0 && focused && frame.scale < 2.0 && frame.radius > 0.0) {
+    let delta = origin - frame.center;
+    let relative = delta / (0.015 * frame.radius);
+    origin += delta * vec2f(4.0, 0.65) * (previewSpread / (1.0 + dot(relative, relative)));
   }
   velocity += (origin - position) * frame.originAxes;
   let delta = position + velocity - frame.center;
