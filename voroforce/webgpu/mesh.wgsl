@@ -114,6 +114,9 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
     // 100k cells, ease the frame back as lattice spacing shrinks.
     let crowded = max(0.0, 1.0 - sqrt(100000.0 / view.count));
     edgeScale *= (1.0 + crowded) / sites[i].border;
+    // Tighten the soft band on large posters. Preserve the distant
+    // grid's fade where the two opposing borders nearly meet.
+    edgeScale *= 1.0 + 0.22 * smoothstep(2.0 * view.border, 6.0 * view.border, edgeScale);
     let grid = select(view.low, view.mid, size > midStart);
     let id = sites[i].id;
     let layer = atlasLayer(id, grid);
