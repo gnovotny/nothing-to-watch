@@ -7,7 +7,7 @@ struct Frame {
   pushAxes: vec2f, focusFactor: f32, softRadius: f32,
   stretchLimit: vec2f, alignCols: f32, alignment: f32,
   meshPreview: f32, breathLag: f32, breathAxes: vec2f,
-  momentum: vec2f,
+  momentum: vec2f, selectionDrag: vec2f,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -114,6 +114,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       impulse *= 1.0 + shoulder * dot(delta, frame.momentum);
     }
     velocity += impulse;
+  }
+  // Stagger the surrounding rows without delaying the pointer or focus.
+  if (focused && f32(i) != frame.focus && any(frame.selectionDrag != vec2f(0.0))) {
+    let outer = smoothstep(1.0, 7.0, length(gap));
+    velocity *= 1.0 - mix(frame.selectionDrag.x, frame.selectionDrag.y, outer);
   }
   velocity *= frame.damping;
   let moved = position + velocity;

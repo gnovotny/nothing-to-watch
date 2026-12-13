@@ -7,7 +7,7 @@ import {
   updateUniformsByMode,
 } from './uniforms'
 
-function lens(preset: Preset) {
+function lens(preset: Preset, webgpuVoronoi = false) {
   const depth = preset === Preset.depth
   const key = 'fCenterForceBulgeStrength'
   const u: ConfigUniform = {
@@ -24,7 +24,7 @@ function lens(preset: Preset) {
   const active: ConfigUniforms = new Map()
   let start = 0
   const change = (mode: Mode) => {
-    updateUniformsByMode(uniforms, mode, active, preset)
+    updateUniformsByMode(uniforms, mode, active, preset, webgpuVoronoi)
     start = u.motion?.time ?? 0
   }
   const tick = (ms: number) => {
@@ -64,4 +64,17 @@ test('Minimal eases out of full magnification at the same rate across refresh ra
     return tick(1000)
   }
   expect(run(60)).toBeCloseTo(Number(run(144)), 6)
+})
+
+test('Depth Voronoi holds magnification during the stagger and still reverses immediately', () => {
+  const staged = lens(Preset.depth, true)
+  const regular = lens(Preset.depth)
+  staged.change(Mode.select)
+  regular.change(Mode.select)
+  const partial = Number(staged.tick(1000))
+  expect(partial).toBeGreaterThan(Number(regular.tick(1000)))
+  staged.change(Mode.preview)
+  expect(staged.tick(0)).toBeCloseTo(partial, 6)
+  expect(staged.tick(500)).toBeGreaterThan(partial)
+  expect(staged.tick(20000)).toBe(1)
 })

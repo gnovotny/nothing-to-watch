@@ -19,6 +19,7 @@ const handleModeChange = (mode: VOROFORCE_MODE): void => {
   const {
     setMode,
     mode: previousMode,
+    geometry,
     preset = DEFAULT_VOROFORCE_PRESET,
     voroforce,
     configUniforms: {
@@ -44,6 +45,7 @@ const handleModeChange = (mode: VOROFORCE_MODE): void => {
     mode,
     transitioningUniforms,
     previousMode === VOROFORCE_MODE.intro ? undefined : preset,
+    voroforce.canvas.dataset.renderer === 'webgpu' && geometry === 'voronoi',
   )
   updateUniformsByMode(postUniforms, mode, transitioningUniforms)
 

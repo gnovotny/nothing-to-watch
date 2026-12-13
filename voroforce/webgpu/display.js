@@ -369,8 +369,8 @@ class GpuDisplay {
       size: n * 32,
       usage: GPUBufferUsage.STORAGE,
     })
-    this.previousCenter = new Float64Array(9)
-    this.renderCenter = new Float64Array(9)
+    this.previousCenter = new Float64Array(10)
+    this.renderCenter = new Float64Array(10)
     this.uniforms = new Float32Array(LENS_SHAPE_OFFSET + 4)
     this.uniforms.fill(-1, 68, LENS_SHAPE_OFFSET)
     this.view = this.device.createBuffer({
@@ -743,7 +743,7 @@ class GpuDisplay {
     const x = this.shared.centerForceX || width / 2
     const y = this.shared.centerForceY || height / 2
     const strength = this.shared.centerForceStrengthMod || 0
-    this.center ??= [x, y, x, y, strength, strength, x, y, strength]
+    this.center ??= [x, y, x, y, strength, strength, x, y, strength, 0]
     if (this.lens) {
       const controls = this.store.get('controls')
       const preview =
@@ -778,6 +778,7 @@ class GpuDisplay {
     this.center[6] = x
     this.center[7] = y
     this.center[8] = strength
+    this.center[9] = this.shared.selectionLift ?? 0
 
     if (more && this.gpu.encoder) {
       // Submit before the next step writes new parameters to the same buffer.
@@ -806,6 +807,7 @@ class GpuDisplay {
     const x = center[6]
     const y = center[7]
     const strength = center[8]
+    const lift = center[9]
     const radius = u.fCenterForceBulgeRadius.value * scale
     const zoom = 0.5 * u.fCenterForceBulgeStrength.value
     // Bound both trails even when the pointer jumps across the canvas.
@@ -903,7 +905,7 @@ class GpuDisplay {
       display.renderer.preset === 'minimal' &&
       this.cells.selectedIndex != null
         ? 0
-        : strength,
+        : strength * (1 + lift),
       lens ? lens.leadX + ahead * (lens.previousLeadX - lens.leadX) : 0,
       lens ? lens.leadY + ahead * (lens.previousLeadY - lens.leadY) : 0,
       // Share a little extra magnification across the gap without changing
@@ -911,7 +913,8 @@ class GpuDisplay {
       radius *
         (0.7 * strength + 0.2 * center[4] + 0.1 * center[5]) *
         (1 + 0.06 * handoff),
-      Math.min(0.9, magnification * (1 + 0.08 * handoff)),
+      // Apply lift to projected scale, which is 1 / (1 - zoom).
+      Math.min(0.9, (magnification * (1 + 0.08 * handoff) + lift) / (1 + lift)),
       frame.width,
       frame.height,
       this.frame.width,

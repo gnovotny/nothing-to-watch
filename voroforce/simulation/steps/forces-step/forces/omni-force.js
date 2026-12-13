@@ -16,6 +16,7 @@ import {
 } from './utils/diaphragmatic-breathing'
 
 import { PreviewMomentum } from './utils/preview-momentum'
+import { SelectionMotion } from './utils/selection-motion'
 
 const LERP_FACTOR_DEFAULT = 0.025
 const BREATH_RESUME_TICKS = 36
@@ -41,6 +42,7 @@ const getPushRadius = (dimensions) => {
 }
 
 export const omniForce = () => {
+  let selectionMotion
   let pointerX,
     pointerY,
     pointerSpeedScale = 0,
@@ -319,6 +321,10 @@ export const omniForce = () => {
     let driftY = 0
 
     const changingMode = !refreshLattice && smoothModeChange
+    const selected = originLatticeScale > 1
+    if (!gpu || !renderer?.webgpu || !smoothModeChange) selectionMotion = null
+    else if (!changingMode || !selectionMotion)
+      selectionMotion = new SelectionMotion(selected)
     // Keep the same local grid through Select, including during zoom.
     if (!changingMode) offsetX = offsetY = 0
     let arriving = false
@@ -387,6 +393,7 @@ export const omniForce = () => {
       // Breathing changes the spring every tick, even while focus is stationary.
       const spring = alpha * latticeStrength * (1 - (1 - breathingPushMod) * 5)
       if (gpu && cellsLen === cells.length) {
+        selectionMotion?.step(selected)
         // Matches Frame in lattice.wgsl.
         const frame = new Float32Array([
           latticeCols,
@@ -424,8 +431,8 @@ export const omniForce = () => {
           ...timing,
           momentum.x,
           momentum.y,
-          0,
-          0,
+          selectionMotion?.innerDrag ?? 0,
+          selectionMotion?.outerDrag ?? 0,
         ])
         const pending = gpu.step(cells, frame, publishGpuCell)
         if (pending) return pending.then(updateSharedData)
@@ -446,6 +453,7 @@ export const omniForce = () => {
       //   defaultLerpFactor * 4,
       // )
       sharedData.centerForceStrengthMod = basePushDistMod / 1.125
+      sharedData.selectionLift = selectionMotion?.lift ?? 0
       sharedData.breathOffset = primaryCell ? breathOffset : 0
     }
 

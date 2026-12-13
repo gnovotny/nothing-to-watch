@@ -32,6 +32,7 @@ function modeMotion(
   start: number,
   mode: VOROFORCE_MODE,
   preset?: VOROFORCE_PRESET,
+  webgpuVoronoi = false,
 ) {
   const strength = key === 'fCenterForceBulgeStrength'
   const radius = key === 'fCenterForceBulgeRadius'
@@ -45,6 +46,10 @@ function modeMotion(
   let response = 350
   if (!minimal) {
     response = mode === VOROFORCE_MODE.select ? 1330 : 700
+    // Keep the center lifted while the outer rows start moving. On
+    // return, let them close before restoring Preview magnification.
+    if (webgpuVoronoi && strength)
+      response = mode === VOROFORCE_MODE.select ? 2200 : 980
     if (radius) response = 530
   }
   return {
@@ -129,6 +134,7 @@ export const updateUniformsByMode = (
   mode: VOROFORCE_MODE,
   transitioningUniforms?: ConfigUniforms,
   preset?: VOROFORCE_PRESET,
+  webgpuVoronoi = false,
 ) => {
   uniforms.forEach((uniform, key) => {
     const uniformMode = uniform.modes?.[mode] ?? uniform.modes?.default
@@ -148,7 +154,7 @@ export const updateUniformsByMode = (
         } else {
           uniform.motion =
             typeof uniform.value === 'number'
-              ? modeMotion(key, uniform.value, mode, preset)
+              ? modeMotion(key, uniform.value, mode, preset, webgpuVoronoi)
               : undefined
           uniform.targetValue = value
           if (!transitioningUniforms.has(key)) {
