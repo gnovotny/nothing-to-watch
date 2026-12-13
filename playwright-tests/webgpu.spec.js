@@ -1175,6 +1175,67 @@ test('Voronoi selection sends one outward pulse and a softer return after idle',
   expect(pulses.filter((p, i) => p < 0 && !(pulses[i - 1] < 0))).toHaveLength(1)
 })
 
+test('the Voronoi bulge slows waves on its sides and leaves the center alone', async ({
+  page,
+}) => {
+  await enableStorageReadback(page)
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=minimal&geometry=voronoi&cells=10000',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  const [flat, raised] = await page.evaluate(async () => {
+    const { ticker, display } = window.instance
+    ticker.kill()
+    await new Promise(requestAnimationFrame)
+    const { device, wake, view, uniforms } = display
+    const [width, height] = wake.size
+    const cx = Math.floor(width / 2)
+    const cy = Math.floor(height / 2)
+    const center = cy * width + cx
+    // Identical peaks at the center and halfway down the side. Measure
+    // how far each falls in one step, with the same local material.
+    const data = new Float32Array(width * height * 2)
+    data[center * 2] = data[(center + 40) * 2] = 1
+    const read = device.createBuffer({
+      size: 8,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    })
+    const step = async (zoom) => {
+      uniforms.fill(0)
+      uniforms.set([width, height])
+      uniforms[38] = 1 // ripple
+      uniforms.set([72, zoom], 50)
+      device.queue.writeBuffer(view, 0, uniforms)
+      device.queue.writeBuffer(wake.states[wake.index], 0, data)
+      wake.x = cx + 0.5
+      wake.y = cy + 0.5
+      wake.vx = wake.vy = wake.time = 0
+      wake.echo.fill(0)
+      const encoder = device.createCommandEncoder()
+      wake.encode(encoder, wake.x, wake.y, width, height, 1 / 120, true)
+      const state = wake.states[wake.index]
+      encoder.copyBufferToBuffer(state, center * 8 + 4, read, 0, 4)
+      encoder.copyBufferToBuffer(state, (center + 40) * 8 + 4, read, 4, 4)
+      device.queue.submit([encoder.finish()])
+      await read.mapAsync(GPUMapMode.READ)
+      const velocities = Array.from(
+        new Float32Array(read.getMappedRange()),
+        Math.abs,
+      )
+      read.unmap()
+      return velocities
+    }
+    const result = [await step(0), await step(0.8)]
+    read.destroy()
+    return result
+  })
+  expect(flat[0]).toBeGreaterThan(0)
+  expect(raised[0]).toBeCloseTo(flat[0], 5)
+  expect(raised[1]).toBeLessThan(flat[1] * 0.9)
+  expect(raised[1]).toBeGreaterThan(flat[1] * 0.5)
+})
+
 test('Depth wake validates the surface and picks the drawn texels', async ({
   page,
 }) => {

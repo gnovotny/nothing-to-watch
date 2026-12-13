@@ -3,7 +3,7 @@ struct Stroke {
   center: vec2f, direction: vec2f, amplitude: f32, speed: f32,
   echoCenter: vec2f, echoDirection: vec2f, echoAmplitude: f32, pulse: f32,
 }
-@group(0) @binding(0) var<uniform> stroke: Stroke;
+@group(0) @binding(4) var<uniform> stroke: Stroke;
 @group(0) @binding(1) var<storage, read> surface: array<vec2f>;
 @group(0) @binding(2) var<storage, read_write> next: array<vec2f>;
 @group(0) @binding(3) var slopes: texture_storage_2d<rgba16float, write>;
@@ -40,18 +40,25 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                     dot(p, vec2f(-0.024, 0.077)),
                     dot(p, vec2f(0.091, -0.056)));
   let material = interior * dot(sin(phase), vec3f(0.5, 0.3, 0.2));
-  let waveSpeed = 0.54 * (1.0 + 0.06 * material);
+  // The sloping sides lengthen the path of a passing front. Slow just
+  // that part of the wave so it wraps around the moving bulge. Use the
+  // unperturbed lens to avoid feeding a crest back into its own speed.
+  let offset = p - stroke.center;
+  let dome = lensFalloff(offset * (view.size / vec2f(size)), 0.0);
+  let shoulder = 4.0 * dome * (1.0 - dome) * view.lensZoom * view.ripple * interior;
+  let waveSpeed = 0.54 * (1.0 + 0.06 * material - 0.20 * shoulder);
   // Strong fronts carry farther. Use local motion so a new gesture
   // cannot change the viscosity of a wake across the screen.
   let gradient = 0.5 * vec2f(right.x - left.x, bottom.x - top.x);
   let energy = dot(gradient, gradient) + state.y * state.y / (waveSpeed * waveSpeed);
   let flow = smoothstep(0.012, 0.20, energy);
+  // Ease sharp folds where fronts pile up without damping the long wake.
   let viscosity = mix(0.075, 0.025, flow);
-  let loss = mix(0.033, 0.014, flow) * (1.0 - 0.12 * material);
+  let breaking = 0.025 * smoothstep(1.05, 2.4, energy);
+  let loss = breaking + mix(0.033, 0.014, flow) * (1.0 - 0.12 * material);
   let damping = mix(0.78, 1.0 - loss, interior);
   let velocity = damping * state.y + dot(laplacian, vec2f(waveSpeed * waveSpeed, viscosity));
   var result = vec2f(state.x + velocity, velocity);
-  let offset = p - stroke.center;
   let fast = smoothstep(0.2, 1.8, stroke.speed);
   let width = mix(8.0, 5.0, fast);
   let along = dot(offset, stroke.direction) / width;

@@ -291,7 +291,7 @@ export async function prepareDisplay(config) {
       shareCorners && scenePipeline('junction', [{ format: 'rgba32uint' }]),
       shareCorners && scenePipeline('drawCorners', sceneTargets(false)),
       simulated &&
-        createComputePipeline(device, 'Directional wake', wakeShader),
+        createComputePipeline(device, 'Directional wake', view + wakeShader),
     ])
     if (gpu.failure) throw gpu.failure
     media.compressionFormat = device.features.has('texture-compression-bc')
@@ -414,7 +414,13 @@ class GpuDisplay {
         0,
         this.uniforms.subarray(LENS_SHAPE_OFFSET),
       )
-      this.wake = new Wake(this.device, this.pipelines.wake, width, height)
+      this.wake = new Wake(
+        this.device,
+        this.pipelines.wake,
+        width,
+        height,
+        this.view,
+      )
       this.wakeBindings = [
         [14, this.wake.view],
         [15, this.sampler],
@@ -781,7 +787,7 @@ class GpuDisplay {
     }
   }
 
-  updateView(frame, encoder) {
+  updateView(frame) {
     const { width, height } = this.dimensions
     const { lattice, display } = this.config
     const u = display.scene.main.uniforms
@@ -833,7 +839,6 @@ class GpuDisplay {
     const previousBlockSize = this.blockFrames ? this.grid.size : 1
     this.grid = this.grids.get(frame)
     const blockSize = this.grid?.size ?? 1
-    const time = performance.now() / 1000
     const lens = this.lens
     const handoff = lens
       ? lens.handoff + ahead * (lens.previousHandoff - lens.handoff)
@@ -916,16 +921,6 @@ class GpuDisplay {
       lens ? lens.y - ahead * lens.vy : 0,
     ])
     this.uniforms.set(this.posters.extraDetailIds, 68)
-    this.wake?.encode(
-      encoder,
-      x,
-      y,
-      width,
-      height,
-      time,
-      u.fRippleMod.value > 0.01,
-      this.cells.selectedIndex != null,
-    )
     this.device.queue.writeBuffer(this.view, 0, this.uniforms)
   }
 
@@ -938,7 +933,7 @@ class GpuDisplay {
     // Controls can request focus synchronously during this tick. Submit it
     // before replacing the displayed frame's projection and site data.
     this.flushPicks()
-    this.updateView(frame, encoder)
+    this.updateView(frame)
     const { prepare, render, coarse, refine, junction, drawCorners } =
       this.pipelines
     if (!this.prepareGroups.has(motion))
@@ -961,7 +956,8 @@ class GpuDisplay {
     compute.setBindGroup(0, this.prepareGroups.get(motion))
     compute.dispatchWorkgroups(Math.ceil(this.cells.length / 128))
     compute.end()
-    if (this.lens)
+    if (this.lens) {
+      // The wake bends around the same fitted shoulder drawn this frame.
       encoder.copyBufferToBuffer(
         this.lensShape,
         0,
@@ -969,6 +965,17 @@ class GpuDisplay {
         LENS_SHAPE_OFFSET * 4,
         16,
       )
+      this.wake.encode(
+        encoder,
+        this.renderCenter[6],
+        this.renderCenter[7],
+        this.dimensions.width,
+        this.dimensions.height,
+        performance.now() / 1000,
+        this.config.display.scene.main.uniforms.fRippleMod.value > 0.01,
+        this.cells.selectedIndex != null,
+      )
+    }
     const shared = !!this.blocks
     const next = this.targets.length === 1 ? 0 : 1 - this.index
     const compact = shared && !!this.pipelines.blockPicking

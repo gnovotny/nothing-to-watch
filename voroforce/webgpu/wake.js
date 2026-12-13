@@ -16,7 +16,7 @@ const STRIDE = 256
 export class Wake {
   pulseTicks = 0
 
-  constructor(device, pipeline, width, height) {
+  constructor(device, pipeline, width, height, view) {
     this.device = device
     this.pipeline = pipeline
     const scale =
@@ -49,8 +49,9 @@ export class Wake {
         device.createBindGroup({
           layout: pipeline.getBindGroupLayout(0),
           entries: [
+            { binding: 0, resource: { buffer: view } },
             {
-              binding: 0,
+              binding: 4,
               resource: {
                 buffer: this.buffer,
                 offset: step * STRIDE,
