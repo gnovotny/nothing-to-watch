@@ -105,11 +105,11 @@ fn lookup(grid: vec4f, layer: u32, report: bool, trackUsage: bool) -> u32 {
   return slot;
 }
 
-// Artwork starts at 0.02 * scale. Keep half the rim or one feedback
-// block as a margin for filtering and sparse sampling.
+// Keep half the rim or one feedback block for filtering and sparse sampling.
 fn artworkVisible(edge: f32) -> bool {
-  let margin = max(0.01 * view.scale, 4.0 * view.size.y / view.frameSize.y);
-  return edge > 0.02 * view.scale - margin;
+  let start = artworkStart * view.scale;
+  let margin = max(0.5 * start, 4.0 * view.size.y / view.frameSize.y);
+  return edge > start - margin;
 }
 
 fn poster(id: u32, uv: vec2f, width: f32, report: bool) -> vec3f {

@@ -1,21 +1,15 @@
-const maxHeight = 0.65;
-const dipStart = 0.845;
-const profileScale = 51.5;
+const maxHeight = 0.36;
+const lipWidth = 0.009;
+const wallWidth = 0.024;
+const artworkStart = 0.014;
+const artworkFull = 0.024;
 
-fn profile(edge: f32) -> f32 {
-  let h = max(edge, 0.0) * profileScale;
-  // Reuse one exponential per height sample. The dip's weight is zero below
-  // its start, so the shifted exponential needs no clamp there.
-  let decay = exp(-2.0 * h);
-  let squared = decay * decay;
-  let rim = 1.0 - squared * squared;
-  let dip = smoothstep(dipStart, 1.345, h) * (1.0 - decay * exp(2.0 * dipStart));
-  return maxHeight * (rim - dip);
-}
-
-// Store the distance below the crest, signed so the two sides of
-// the rim stay distinguishable after filtering in the same R16F texture.
+// Signed distance below the crest. The narrow outer lip and the longer
+// inner wall meet with zero slope. The wall levels out asymptotically
+// so there is no second ridge where it meets the poster floor.
 fn encodeSurface(edge: f32) -> f32 {
-  let drop = maxHeight - profile(edge);
-  return select(-drop, drop, edge * profileScale > dipStart);
+  let lip = clamp(1.0 - edge / lipWidth, 0.0, 1.0);
+  let wall = max(0.0, edge - lipWidth) / wallWidth;
+  let squared = wall * wall;
+  return maxHeight * (squared / (1.0 + squared) - lip * lip * lip * lip * lip);
 }

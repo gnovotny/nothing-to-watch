@@ -25,14 +25,16 @@
   let normal = normalize(bevel + vec3f(dome * 0.005, 0.0));
   let uv = hitUV(hit);
   let edge = hit.edge;
-  // Fade the artwork into the frame where the inner slope turns away.
-  // Otherwise the rim light amplifies a thin strip of compressed poster color.
   let back = max(dot(normalize(bevel).xy, ray.xy), 0.0);
-  let bounds = vec2f(encodeSurface(0.02), encodeSurface(0.0225));
-  // Direct projection leaves more artwork visible along the inside wall.
-  let fade = select(vec2f(0.02, 0.1), vec2f(0.08, 0.30), analyticDepth);
+  let bounds = vec2f(encodeSurface(artworkStart), encodeSurface(artworkFull));
   let inner = smoothstep(bounds.x, bounds.y, edge);
-  let blend = inner * (1.0 - smoothstep(fade.x, fade.y, back));
+  // Slope along the ray times lateral travel per unit depth. At one,
+  // the projected wall folds and a strip of artwork collapses to a seam.
+  // Direct projection has no such fold, so keep its grazing-angle fade.
+  let compression = dot(bevel.xy, ray.xy) / (0.005 * ray.z);
+  let hidden = select(smoothstep(0.16, 0.85, compression),
+                      smoothstep(0.08, 0.30, back), analyticDepth);
+  let blend = inner * (1.0 - hidden);
   var color = vec3f(0.05);
   if (blend > 0.0) {
     let sample = textureSampleLevel(colors, filtering, uv, 0);
@@ -70,7 +72,7 @@
   let catchLight = max(0.0, dot(normal.xy, wave));
   let travelling = 0.36 * catchLight * catchLight * (-normal.z);
   var frameLight = (reflection * exposure + cool * travelling * relief) * frame * shadow;
-  if (!mesh && !analyticDepth) {
+  if (!analyticDepth) {
     // The ray can jump from the crest to the floor while the steep wall
     // still masks the artwork. Replace the missing light with a neutral
     // bounce, never amplifying the compressed texels at the seam.

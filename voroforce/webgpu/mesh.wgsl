@@ -108,17 +108,24 @@ struct MeshPixel {
   let offset = abs(uv - 0.5);
   let curved = offset + (0.08 * curve) * offset.yx * offset.yx;
   let q = (curved - 0.5) * vec2f(1, 1.5) + radius;
-  let edge = radius - length(max(q, vec2f(0))) - min(max(q.x, q.y), 0.0);
+  var interior = max(0.0, -max(q.x, q.y));
+  if (depth) {
+    // Blend the two inner slopes instead of switching the nearest wall
+    // along a diagonal. Leave the rounded outer silhouette untouched.
+    let sides = max(-q, vec2f(0));
+    interior = sides.x * sides.y / max(length(sides), 0.00001);
+  }
+  let edge = radius - length(max(q, vec2f(0))) + interior;
   let aa = max(0.001, 0.6 * fwidth(edge));
   let inset = 0.043 + 0.07 * (1.0 - smoothstep(6, 35, width));
   let mask = smoothstep(inset - aa, inset + aa, edge);
   let report = view.feedback > 0.0 && all((vec2u(v.position.xy) & vec2u(3)) == vec2u(0));
   let distance = edge * v.edgeScale;
-  // Artwork starts at 0.02 * scale. The maximum edge distance is half
-  // the tile thickness. Leave half the rim as a margin for filtering.
+  // Maximum edge distance is half the tile thickness. Leave half
+  // the rim as a margin for filtering.
   // On larger tiles, skip covered pixels with the same filtering and
   // feedback margin as Voronoi. Relief and picking still need every pixel.
-  if (depth && (v.edgeScale < 0.02 * view.scale || !artworkVisible(distance))) {
+  if (depth && (v.edgeScale < artworkStart * view.scale || !artworkVisible(distance))) {
     return MeshPixel(vec4f(0, 0, 0, 1), v.index + 1u, encodeSurface(distance / view.scale));
   }
   var st = uv;
