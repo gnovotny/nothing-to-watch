@@ -15,6 +15,7 @@ import {
 } from './utils/diaphragmatic-breathing'
 
 const LERP_FACTOR_DEFAULT = 0.025
+const BREATH_RESUME_TICKS = 36
 
 const { abs, max, min, sqrt, pow } = Math
 
@@ -300,19 +301,24 @@ export const omniForce = () => {
       originLatticeScale === 1
 
     const renderer = globalConfig.display?.renderer
+    const smoothModeChange =
+      renderer?.preset === 'minimal' || renderer?.preset === 'depth'
     const breathingLens =
-      smoothGestures &&
-      renderer.geometry !== 'mesh' &&
-      (renderer.preset === 'minimal' || renderer.preset === 'depth')
+      smoothGestures && renderer.geometry !== 'mesh' && smoothModeChange
     let breathOffset = 0
     let selectSpeed = 0
     let driftX = 0
     let driftY = 0
 
-    pointerX = undefined
-    pointerY = undefined
-    centerX = undefined
-    centerY = undefined
+    const changingMode = !refreshLattice && smoothModeChange
+    const previousBreath = breathingPushMod
+    let breathTicks = changingMode ? 0 : BREATH_RESUME_TICKS
+    if (!changingMode) {
+      pointerX = undefined
+      pointerY = undefined
+      centerX = undefined
+      centerY = undefined
+    }
     targetCenterX = undefined
     targetCenterY = undefined
     primaryCell = undefined
@@ -626,7 +632,10 @@ export const omniForce = () => {
       // A focus swap can move its target by a whole poster in one tick.
       // At browsing speed allow pointer travel plus the usual settling speed.
       const minimalSelect =
-        gpu && renderer?.preset === 'minimal' && cells.selectedIndex != null
+        gpu &&
+        renderer?.webgpu &&
+        renderer.preset === 'minimal' &&
+        cells.selectedIndex != null
       if (minimalSelect && previousX != null && previousY != null) {
         const travel = dist(previousX, previousY, pointerX, pointerY)
         const dx = targetCenterX - centerX
@@ -696,8 +705,16 @@ export const omniForce = () => {
               { seed: Math.floor(elapsed) },
             )
         const amplitude = breathingVariability * complementPointerSpeedScale
-        breathingPushMod = 1 - breathingVariability + breath * amplitude
-        breathOffset = breathingLens ? (breath - 0.5) * amplitude : 0
+        // Select holds the last breath. Rejoin the running cycle without
+        // applying the entire phase difference on the first Preview tick.
+        const mix = smoothstep(0, BREATH_RESUME_TICKS, breathTicks)
+        if (breathTicks < BREATH_RESUME_TICKS) breathTicks++
+        breathingPushMod = lerp(
+          previousBreath,
+          1 - breathingVariability + breath * amplitude,
+          mix,
+        )
+        breathOffset = breathingLens ? (breath - 0.5) * amplitude * mix : 0
       }
 
       if (configPushSpeedFactor > 0) {

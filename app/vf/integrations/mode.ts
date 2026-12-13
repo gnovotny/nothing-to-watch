@@ -2,7 +2,7 @@ import { store } from '@/store'
 import { baseLatticeConfig } from '../config'
 import { updateUniformsByMode } from '../utils'
 
-import { VOROFORCE_MODE } from '../consts'
+import { DEFAULT_VOROFORCE_PRESET, VOROFORCE_MODE } from '../consts'
 import type { VoroforceCell } from '../types'
 import { updateControlsByMode } from './controls'
 
@@ -18,6 +18,8 @@ let afterModeChangeTimeout: NodeJS.Timeout
 const handleModeChange = (mode: VOROFORCE_MODE): void => {
   const {
     setMode,
+    mode: previousMode,
+    preset = DEFAULT_VOROFORCE_PRESET,
     voroforce,
     configUniforms: {
       main: mainUniforms,
@@ -37,7 +39,12 @@ const handleModeChange = (mode: VOROFORCE_MODE): void => {
   setMode(mode)
 
   updateControlsByMode(controls, mode, controlsConfig)
-  updateUniformsByMode(mainUniforms, mode, transitioningUniforms)
+  updateUniformsByMode(
+    mainUniforms,
+    mode,
+    transitioningUniforms,
+    previousMode === VOROFORCE_MODE.intro ? undefined : preset,
+  )
   updateUniformsByMode(postUniforms, mode, transitioningUniforms)
 
   // when switching modes, temporarily up the neighbor searches in the shader to max supported level (voronoi cell propagation speed limits in shader)

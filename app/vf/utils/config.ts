@@ -137,6 +137,8 @@ export const getVoroforceConfig = (state: StoreState) => {
     config.multiThreading = { ...config.multiThreading, webgpu: true }
   }
 
+  // Both simulation backends use the preset to carry motion across modes.
+  config.display.renderer = { ...config.display.renderer, preset }
   if (
     (renderer === 'auto' || renderer === 'webgpu') &&
     'gpu' in navigator &&
@@ -154,7 +156,6 @@ export const getVoroforceConfig = (state: StoreState) => {
         ...config.display.renderer,
         webgpu: true,
         automatic: renderer === 'auto',
-        preset,
         geometry: supportsMesh(preset) ? geometry : 'voronoi',
         meshRounding: state.meshRounding,
         analyticDepth: urlParams.get('depthMode') === 'analytic',
