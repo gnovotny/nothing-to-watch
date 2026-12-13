@@ -25,6 +25,7 @@ import { PresetSelector } from './preset-selector'
 
 export function CoreSettingsWidget({
   children,
+  voronoiControls,
   showEngine = false,
   className = '',
   onSubmit,
@@ -33,6 +34,7 @@ export function CoreSettingsWidget({
   submitVisibility = 'dirty',
 }: {
   children?: ReactNode
+  voronoiControls?: ReactNode
   showEngine?: boolean
   className?: string
   onSubmit?: () => void
@@ -229,7 +231,9 @@ export function CoreSettingsWidget({
           aria-label='Additional settings'
         >
           {children}
-          {activeGeometry === 'mesh' && (
+          {activeGeometry === 'voronoi' ? (
+            voronoiControls
+          ) : (
             <div
               className='flex items-center gap-2 max-md:hidden'
               title={`0 square · 50 classic · ${DEFAULT_MESH_ROUNDING} default · ${MAX_MESH_ROUNDING} maximum`}

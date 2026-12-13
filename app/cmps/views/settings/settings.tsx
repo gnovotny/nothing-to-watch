@@ -83,6 +83,18 @@ export const Settings = () => {
           <SmallScreenWarning />
           <CoreSettingsWidget
             showEngine
+            voronoiControls={
+              <div className='flex flex-row items-center gap-2'>
+                <Switch
+                  id='show-cell-seeds'
+                  checked={voroforceDevSceneEnabled}
+                  onCheckedChange={(checked) => {
+                    setVoroforceDevSceneEnabled(checked)
+                  }}
+                />
+                <Label htmlFor='show-cell-seeds'>Cell seeds</Label>
+              </div>
+            }
             onSubmit={() => window.location.reload()}
           >
             {canChangeTheme && (
@@ -112,16 +124,6 @@ export const Settings = () => {
                 }}
               />
               <Label htmlFor='dev-tools'>Dev tools</Label>
-            </div>
-            <div className='flex flex-row items-center gap-2'>
-              <Switch
-                id='show-cell-seeds'
-                checked={voroforceDevSceneEnabled}
-                onCheckedChange={(checked) => {
-                  setVoroforceDevSceneEnabled(checked)
-                }}
-              />
-              <Label htmlFor='show-cell-seeds'>Cell seeds</Label>
             </div>
             <div className='flex flex-row items-center gap-2 max-md:hidden'>
               <Switch
