@@ -269,9 +269,9 @@ export class Voroforce extends CustomEventTarget {
     this.ticker.stop()
     this.controls.startResize()
     this.handleLattice()
-    if (this.backend && this.cells.selected) {
+    if (this.backend) {
       this.backend.gpu.rebase(this.cells)
-      this.controls.focusCell(this.cells.selected)
+      if (this.cells.selected) this.controls.focusCell(this.cells.selected)
     }
     const dimensions = this.store.get('dimensions').get()
     this.simulation.resize(dimensions, () => {

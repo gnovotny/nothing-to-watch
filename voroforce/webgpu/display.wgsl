@@ -149,8 +149,11 @@ fn search(pixel: vec2i, p: vec2f) -> Pool {
     let dx = (sites[u32(view.cols) - 1u].center.x - start.x) / max(1.0, view.cols - 1.0);
     let dy = (last.y - start.y) / max(1.0, rows - 1.0);
     let cell = max(round((p - start) / max(vec2f(dx,dy), vec2f(0.01))), vec2f(0));
-    let i = cell.y * view.cols + min(view.cols - 1.0, cell.x);
-    consider(&pool, u32(min(i, view.count - 1.0)), p);
+    // A partial last row has no site in some columns. Seed directly
+    // above the gap instead of stretching the last poster across it.
+    let col = min(view.cols - 1.0, cell.x);
+    let row = min(cell.y, floor((view.count - 1.0 - col) / view.cols));
+    consider(&pool, u32(row * view.cols + col), p);
     // After resize the expanded grid can put the selected cell outside
     // the estimated neighborhood on the first frame without history.
     if (view.focus >= 0.0) { consider(&pool, u32(view.focus), p); }

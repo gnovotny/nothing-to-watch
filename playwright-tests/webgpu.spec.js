@@ -735,6 +735,65 @@ for (const gpu of [true, false]) {
   })
 }
 
+for (const preset of ['minimal', 'mobile', 'depth']) {
+  test(`Returning ${preset} WebGPU visits skip the loader through resize`, async ({
+    page,
+  }) => {
+    const mobile = preset === 'mobile'
+    await page.setViewportSize(
+      mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 },
+    )
+    await page.addInitScript((preset) => {
+      localStorage.settings = JSON.stringify({
+        version: 2,
+        preset,
+        geometry: 'voronoi',
+        playedIntro: true,
+        theme: 'dark',
+        userConfig: {},
+      })
+      window.sawLoader = false
+      new MutationObserver(() => {
+        if (document.querySelector('h1')) window.sawLoader = true
+      }).observe(document, { subtree: true, childList: true })
+    }, preset)
+    await page.goto('/')
+    await requirePosterSupport(page)
+    await waitForPreview(page)
+    await page.waitForFunction(() => window.instance.cells.focused)
+    const next = mobile
+      ? { width: 844, height: 390 }
+      : { width: 1920, height: 1080 }
+    await page.setViewportSize(next)
+    await page.waitForFunction(({ width }) => {
+      const { dimensions, displayWarmedUp, cells } = window.instance
+      return dimensions.width === width && displayWarmedUp && !!cells.focused
+    }, next)
+    await expect(page.locator('canvas[data-renderer="webgpu"]')).toHaveCount(1)
+    expect(await page.evaluate(() => window.sawLoader)).toBe(false)
+  })
+}
+
+test('Returning WebGL visits retain the loader on load and resize', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.settings = JSON.stringify({
+      version: 2,
+      preset: 'minimal',
+      engine: 'webgl',
+      playedIntro: true,
+      theme: 'dark',
+      userConfig: {},
+    })
+  })
+  await page.goto('/')
+  await expect(page.locator('h1')).toBeVisible()
+  await expect(page.locator('h1')).toHaveCount(0)
+  await page.setViewportSize({ width: 1100, height: 700 })
+  await expect(page.locator('h1')).toBeVisible()
+})
+
 test('Engine settings restrict Chaos and persist the applied renderer', async ({
   page,
 }) => {
