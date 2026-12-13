@@ -14,6 +14,28 @@ An experimental WebGPU and WebGL2 gallery that visualizes tens of thousands of f
 
 [Live gallery](https://nothing-to-watch.port80.ch/)
 
+## December 2026 Slop Update
+
+The `main` branch remains a snapshot from before the “AI slop era”.
+The latest version lives on `slop`.
+
+- **WebGPU** now handles the force simulation, rendering and picking for Minimal,
+  Depth and Chaos. WebGL 2 is still available as a fallback.
+- **Mesh** gives Minimal and Depth a second geometry option. Posters form a grid
+  of quads that bend with the simulation while keeping the same neighbors.
+- **Motion** feels steadier near poster edges. The lens stretches through turns
+  and settles with less wobble. Mouse drags no longer trigger clicks, and touch
+  controls distinguish taps, drags and pinches.
+- **Depth** now lights the curved surface of the lens and the raised poster rims.
+  Optional ripples in Minimal and Depth leave a wake that follows the gesture.
+- **Performance** improves on large displays by lowering resolution during motion
+  and restoring full detail at rest. On supported Voronoi paths, the browser
+  scales the frame, saving a full-screen GPU pass.
+
+In a 4K Depth test with 100,000 Voronoi cells, switching from WebGPU to browser
+scaling for 1080p motion frames cut average GPU render time from 5.12 to 4.11 ms
+in Chrome on a Radeon 780M. This excludes browser compositing.
+
 ## How it works
 
 [Voroforce](voroforce/) separates the force simulation from the geometry it draws.
@@ -57,6 +79,8 @@ ray tracing code so both account for the displacement of the surface.
 Use [Bun](https://bun.sh/) or a package manager of your choice. The examples use Bun.
 
 ```sh
+git clone --branch slop https://github.com/gnovotny/nothing-to-watch.git
+cd nothing-to-watch
 bun install
 cp .env.local.example .env.local
 bun dev
