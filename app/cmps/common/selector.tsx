@@ -112,7 +112,7 @@ function SelectorItem({
         <TooltipTrigger asChild onFocus={(event) => event.preventDefault()}>
           {option}
         </TooltipTrigger>
-        <TooltipContent className='pointer-events-none z-80 max-w-64'>
+        <TooltipContent className='pointer-events-none z-80 max-w-64 leading-[1.15]'>
           {description}
         </TooltipContent>
       </Tooltip>
