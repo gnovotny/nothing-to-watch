@@ -794,6 +794,45 @@ test('Returning WebGL visits retain the loader on load and resize', async ({
   await expect(page.locator('h1')).toBeVisible()
 })
 
+for (const portrait of [false, true]) {
+  test(`Settings drags only from header and footer in ${portrait ? 'portrait' : 'landscape'}`, async ({
+    page,
+  }) => {
+    if (portrait) await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(
+      '/?noLoaderUI=1&preset=minimal&geometry=voronoi&cells=10000',
+    )
+    await waitForPreview(page)
+    await openSettings(page)
+    const dialog = page.getByRole('dialog')
+    const header = dialog.locator('header')
+    await header.hover()
+    // Vaul ignores vertical gestures during the opening animation.
+    if (portrait) await page.waitForTimeout(510)
+    const drag = async (target, moves) => {
+      const box = await target.boundingBox()
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      const axis = portrait ? 'y' : 'x'
+      const start = (await dialog.boundingBox())[axis]
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + (portrait ? 0 : 50), y + (portrait ? 50 : 0), {
+        steps: 6,
+      })
+      const travel = (await dialog.boundingBox())[axis] - start
+      await page.mouse.move(x, y, { steps: 6 })
+      await page.mouse.up()
+      if (moves) expect(travel).toBeGreaterThan(20)
+      else expect(Math.abs(travel)).toBeLessThan(1)
+    }
+    await drag(dialog.getByText('Engine', { exact: true }), false)
+    await drag(header, true)
+    await dialog.locator('footer').hover()
+    await drag(dialog.locator('footer'), true)
+  })
+}
+
 test('Engine settings restrict Chaos and persist the applied renderer', async ({
   page,
 }) => {

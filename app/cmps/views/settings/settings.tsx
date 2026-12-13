@@ -48,8 +48,17 @@ export const Settings = () => {
         onClose: () => setOpen(false),
       }}
       overlay
+      handle={false}
+      innerContentProps={{ className: 'flex max-h-[95dvh] flex-col' }}
+      headerProps={{ className: 'pointer-events-auto static shrink-0' }}
+      header={
+        <header className='flex h-9 items-center justify-center'>
+          <div className='h-1 w-14 rounded-full bg-foreground/30' />
+        </header>
+      }
+      footerProps={{ className: 'pointer-events-auto static shrink-0' }}
       footer={
-        <div className='flex w-full flex-row justify-between gap-3 p-4 md:gap-6 md:p-6'>
+        <footer className='flex w-full flex-row justify-between gap-3 p-4 md:gap-6 md:p-6'>
           <Button variant='outline' onClick={() => setOpen(false)}>
             Close
           </Button>
@@ -62,14 +71,15 @@ export const Settings = () => {
           >
             Replay Intro
           </Button>
-        </div>
+        </footer>
       }
     >
       <ScrollArea
-        className='not-landscape:w-full bg-background/60 lg:w-full landscape:h-full'
-        innerClassName='max-h-[calc(100vh-var(--spacing)*12)]'
+        data-vaul-no-drag
+        className='min-h-0 w-full cursor-default bg-background/60'
+        innerClassName='max-h-[calc(95dvh-8rem)]'
       >
-        <div className='flex w-full flex-col gap-4 p-4 pb-18 md:gap-6 md:p-6 md:pr-10 md:pb-24 lg:pt-12 lg:pb-24'>
+        <div className='flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6 md:pr-10'>
           <SmallScreenWarning />
           <CoreSettingsWidget
             showEngine
