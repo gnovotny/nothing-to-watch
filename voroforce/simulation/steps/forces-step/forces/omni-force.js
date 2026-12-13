@@ -7,6 +7,7 @@ import {
   lerp,
   mapRange,
   minLerp,
+  smoothstep,
 } from '../../../../utils'
 import {
   diaphragmaticBreathing,
@@ -304,6 +305,9 @@ export const omniForce = () => {
       renderer.geometry !== 'mesh' &&
       (renderer.preset === 'minimal' || renderer.preset === 'depth')
     let breathOffset = 0
+    let selectSpeed = 0
+    let driftX = 0
+    let driftY = 0
 
     pointerX = undefined
     pointerY = undefined
@@ -620,16 +624,38 @@ export const omniForce = () => {
       let response = lerp(centerLerp, 0.62, gesture)
       // In Minimal Select the bulge also anchors the magnified lattice.
       // A focus swap can move its target by a whole poster in one tick.
-      // Allow actual pointer travel plus a small settling speed at rest.
+      // At browsing speed allow pointer travel plus the usual settling speed.
       const minimalSelect =
         gpu && renderer?.preset === 'minimal' && cells.selectedIndex != null
       if (minimalSelect && previousX != null && previousY != null) {
         const travel = dist(previousX, previousY, pointerX, pointerY)
-        const gap = dist(centerX, centerY, targetCenterX, targetCenterY)
-        response = min(response, (travel + 0.0025 * pushRadius) / max(1, gap))
+        const dx = targetCenterX - centerX
+        const dy = targetCenterY - centerY
+        const gap = max(1, Math.hypot(dx, dy))
+        response = min(response, (travel + 0.0025 * pushRadius) / gap)
+        // At a crawl, ease velocity as well as position. Average pointer
+        // travel so spaced mouse events don't pulse the speed limit.
+        // Hold the faster response through the end of a sweep. Ignore
+        // travel beyond Select's 4 CSS pixels per tick on reattachment.
+        selectSpeed = lerp(
+          selectSpeed,
+          min(4, travel),
+          travel > selectSpeed ? 0.2 : 0.04,
+        )
+        const browsing = smoothstep(0.4, 1.5, selectSpeed)
+        const slow = min(
+          response,
+          0.06,
+          (selectSpeed + 0.00035 * pushRadius) / gap,
+        )
+        driftX = lerp(driftX, dx * slow, 0.24)
+        driftY = lerp(driftY, dy * slow, 0.24)
+        centerX += lerp(driftX, dx * response, browsing)
+        centerY += lerp(driftY, dy * response, browsing)
+      } else {
+        centerX = minLerp(centerX, targetCenterX, response)
+        centerY = minLerp(centerY, targetCenterY, response)
       }
-      centerX = minLerp(centerX, targetCenterX, response)
-      centerY = minLerp(centerY, targetCenterY, response)
 
       latticeCenterX = centerX
       latticeCenterY = centerY

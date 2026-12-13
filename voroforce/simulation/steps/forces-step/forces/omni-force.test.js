@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { selectForceSimulationStepConfig } from '../../../../../app/vf/config/simulation/force/select-force'
 import { omniForce } from './omni-force'
 
-test('Minimal Select crosses a poster edge without snapping the lattice origin', () => {
+function minimalSelect() {
   const cells = [440, 510].map((x, index) => ({
     index,
     x,
@@ -39,6 +39,11 @@ test('Minimal Select crosses a poster edge without snapping the lattice origin',
     return sharedData.centerForceX
   }
   for (let i = 0; i < 90; i++) step()
+  return { cells, pointer, sharedData, step }
+}
+
+test('Minimal Select crosses a poster edge without snapping the lattice origin', () => {
+  const { cells, pointer, sharedData, step } = minimalSelect()
   pointer.speedScale = 0.02
   for (let x = 442; x <= 490; x += 2) {
     pointer.x = x
@@ -51,4 +56,31 @@ test('Minimal Select crosses a poster edge without snapping the lattice origin',
   expect(step() - before).toBeLessThan(6)
   for (let i = 0; i < 20; i++) step()
   expect(sharedData.centerForceX).toBeGreaterThan(490)
+})
+
+test('very slow focus changes ease into motion and come to rest', () => {
+  const { cells, pointer, step } = minimalSelect()
+  let x = step()
+  let velocity = 0
+  let peak = 0
+  let acceleration = 0
+  pointer.speedScale = 0.0625
+  for (let tick = 0; tick < 300; tick++) {
+    if (tick === 80) {
+      cells.focused = cells[1]
+      pointer.indices = [1, 0]
+    }
+    if (tick < 160) pointer.x += 0.25
+    else pointer.speedScale = 0
+    const next = step()
+    const dx = next - x
+    peak = Math.max(peak, Math.abs(dx))
+    acceleration = Math.max(acceleration, Math.abs(dx - velocity))
+    velocity = dx
+    x = next
+  }
+  expect(peak).toBeLessThan(0.8)
+  expect(acceleration).toBeLessThan(0.2)
+  expect(x).toBeGreaterThan(480)
+  expect(Math.abs(velocity)).toBeLessThan(0.1)
 })
