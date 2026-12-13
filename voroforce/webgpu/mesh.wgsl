@@ -121,7 +121,9 @@ struct MeshPixel {
   if (depth && (v.edgeScale < 0.02 * view.scale || !artworkVisible(distance))) {
     return MeshPixel(vec4f(0, 0, 0, 1), v.index + 1u, encodeSurface(distance / view.scale));
   }
-  let st = clamp(uv, vec2f(0.005), vec2f(0.995));
+  var st = uv;
+  if (depth) { st = 0.5 + recessedPoster(uv - 0.5, distance); }
+  st = clamp(st, vec2f(0.005), vec2f(0.995));
   var image: vec3f;
   let size = v.tile.w;
   if (!depth && size <= highStart && v.tile.z >= 0.0) {

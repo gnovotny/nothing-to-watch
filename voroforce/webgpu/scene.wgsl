@@ -21,6 +21,19 @@ struct SiteState { id: u32, weight: f32 }
 
 override depth: bool = false;
 
+// The recessed print lags behind its frame. Blend both lens trails so a
+// reversal carries through smoothly, and ignore drift from breathing.
+fn recessedPoster(local: vec2f, edge: f32) -> vec2f {
+  let travel = mix(view.drag, view.tail, 0.35);
+  let motion = smoothstep(0.0004, 0.0144, dot(travel, travel));
+  let floorDepth = smoothstep(0.021, 0.060, edge / view.scale);
+  // Keep the middle planar. Anchor all four texture seams, even when
+  // the Voronoi fit exposes a mirrored part of the poster.
+  let inset = 1.0 - smoothstep(vec2f(0.28), vec2f(0.5), abs(local));
+  let offset = travel * vec2f(0.024, 0.016);
+  return local + offset * (motion * floorDepth * inset.x * inset.y);
+}
+
 // Blend the existing 4, 22 and 110 px wide artwork levels.
 // Only sample two layers in the transition bands (in screen pixels).
 const midStart = 8.5;

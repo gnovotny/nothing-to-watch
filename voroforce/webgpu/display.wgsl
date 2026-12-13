@@ -312,6 +312,7 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
       let wall = 1.0 - smoothstep(0.015, 0.055, edge / view.scale);
       let taper = max(1.0 - 4.0 * local * local, vec2f(0.0));
       local += 0.14 * wall * local * taper;
+      local = recessedPoster(local, edge);
     }
     let uv = 0.005 + 0.99 * (1.0 - abs(fract(local * 0.5 + 0.25) * 2.0 - 1.0));
     let size = width * view.pixelRatio.x / (1.0 - zoom);
