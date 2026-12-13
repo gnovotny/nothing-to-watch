@@ -517,7 +517,12 @@ export default class Controls extends BaseControls {
     // Readback may finish after another pointer move or a change of focus.
     const { x, y } = press ?? this.rawPosition
     const selectable = this.selectableIndex()
-    const direct = this.options.focusMargin && !this.isTouching
+    // Frozen Preview uses the exact pick to navigate first. Only clicking
+    // the focused poster should enter Select.
+    const direct =
+      this.options.focusMargin &&
+      !this.isTouching &&
+      (!this.isFrozen() || this.hasSelection())
     const detached = !this.isTouching && this.isDetached()
     const target = this.isFrozen() ? selectable : this.pinnedPosition?.index
     this.getCellIndices(
@@ -530,9 +535,7 @@ export default class Controls extends BaseControls {
         // margin held the previous focus or the pointer is still catching up.
         if (direct) {
           const follow =
-            !this.hasSelection() &&
-            index !== this.cells.focusedIndex &&
-            !this.isFrozen()
+            !this.hasSelection() && index !== this.cells.focusedIndex
           this.requestSelection({ index }, index)
           if (follow) this.pinPointer(this.cells.selected)
         } else if (detached && index !== target) {

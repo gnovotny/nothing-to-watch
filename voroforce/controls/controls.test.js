@@ -379,3 +379,37 @@ test('one pinch switches modes only once and slight inward jitter keeps Select',
   c.onTouchMove(touches(150, 450))
   expect(c.hasSelection()).toBe(false)
 })
+
+test.each([0, 2])(
+  'frozen Preview navigates before selecting with hover margin %i',
+  async (margin) => {
+    const { controls: c, move } = desktopControls()
+    c.options.focusMargin = margin
+    c.cells[1] = { index: 1, x: 580, y: 200 }
+    c.pointer.index = 0
+    c.freezePointer()
+    move(580)
+    await Promise.resolve()
+    c.display.getPositionCellIndices = async () => [1, 0, 2, 3]
+    const point = { clientX: 580, clientY: 200, button: 0 }
+    const click = async () => {
+      c.onPointerDown(point)
+      c.onPointerUp()
+      c.onPointerClick(point)
+      await Promise.resolve()
+    }
+    expect(c.isFrozen()).toBeTruthy()
+    await click()
+    expect(c.hasSelection()).toBe(false)
+    expect(c.pinnedPosition).toBe(c.cells[1])
+    c.handleUpdate()
+    expect(c.pointer.x).toBeGreaterThan(300)
+    await Promise.resolve()
+    c.cells.focusedIndex = 1
+    c.cells.focused = c.cells[1]
+    c.avgSpeedTotal = 0
+    c.freezePointer()
+    await click()
+    expect(c.cells.selectedIndex).toBe(1)
+  },
+)
