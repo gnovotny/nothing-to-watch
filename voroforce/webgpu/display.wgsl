@@ -60,7 +60,7 @@ fn prepare(@builtin(global_invocation_id) invocation: vec3u) {
   // framing, before the focus weight artificially expands the artwork.
   if (f32(i) == view.focus || (view.focus < 0.0 && i == 0u)) {
     var fit = vec4f(0);
-    if (view.focus >= 0.0 && n == 8.0 && view.strength > 0.0) {
+    if (view.focus >= 0.0 && n == 8.0 && view.force > 0.0 && view.strength > 0.0) {
       let bias = (sum / n - p) / span;
       // Favor the more open side without moving the optical center.
       let lean = 0.80 * bias / max(1.0, 10.0 * length(bias));

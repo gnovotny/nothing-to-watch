@@ -896,7 +896,14 @@ class GpuDisplay {
       u.fMediaBboxScale.value,
       9.25 * weightScale * u.fWeightOffsetScaleMediaMod.value,
       (0.95 * u.fBorderSmoothnessMod.value) / (0.875 + 0.125 * cellScale),
-      strength,
+      // In Minimal Select, let the Voronoi fit settle to neutral. Switching
+      // the fitted cell across a border otherwise tilts the whole grid.
+      // Mesh uses this force for its main projection and still needs it.
+      lens &&
+      display.renderer.preset === 'minimal' &&
+      this.cells.selectedIndex != null
+        ? 0
+        : strength,
       lens ? lens.leadX + ahead * (lens.previousLeadX - lens.leadX) : 0,
       lens ? lens.leadY + ahead * (lens.previousLeadY - lens.leadY) : 0,
       // Share a little extra magnification across the gap without changing

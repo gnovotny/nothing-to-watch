@@ -971,6 +971,60 @@ for (const geometry of ['voronoi', 'mesh']) {
   }
 }
 
+test('Minimal Select keeps the Voronoi lens shape steady across horizontal focus changes', async ({
+  page,
+}) => {
+  await page.goto(
+    '/?noLoaderUI=1&renderer=webgpu&preset=minimal&geometry=voronoi&cells=50000',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(() => window.instance.cells.focused)
+  const start = await page.evaluate(() => {
+    const { controls, cells, display } = window.instance
+    controls.attach()
+    controls.selectCell(cells.focusedIndex)
+    return display.posters.frame
+  })
+  await page.waitForFunction(
+    (frame) => window.instance.display.posters.frame > frame + 60,
+    start,
+  )
+  const change = await page.evaluate(async () => {
+    const { ticker, cells, display } = window.instance
+    ticker.kill()
+    await new Promise(requestAnimationFrame)
+    // Hold motion fixed and alternate the winner across the same border.
+    // The fitted radius used to change even with a stationary center.
+    const { device, lensShape } = display
+    const staging = device.createBuffer({
+      size: 16,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    })
+    const first = cells.focusedIndex
+    const sample = async (index) => {
+      cells.focusedIndex = index
+      display.clock.steps = 1
+      display.update()
+      const encoder = device.createCommandEncoder()
+      encoder.copyBufferToBuffer(lensShape, 0, staging, 0, 16)
+      device.queue.submit([encoder.finish()])
+      await staging.mapAsync(GPUMapMode.READ)
+      const fit = Array.from(new Float32Array(staging.getMappedRange()))
+      staging.unmap()
+      return fit
+    }
+    const a = await sample(first)
+    const b = await sample(first + 1)
+    const c = await sample(first)
+    staging.destroy()
+    return Math.max(
+      ...a.map((x, i) => Math.max(Math.abs(x - b[i]), Math.abs(b[i] - c[i]))),
+    )
+  })
+  expect(change).toBeLessThan(0.0001)
+})
+
 test('Voronoi lens follows diagonal spacing and stays bounded during turns', async ({
   page,
 }) => {
@@ -986,6 +1040,7 @@ test('Voronoi lens follows diagonal spacing and stays bounded during turns', asy
       const view = new Float32Array(display.uniforms.length)
       view.set([300, 300, 3, 9])
       view.set([1, 4, 0, 0, 1.5], 11)
+      view[47] = 1 // Enable the Preview lens fit.
       view[66] = stretch
       // Mirror the diagonals while keeping identical width and height.
       const motion = new Float32Array(9 * 4)
