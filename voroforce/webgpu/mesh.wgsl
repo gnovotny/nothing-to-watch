@@ -117,10 +117,7 @@ struct MeshPixel {
   }
   let edge = radius - length(max(q, vec2f(0))) + interior;
   let aa = max(0.001, 0.6 * fwidth(edge));
-  // Give narrow tiles a minimum frame in screen pixels. A long diagonal
-  // can have a large span even when almost none of the poster fits.
-  let thickness = v.edgeScale * view.pixelRatio.x;
-  let inset = clamp(view.border / max(thickness, 0.001), 0.043, 0.29);
+  let inset = 0.043 + 0.07 * (1.0 - smoothstep(6, 35, width));
   let mask = smoothstep(inset - aa, inset + aa, edge);
   let report = view.feedback > 0.0 && all((vec2u(v.position.xy) & vec2u(3)) == vec2u(0));
   let distance = edge * v.edgeScale;
@@ -148,7 +145,7 @@ struct MeshPixel {
     image = poster(site.id, st, requestWidth, report);
   }
   if (!depth) { image = blendPoster(site.id, st, size, report, image); }
-  let light = 0.16 + 0.84 * smoothstep(3, 55, thickness);
+  let light = 0.26 + 0.74 * smoothstep(3, 55, width);
   let screen = v.position.xy * (view.size / select(view.frameSize, canvasSize(), foveated));
   let media = litPoster(image, v.index, site, screen);
   if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, encodeSurface(distance / view.scale)); }
