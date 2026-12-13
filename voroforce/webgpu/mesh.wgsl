@@ -60,6 +60,7 @@ struct MeshVertex {
   @location(3) @interpolate(flat) edgeScale: f32,
   // Atlas column, row, resident layer (-1 if missing) and filter width.
   @location(4) @interpolate(flat) tile: vec4f,
+  @location(5) @interpolate(flat) verticalScale: f32,
 }
 
 fn meshCorner(col: u32, row: u32) -> vec2f {
@@ -106,6 +107,7 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
   // Small posters use one of two permanent atlases. Resolve the tile in
   // the vertex stage and keep the normal feedback path for missing layers.
   var edgeScale = min(span, thickness);
+  var verticalScale = 1.5;
   var tile = vec4f(-1);
   if (!depth) {
     // A long, oblique tile can still be only a few pixels thick.
@@ -116,7 +118,11 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
     edgeScale *= (1.0 + crowded) / sites[i].border;
     // Tighten the soft band on large posters. Preserve the distant
     // grid's fade where the two opposing borders nearly meet.
-    edgeScale *= 1.0 + 0.22 * smoothstep(2.0 * view.border, 6.0 * view.border, edgeScale);
+    let large = smoothstep(2.0 * view.border, 6.0 * view.border, edgeScale);
+    edgeScale *= 1.0 + 0.48 * large;
+    // Tall, squeezed tiles would stretch the top and bottom borders across
+    // a whole row. Measure those edges along the tile's own height.
+    verticalScale = max(1.5, height / max(span, 0.001)) * (1.0 + 0.3 * large);
     let grid = select(view.low, view.mid, size > midStart);
     let id = sites[i].id;
     let layer = atlasLayer(id, grid);
@@ -124,7 +130,7 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
     tile = vec4f(atlasTile(id, grid), select(-1.0, f32(layer), loaded), size);
   }
   return MeshVertex(vec4f(clip, 0, 1), vec3f(uv, 1) / weights[vertexId], i,
-                    width, edgeScale, tile);
+                    width, edgeScale, tile, verticalScale);
 }
 
 // 0 is square, 0.5 is the original rounded rectangle, 1 is the default.
@@ -147,8 +153,8 @@ struct MeshPixel {
   let radius = mix(0.16 * corners, 0.37 - 0.32 / v.uvq.z, curve);
   // Bow the sides gently toward the corners without warping the poster.
   let offset = abs(uv - 0.5);
-  let curved = offset + (0.08 * curve) * offset.yx * offset.yx;
-  let q = (curved - 0.5) * vec2f(1, 1.5) + radius;
+  let bow = vec2f(0.08, 0.12) * curve * offset.yx * offset.yx;
+  let q = (offset - 0.5) * vec2f(1, v.verticalScale) + bow + radius;
   var interior = max(0.0, -max(q.x, q.y));
   if (depth) {
     // Blend the two inner slopes instead of switching the nearest wall
