@@ -315,9 +315,8 @@ fn shade(pixel: vec2f, q: Projection, pool: Pool) -> Fragment {
     let small = 1.0 - smoothstep(0.010, 0.028, rounding / view.scale);
     edge *= 1.0 + crowding * small * select(1.65, 5.0, depth);
   }
-  let inset = (1.0 - view.softness) * view.border;
   let t = max(edge, 0.0) / max(1.0, sqrt(border * view.scale) * 0.044);
-  let blend = select(smoothstep(inset, max(inset + 0.01, view.border), edge),
+  let blend = select(minimalCoverage(edge),
                      smoothstep(0.8, 1.2, t), chaos);
   // Covered pixels still report texture demand once per 4x4 block.
   let report = view.feedback > 0.0 && all((vec2u(pixel) & vec2u(3)) == vec2u(0));

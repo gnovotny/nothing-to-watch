@@ -189,3 +189,10 @@ fn litPoster(image: vec3f, i: u32, site: Site, screen: vec2f) -> vec3f {
   }
   return duotone(image, fade);
 }
+
+// Both Minimal geometries measure the border in scene units. As the cell
+// shrinks, the soft edge covers more of the artwork.
+fn minimalCoverage(edge: f32) -> f32 {
+  let inset = (1.0 - view.softness) * view.border;
+  return smoothstep(inset, max(inset + 0.01, view.border), edge);
+}

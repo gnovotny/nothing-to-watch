@@ -1,8 +1,9 @@
 // The lens expands the center while keeping radial distances monotonic.
-fn projectMesh(p: vec2f) -> vec2f {
+fn projectMesh(p: vec2f) -> vec3f {
   let delta = p - view.center;
   let r = length(delta) / max(1.0, view.scale);
-  return p + delta * (2.6 * view.force / (1.0 + 5.0 * r));
+  let zoom = 2.6 * view.force / (1.0 + 5.0 * r);
+  return vec3f(p + delta * zoom, 1.0 + zoom);
 }
 
 @compute @workgroup_size(128)
@@ -16,7 +17,8 @@ fn prepareMesh(@builtin(global_invocation_id) invocation: vec3u) {
   // Store the upper left corner once. All four incident tiles reference it.
   let corner = 0.25 * (p + positionAt(left) + positionAt(i-up) + positionAt(left-up));
   let weight = updateWeight(i, false);
-  cache[i] = Site(projectMesh(p), weight, siteState[i].id, projectMesh(corner), 0, 0);
+  let center = projectMesh(p);
+  cache[i] = Site(center.xy, weight, siteState[i].id, projectMesh(corner).xy, center.z, 0);
 }
 
 struct MeshVertex {
@@ -72,10 +74,15 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
   let width = span * view.pixelRatio.x;
   // Small posters use one of two permanent atlases. Resolve the tile in
   // the vertex stage and keep the normal feedback path for missing layers.
+  var edgeScale = min(span, thickness);
   var tile = vec4f(-1);
   if (!depth) {
     // A long, oblique tile can still be only a few pixels thick.
-    let size = 0.5 * (span + min(span, thickness)) * view.pixelRatio.x;
+    let size = 0.5 * (span + edgeScale) * view.pixelRatio.x;
+    // Like Voronoi, measure the frame before lens magnification. Above
+    // 100k cells, ease the frame back as lattice spacing shrinks.
+    let crowded = max(0.0, 1.0 - sqrt(100000.0 / view.count));
+    edgeScale *= (1.0 + crowded) / sites[i].border;
     let grid = select(view.low, view.mid, size > midStart);
     let id = sites[i].id;
     let layer = atlasLayer(id, grid);
@@ -83,7 +90,7 @@ fn cross2(a: vec2f, b: vec2f) -> f32 {
     tile = vec4f(atlasTile(id, grid), select(-1.0, f32(layer), loaded), size);
   }
   return MeshVertex(vec4f(clip, 0, 1), vec3f(uv, 1) / weights[vertexId], i,
-                    width, min(span, thickness), tile);
+                    width, edgeScale, tile);
 }
 
 // 0 is square, 0.5 is the original rounded rectangle, 1 is the default.
@@ -116,9 +123,6 @@ struct MeshPixel {
     interior = sides.x * sides.y / max(length(sides), 0.00001);
   }
   let edge = radius - length(max(q, vec2f(0))) + interior;
-  let aa = max(0.001, 0.6 * fwidth(edge));
-  let inset = 0.043 + 0.07 * (1.0 - smoothstep(6, 35, width));
-  let mask = smoothstep(inset - aa, inset + aa, edge);
   let report = view.feedback > 0.0 && all((vec2u(v.position.xy) & vec2u(3)) == vec2u(0));
   let distance = edge * v.edgeScale;
   // Maximum edge distance is half the tile thickness. Leave half
@@ -145,12 +149,9 @@ struct MeshPixel {
     image = poster(site.id, st, requestWidth, report);
   }
   if (!depth) { image = blendPoster(site.id, st, size, report, image); }
-  let light = 0.26 + 0.74 * smoothstep(3, 55, width);
   let screen = v.position.xy * (view.size / select(view.frameSize, canvasSize(), foveated));
   let media = litPoster(image, v.index, site, screen);
   if (depth) { return MeshPixel(vec4f(media, 1), v.index + 1u, encodeSurface(distance / view.scale)); }
-  let bevel = smoothstep(0.0, 0.03, edge) * (1.0 - smoothstep(0.03, 0.08, edge));
-  let rim = vec3f(0.06,0.08,0.12) * bevel * (1.0 - uv.y);
-  let color = mix(view.background + rim, media * light, mask);
+  let color = mix(view.background, media, minimalCoverage(distance));
   return MeshPixel(vec4f(color, 1), v.index + 1u, 0);
 }
