@@ -1,7 +1,7 @@
 // One request returns four ordered indices and the motion needed for focus.
 struct Pick {
   indices: vec4u,
-  motion: array<vec4f, 5>,
+  motion: array<vec4f, 7>,
   weights: vec4f,
 }
 @group(0) @binding(3) var image: texture_2d<u32>;
@@ -45,15 +45,16 @@ fn hover(indices: vec4u) -> vec4u {
 @compute @workgroup_size(1) fn main() {
   let indices = hover(pickAt(request.xy));
   result.indices = indices;
-  for (var k = 0; k < 4; k++) {
-    if (indices[k] < arrayLength(&states)) {
-      result.weights[k] = sites[indices[k]].weight;
-      let cell = states[indices[k]];
-      result.motion[k] = vec4f(cell.x, cell.y, cell.vx, cell.vy);
-    }
-  }
-  if (request.z < arrayLength(&states)) {
-    let cell = states[request.z];
-    result.motion[4] = vec4f(cell.x, cell.y, cell.vx, cell.vy);
+  // The floating film info follows the cells above and below the winner.
+  // Neither is guaranteed to be among the four nearest sites.
+  let cols = u32(view.cols);
+  let tracked = array<u32, 7>(indices.x, indices.y, indices.z, indices.w,
+    request.z, indices.x - cols, indices.x + cols);
+  for (var k = 0u; k < 7u; k++) {
+    let i = tracked[k];
+    if (i >= arrayLength(&states)) { continue; }
+    if (k < 4u) { result.weights[k] = sites[i].weight; }
+    let cell = states[i];
+    result.motion[k] = vec4f(cell.x, cell.y, cell.vx, cell.vy);
   }
 }

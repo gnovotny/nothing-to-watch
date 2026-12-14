@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { selectIsPreviewMode, useShallowState } from '@/store'
-import {
-  MIN_LERP_EASING_TYPES,
-  type VoroforceCell,
-  type VoroforceCells,
-  easedMinLerp,
-} from '@/vf'
+import { MIN_LERP_EASING_TYPES, easedMinLerp } from '@/vf'
 import useDimensions from '../../../hooks/use-dimensions'
 import { useMediaQuery } from '../../../hooks/use-media-query'
 import { clamp, lerp } from '../../../utils/math'
@@ -60,37 +55,10 @@ export const FilmPreview = ({ poster = false }) => {
 
   const [hasAppliedStyles, setHasAppliedStyles] = useState(false)
 
-  const cellsRef = useRef<VoroforceCells>(null)
-  const primaryCellRef = useRef<VoroforceCell>(null)
-  const topNeighborCellRef = useRef<{ x: number; y: number }>(undefined)
-  const bottomNeighborCellRef = useRef<{ x: number; y: number }>(undefined)
   const positionRef = useRef<{ x: number; y: number }>(undefined)
   const scaleRef = useRef<number>(0)
   const opacityRef = useRef<number>(0)
   const frameRef = useRef<number>(0)
-
-  const onCellFocused = useCallback(
-    ({ cell }: { cell?: VoroforceCell } = {}) => {
-      if (!voroforce) return
-      if (isStatic) return
-      if (cell) primaryCellRef.current = cell
-      if (!primaryCellRef.current || !cellsRef.current) return
-
-      const {
-        config: {
-          lattice: { cols },
-        },
-      } = voroforce
-      topNeighborCellRef.current =
-        cellsRef.current[primaryCellRef.current.index - cols] ??
-        topNeighborCellRef.current
-
-      bottomNeighborCellRef.current =
-        cellsRef.current[primaryCellRef.current.index + cols] ??
-        bottomNeighborCellRef.current
-    },
-    [isStatic, voroforce],
-  )
 
   const resetStyles = useCallback(() => {
     if (!containerRef.current) return
@@ -124,30 +92,23 @@ export const FilmPreview = ({ poster = false }) => {
     let customSpeedScale = 0
 
     const onTick = () => {
-      if (!primaryCellRef.current) return
-      if (!containerRef.current) return
-      if (!innerRef.current) return
-      if (!topNeighborCellRef.current) return
-      if (!bottomNeighborCellRef.current) return
+      const { cells, config } = voroforce
+      const primary = cells.focused
+      if (!primary || !containerRef.current || !innerRef.current) return
 
-      const neighborCell = reversedYRef.current
-        ? bottomNeighborCellRef.current
-        : topNeighborCellRef.current
+      // Use the current grid after intro and resize. At the outer rows,
+      // fall back to the focused poster instead of a previous neighbor.
+      const { cols } = config.lattice
+      const top = cells[primary.index - cols] ?? primary
+      const bottom = cells[primary.index + cols] ?? primary
+      const neighborCell = reversedYRef.current ? bottom : top
 
       const origin =
         neighborOriginMod.current === 1
           ? neighborCell
           : {
-              x: lerp(
-                primaryCellRef.current.x,
-                neighborCell.x,
-                neighborOriginMod.current,
-              ),
-              y: lerp(
-                primaryCellRef.current.y,
-                neighborCell.y,
-                neighborOriginMod.current,
-              ),
+              x: lerp(primary.x, neighborCell.x, neighborOriginMod.current),
+              y: lerp(primary.y, neighborCell.y, neighborOriginMod.current),
             }
 
       const targetPosition = {
@@ -197,18 +158,10 @@ export const FilmPreview = ({ poster = false }) => {
       if (frameRef.current % 60 === 0) {
         const topOrigin =
           neighborOriginMod.current === 1
-            ? topNeighborCellRef.current
+            ? top
             : {
-                x: lerp(
-                  primaryCellRef.current.x,
-                  topNeighborCellRef.current.x,
-                  neighborOriginMod.current,
-                ),
-                y: lerp(
-                  primaryCellRef.current.y,
-                  topNeighborCellRef.current.y,
-                  neighborOriginMod.current,
-                ),
+                x: lerp(primary.x, top.x, neighborOriginMod.current),
+                y: lerp(primary.y, top.y, neighborOriginMod.current),
               }
 
         if (topOrigin.y - dimensions.height < 0) {
@@ -245,18 +198,6 @@ export const FilmPreview = ({ poster = false }) => {
     resetStyles,
     voroforce,
   ])
-
-  useEffect(() => {
-    if (!voroforce) return
-    if (isStatic) return
-    const { controls, cells } = voroforce
-    if (!cellsRef.current) cellsRef.current = cells as VoroforceCells
-
-    controls.addEventListener('focused', onCellFocused)
-    return () => {
-      controls.removeEventListener('focused', onCellFocused)
-    }
-  }, [isStatic, onCellFocused, voroforce])
 
   const refFn = useCallback(
     (element: HTMLDivElement | null) => {

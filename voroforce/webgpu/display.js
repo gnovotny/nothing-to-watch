@@ -1135,6 +1135,7 @@ class GpuDisplay {
       this.cache,
       this.store.get('controls')?.pinnedPosition?.index,
       this.pickBindings,
+      this.config.lattice.cols,
     )
     this.device.queue.submit([encoder.finish()])
     this.picker.submit()

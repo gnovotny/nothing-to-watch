@@ -767,6 +767,56 @@ test('Returning visitors see Karst once and keep their display choices', async (
   })
 })
 
+test('Replay Intro keeps floating film info on screen while crossing the grid', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.addInitScript(() => {
+    if (!localStorage.settings)
+      localStorage.settings = JSON.stringify({
+        version: 3,
+        playedIntro: true,
+        preset: 'depth',
+        geometry: 'voronoi',
+        theme: 'dark',
+        cellLimit: 50000,
+        userConfig: {},
+      })
+  })
+  await page.goto('/')
+  await requirePosterSupport(page)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByText('Replay Intro', { exact: true }).click(),
+  ])
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await waitForPreview(page)
+  const title = page.locator('h3').filter({ visible: true }).first()
+  await expect(title).toBeVisible()
+  const missed = await title.evaluate(async (el) => {
+    const { store } = await import('/app/store/index.ts')
+    const { controls } = window.instance
+    while (store.getState().mode !== 0) await new Promise(requestAnimationFrame)
+    controls.attach()
+    controls.rawPosition = { x: 1340, y: 740 }
+    let outside = 0
+    for (let i = 0; i < 180; i++) {
+      await new Promise(requestAnimationFrame)
+      const rect = el.getBoundingClientRect()
+      if (
+        rect.left >= innerWidth ||
+        rect.right <= 0 ||
+        rect.top >= innerHeight ||
+        rect.bottom <= 0
+      )
+        outside++
+    }
+    return outside
+  })
+  expect(missed).toBe(0)
+})
+
 test('Continue animates the WebGPU intro grid into Preview', async ({
   page,
 }) => {
@@ -2586,7 +2636,7 @@ test('GPU picks preserve click order when readbacks finish out of order', async 
       staging: {
         mapAsync: () => (i === 0 ? first.promise : Promise.resolve()),
         getMappedRange: () => {
-          const data = new ArrayBuffer(112)
+          const data = new ArrayBuffer(144)
           new Int32Array(data)[0] = request.x
           return data
         },

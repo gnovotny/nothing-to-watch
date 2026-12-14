@@ -1,4 +1,5 @@
-const BYTES = 16 + 5 * 16 + 16
+const MOTION_COUNT = 7
+const BYTES = 16 + MOTION_COUNT * 16 + 16
 
 export class Picker {
   slots = []
@@ -57,6 +58,7 @@ export class Picker {
     cache,
     pinned,
     pickBindings,
+    cols,
   ) {
     const { device, pipeline } = this
     for (const request of this.requests) {
@@ -64,6 +66,7 @@ export class Picker {
       this.encoded.push(slot)
       slot.request = request
       request.pinned = pinned
+      request.cols = cols
       const coord = (v, extent, native) =>
         Math.max(0, Math.min(native - 1, Math.floor((v * native) / extent)))
       device.queue.writeBuffer(
@@ -124,12 +127,18 @@ export class Picker {
       // Uncovered pixels have no cell to select.
       if (indices[0] < 0) return request.resolve(null)
       const values = new Float32Array(data, 16)
-      const tracked = [...indices, request.pinned]
+      // Use the grid from the submitted frame, even if it has since resized.
+      const tracked = [
+        ...indices,
+        request.pinned,
+        indices[0] - request.cols,
+        indices[0] + request.cols,
+      ]
       tracked.forEach((index, k) => {
         const cell = this.cells[index]
         if (!cell) return
         if (k < 4 && index !== this.cells.focusedIndex) {
-          cell.localWeight = cell.weight = values[20 + k]
+          cell.localWeight = cell.weight = values[MOTION_COUNT * 4 + k]
         }
         cell.localX = cell.x = values[k * 4]
         cell.localY = cell.y = values[k * 4 + 1]
