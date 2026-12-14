@@ -1,4 +1,6 @@
 override focusSpread: f32 = 0.0;
+const MESH_PREVIEW = 1.0;
+const ARROW_PIN = 2.0;
 
 struct Frame {
   cols: f32, focus: f32, levels: f32, spring: f32,
@@ -8,7 +10,7 @@ struct Frame {
   radius: f32, radiusSquared: f32, push: f32, stretch: f32,
   pushAxes: vec2f, focusFactor: f32, softRadius: f32,
   stretchLimit: vec2f, alignCols: f32, alignment: f32,
-  meshPreview: f32, breathLag: f32, breathAxes: vec2f,
+  motionMode: f32, breathLag: f32, breathAxes: vec2f,
   momentum: vec2f, selectionDrag: vec2f,
 }
 
@@ -91,7 +93,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let distance = sqrt(squared);
     // Fade to zero at the center so crossing it cannot reverse a full push.
     var offset = delta * ((frame.radius - distance) / max(distance, frame.softRadius) * frame.push);
-    if (frame.meshPreview > 0.0) {
+    if (frame.motionMode == MESH_PREVIEW) {
       // A moving push can fold narrow tiles if a displaced site crosses the
       // center before its neighbors. Guide the direction with the rest grid,
       // retaining some momentum and the simulated distance for the strength.
@@ -131,6 +133,15 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     velocity *= 1.0 - mix(frame.selectionDrag.x, frame.selectionDrag.y, outer);
   }
   velocity *= frame.damping;
-  let moved = position + velocity;
+  var moved = position + velocity;
+  // Arrow navigation in Depth Select. Move the neighborhood as one so
+  // closing the gap to the pin doesn't compress the surrounding posters.
+  if (frame.motionMode == ARROW_PIN && focused) {
+    let pinned = previous[u32(frame.focus)];
+    let shift = frame.center - vec2f(pinned.x, pinned.y);
+    let gain = min(0.18, 0.018 * frame.radius / max(length(shift), 1.0));
+    let falloff = 1.0 - smoothstep(0.0625, 1.0, squared / frame.radiusSquared);
+    moved += shift * (gain * falloff);
+  }
   next[i] = updatedCell(moved, velocity, pushed);
 }

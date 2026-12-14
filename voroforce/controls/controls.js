@@ -171,6 +171,7 @@ export default class Controls extends BaseControls {
       }
     }
 
+    this.pointer.keyboardPin = this.keyboardPin
     this.pointer.trackingMouse =
       !!this.rawPosition &&
       !this.isDetached() &&

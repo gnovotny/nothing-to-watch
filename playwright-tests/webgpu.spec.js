@@ -1668,6 +1668,36 @@ test('Depth Voronoi Select settles on a pinned diagonal neighbor', async ({
   expect(result.travel).toBeLessThan(2)
   expect(result.focused).toEqual([result.index])
   expect(result.picked).toBe(result.index)
+
+  // The logical focus can advance while the visible poster still lags behind.
+  const cols = await page.evaluate(() => window.instance.config.lattice.cols)
+  let target = result.index
+  for (const [key, delta] of [
+    ['ArrowLeft', -1],
+    ['ArrowUp', -cols],
+    ['ArrowRight', 1],
+    ['ArrowDown', cols],
+  ]) {
+    target += delta
+    await page.keyboard.press(key)
+    const sample = await page.evaluate(async () => {
+      const { controls, cells, display } = window.instance
+      const start = performance.now()
+      while (performance.now() - start < 500)
+        await new Promise(requestAnimationFrame)
+      const { pointer } = controls
+      const [picked] = await display.getPositionCellIndices(pointer)
+      const poster = cells.selected
+      return {
+        selected: poster.index,
+        picked,
+        distance: Math.hypot(poster.x - pointer.x, poster.y - pointer.y),
+      }
+    })
+    expect(sample.selected).toBe(target)
+    expect(sample.distance).toBeLessThan(20)
+    expect(sample.picked).toBe(target)
+  }
 })
 
 test('dense Depth Select stops scrolling after a sweep and rapid zoom reversals', async ({

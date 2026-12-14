@@ -20,6 +20,9 @@ import { SelectionMotion } from './utils/selection-motion'
 
 const LERP_FACTOR_DEFAULT = 0.025
 const BREATH_RESUME_TICKS = 36
+// Shared with lattice.wgsl. Mesh Preview and Depth Select are exclusive.
+const MESH_PREVIEW = 1
+const ARROW_PIN = 2
 
 const { abs, max, min, sqrt, pow } = Math
 
@@ -400,7 +403,8 @@ export const omniForce = () => {
       handlePrimaryCellChange(alpha)
       const gesture =
         smoothGestures && primaryCell ? clamp(0, 1, pointer.speedScale ?? 0) : 0
-      forceSetup(alpha, gesture)
+      const arrowPin = depthSelect && pointer.keyboardPin
+      forceSetup(alpha, gesture, arrowPin)
       // Breathing changes the spring every tick, even while focus is stationary.
       const spring = alpha * latticeStrength * (1 - (1 - breathingPushMod) * 5)
       if (gpu && cellsLen === cells.length) {
@@ -408,7 +412,8 @@ export const omniForce = () => {
         // At 10x zoom the grid can keep scrolling for seconds after a sweep.
         // Measure lag in unscaled grid coordinates, including Preview's offset.
         // Ramp up the return spring and retain momentum only during catch-up.
-        if (depthSelect && primaryCell) {
+        if (arrowPin) catchUp = 0
+        else if (depthSelect && primaryCell) {
           const lag = Math.hypot(
             primaryCell.localIx + offsetX - centerX,
             primaryCell.localIy + offsetY - centerY,
@@ -444,14 +449,14 @@ export const omniForce = () => {
           pushCenterXStretchMod,
           commonPushXMod,
           commonPushYMod,
-          primaryCellPushFactor,
+          arrowPin ? 0 : primaryCellPushFactor,
           // Soften the push within two ticks of pointer travel.
           2 * maxSpeed * gesture,
           pushCenterXStretchMaxLevelsX,
           pushCenterXStretchMaxLevelsY,
           pushAlignmentMaxLevelsX,
           alignmentPushYModMod,
-          Number(meshPreview),
+          arrowPin ? ARROW_PIN : meshPreview ? MESH_PREVIEW : 0,
           ...timing,
           momentum.x,
           momentum.y,
@@ -559,7 +564,7 @@ export const omniForce = () => {
       }
     }
 
-    function forceSetup(alpha, gesture) {
+    function forceSetup(alpha, gesture, arrowPin) {
       if (!primaryCell) return
 
       if (handlePointerSpeedScale) {
@@ -688,7 +693,12 @@ export const omniForce = () => {
         renderer?.webgpu &&
         renderer.preset === 'minimal' &&
         cells.selectedIndex != null
-      if (minimalSelect && previousX != null && previousY != null) {
+      if (arrowPin) {
+        // Controls already ease toward the new grid site. Following the
+        // displaced poster here makes the zoom center chase it again.
+        centerX = pointerX
+        centerY = pointerY
+      } else if (minimalSelect && previousX != null && previousY != null) {
         const travel = dist(previousX, previousY, pointerX, pointerY)
         const dx = targetCenterX - centerX
         const dy = targetCenterY - centerY
