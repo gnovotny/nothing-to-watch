@@ -244,13 +244,12 @@ export function CoreSettingsWidget({
               {
                 value: 'voronoi',
                 label: 'Voronoi',
-                description: 'Organic cells change shape as posters move.',
+                description: 'Organic cells',
               },
               {
                 value: 'mesh',
                 label: 'Mesh',
-                description:
-                  'A flexible grid keeps neighboring posters together.',
+                description: 'Flexible grid',
                 disabled: !meshAvailable,
                 disabledReason: 'Only available with Minimal and Depth',
               },

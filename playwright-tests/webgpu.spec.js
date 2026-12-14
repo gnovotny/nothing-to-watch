@@ -1274,13 +1274,15 @@ test('picker descriptions appear only when hovering unselected choices', async (
   for (const [id, text] of [
     ['webgl', 'Fallback'],
     ['depth', 'Curved rims'],
-    ['mesh', 'flexible grid'],
+    ['mesh', 'Flexible grid'],
   ]) {
     await option(id).hover()
     await expect(tooltip).toContainText(text)
   }
   await option('mesh').click()
   await expect(tooltip).toHaveCount(0)
+  await option('voronoi').hover()
+  await expect(tooltip).toHaveText('Organic cells')
   for (const id of ['webgpu', 'minimal', 'mesh']) {
     await option(id).hover()
     await page.waitForTimeout(300)
