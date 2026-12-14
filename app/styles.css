@@ -177,16 +177,18 @@
 }
 
 @keyframes settings-pulse {
-  0%, 80%, 100% {
+  0% {
     opacity: 0;
-    outline-offset: 0;
+    transform: scale(1);
   }
-  26% {
+  30% {
     opacity: var(--pulse-strength, 1);
-    outline-offset: 2px;
   }
-  72% {
+  90% {
     opacity: 0;
-    outline-offset: 7px;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(var(--pulse-width, 1.026), 1.4);
   }
 }

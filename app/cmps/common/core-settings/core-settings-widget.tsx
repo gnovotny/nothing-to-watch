@@ -252,14 +252,14 @@ export function CoreSettingsWidget({
                 label: (
                   <div className='flex items-center gap-2'>
                     Mesh
-                    <Badge className='pointer-events-none rounded px-1 py-0 font-bold text-[0.625rem] tracking-wider'>
+                    <Badge className='pointer-events-none rounded px-0.75 py-0 font-bold text-[0.5625rem] tracking-wide'>
                       NEW
                     </Badge>
                   </div>
                 ),
                 className:
                   meshAvailable && activeGeometry !== 'mesh'
-                    ? 'settings-pulse rounded-lg [--pulse-strength:0.55]'
+                    ? 'settings-pulse rounded-lg [--pulse-strength:0.55] [--pulse-width:1.06]'
                     : undefined,
                 description: 'Flexible grid',
                 disabled: !meshAvailable,
