@@ -15,6 +15,7 @@ import {
   meshRoundingValue,
   supportsMesh,
 } from '../../../vf/consts'
+import { Badge } from '../../ui/badge'
 import { Button, type ButtonProps } from '../../ui/button'
 import { Label } from '../../ui/label'
 import { HoverTooltip } from '../../ui/tooltip'
@@ -248,7 +249,18 @@ export function CoreSettingsWidget({
               },
               {
                 value: 'mesh',
-                label: 'Mesh',
+                label: (
+                  <div className='flex items-center gap-2'>
+                    Mesh
+                    <Badge className='pointer-events-none rounded px-1 py-0 font-bold text-[0.625rem] tracking-wider'>
+                      NEW
+                    </Badge>
+                  </div>
+                ),
+                className:
+                  meshAvailable && activeGeometry !== 'mesh'
+                    ? 'settings-pulse rounded-lg [--pulse-strength:0.55]'
+                    : undefined,
                 description: 'Flexible grid',
                 disabled: !meshAvailable,
                 disabledReason: 'Only available with Minimal and Depth',
@@ -388,7 +400,7 @@ export function CoreSettingsWidget({
           disabled={!renderer && supported === undefined}
           {...submitProps}
           className={cn(
-            'settings-submit relative w-full cursor-pointer text-lg',
+            'settings-pulse relative w-full cursor-pointer text-lg',
             submitProps?.className,
           )}
         >
