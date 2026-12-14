@@ -3,7 +3,7 @@ import { selectForceSimulationStepConfig } from '../../../../../app/vf/config/si
 import { initSharedData } from '../../../../common/data/init-shared-data'
 import { omniForce } from './omni-force'
 
-function minimalSelect() {
+function selectFixture(preset = 'minimal') {
   const cells = [440, 510].map((x, index) => ({
     index,
     x,
@@ -16,11 +16,18 @@ function minimalSelect() {
   cells.focused = cells[0]
   const pointer = { x: 440, y: 300, speedScale: 0, indices: [0, 1] }
   const sharedData = {}
+  let shift
   const force = omniForce().init({
     cells,
     pointer,
     sharedData,
-    config: selectForceSimulationStepConfig.forces,
+    config: {
+      ...selectForceSimulationStepConfig.forces,
+      origin: {
+        ...selectForceSimulationStepConfig.forces.origin,
+        latticeScale: preset === 'depth' ? 10 : 3,
+      },
+    },
     globalConfig: {
       lattice: {
         cols: 2,
@@ -30,21 +37,58 @@ function minimalSelect() {
         latticeWidth: 16,
         latticeHeight: 12,
       },
-      display: { renderer: { webgpu: true, preset: 'minimal' } },
+      display: { renderer: { webgpu: true, preset } },
     },
     dimensions: { get: () => 1100 },
-    gpu: { step() {} },
+    gpu: {
+      step(_, frame) {
+        shift = [frame[8], frame[9]]
+      },
+    },
   })
   const step = () => {
     force(0.15, 0.8)
     return sharedData.centerForceX
   }
   for (let i = 0; i < 90; i++) step()
-  return { cells, pointer, sharedData, step }
+  return { cells, pointer, sharedData, step, shift: () => shift }
 }
 
+test('Depth Select eases fine mouse travel without moving the pick or drifting at rest', () => {
+  const { pointer, step, shift } = selectFixture('depth')
+  const move = (dx, dy, ticks) => {
+    for (let i = 0; i < ticks; i++) {
+      pointer.x += dx
+      pointer.y += dy
+      step()
+    }
+  }
+  move(1, 0, 10)
+  expect(shift()).toEqual([0, 0])
+  pointer.trackingMouse = true
+  move(1, 1, 20)
+  expect(pointer.x).toBe(470)
+  expect(pointer.y).toBe(320)
+  expect(shift()[0]).toBeGreaterThan(12)
+  expect(shift()[0]).toBeLessThan(16)
+  expect(shift()[1]).toBe(shift()[0])
+  const held = shift()
+  expect(pointer.pinOffset.x).toBeCloseTo(held[0])
+  move(0, 0, 90)
+  expect(shift()).toEqual(held)
+  move(-1, -1, 20)
+  expect(shift()[0]).toBeCloseTo(0)
+  move(4, 0, 60)
+  expect(shift()[0]).toBeCloseTo(0)
+  move(1, 0, 400)
+  expect(shift()[0]).toBeLessThanOrEqual(0.064 * 1100)
+  const limit = shift()[0]
+  move(-1, 0, 1)
+  expect(shift()[0]).toBeLessThan(limit - 0.5)
+})
+
 test('Minimal Select crosses a poster edge without snapping the lattice origin', () => {
-  const { cells, pointer, sharedData, step } = minimalSelect()
+  const { cells, pointer, sharedData, step } = selectFixture()
   pointer.speedScale = 0.02
   for (let x = 442; x <= 490; x += 2) {
     pointer.x = x
@@ -60,7 +104,7 @@ test('Minimal Select crosses a poster edge without snapping the lattice origin',
 })
 
 test('very slow focus changes ease into motion and come to rest', () => {
-  const { cells, pointer, step } = minimalSelect()
+  const { cells, pointer, step } = selectFixture()
   let x = step()
   let velocity = 0
   let peak = 0
@@ -265,8 +309,8 @@ test('Mesh carries the grid only during fine mouse tracking and releases on a sw
 })
 
 test('speed carried across zoom modes saturates at the new speed limit', () => {
-  const capped = minimalSelect()
-  const carried = minimalSelect()
+  const capped = selectFixture()
+  const carried = selectFixture()
   capped.pointer.speedScale = 1
   carried.pointer.speedScale = 2.5
   for (let i = 0; i < 20; i++) {

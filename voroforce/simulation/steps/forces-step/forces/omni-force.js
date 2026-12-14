@@ -728,6 +728,36 @@ export const omniForce = () => {
         centerY = minLerp(centerY, targetCenterY, response)
       }
 
+      if (
+        pointer.pinOffset &&
+        pointer.trackingMouse &&
+        previousX != null &&
+        previousY != null
+      ) {
+        // At 10x zoom carry the grid with fine mouse movements. Keep the
+        // cursor exact for picking and leave the offset alone when stopped.
+        const moveX = pointerX - previousX
+        const moveY = pointerY - previousY
+        const travel = Math.hypot(moveX, moveY)
+        if (travel > 0 && travel < 4) {
+          // Leave room beyond the inherited Preview offset. Ease out only
+          // along the direction of travel so reversing responds immediately.
+          const along = (offsetX * moveX + offsetY * moveY) / travel
+          const room = 1 - smoothstep(offsetLimit, 2 * offsetLimit, along)
+          const carry = 0.72 * room * (1 - smoothstep(1.5, 4, travel))
+          const nextX = offsetX + moveX * carry
+          const nextY = offsetY + moveY * carry
+          const gain = min(
+            1,
+            (2 * offsetLimit) / max(1, Math.hypot(nextX, nextY)),
+          )
+          offsetX = nextX * gain
+          offsetY = nextY * gain
+          pointer.pinOffset.x = offsetX
+          pointer.pinOffset.y = offsetY
+        }
+      }
+
       if (responsivePreview) {
         const moveX = pointerX - (previousX ?? pointerX)
         const moveY = pointerY - (previousY ?? pointerY)
