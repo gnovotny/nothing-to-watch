@@ -200,7 +200,8 @@ export default class Controls extends BaseControls {
       this.assignPointer({
         indices,
       })
-      this.focusCell(index)
+      // The pinned poster can cross a moving border during the zoom.
+      this.focusCell(this.gridPin()?.index ?? index)
     })
   }
 
@@ -223,11 +224,20 @@ export default class Controls extends BaseControls {
     this.handleMainPosition()
   }
 
+  gridPin() {
+    const pin = this.pinnedPosition
+    return this.pointer.pinOffset && pin?.ix != null ? pin : null
+  }
+
   handleMainPosition() {
     let targetPosition = this.rawPosition
 
     if (this.pinnedPosition) {
-      targetPosition = this.pinnedPosition
+      const pin = this.gridPin()
+      const offset = this.pointer.pinOffset
+      targetPosition = pin
+        ? { x: pin.ix + offset.x, y: pin.iy + offset.y }
+        : this.pinnedPosition
       if (this.outOfBounds(targetPosition)) {
         this.freezePointer()
         return

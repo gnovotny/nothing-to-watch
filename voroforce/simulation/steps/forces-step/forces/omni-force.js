@@ -334,6 +334,10 @@ export const omniForce = () => {
       selectionMotion = new SelectionMotion(selected)
     // Keep the same local grid through Select, including during zoom.
     if (!changingMode) offsetX = offsetY = 0
+    // At 10x zoom a pin chasing the moving poster feeds its own displacement
+    // back into the lens. Keep the settled Preview offset in grid coordinates.
+    if (pointer)
+      pointer.pinOffset = depthSelect && gpu ? { x: offsetX, y: offsetY } : null
     let arriving = false
     let settled = 0
     const previousBreath = breathingPushMod

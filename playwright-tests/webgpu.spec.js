@@ -1631,6 +1631,45 @@ for (const geometry of ['voronoi', 'mesh']) {
   }
 }
 
+test('Depth Voronoi Select settles on a pinned diagonal neighbor', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto(
+    '/?renderer=webgpu&preset=depth&geometry=voronoi&cells=50000&noLoaderUI=1',
+  )
+  await requirePosterSupport(page)
+  await waitForPreview(page)
+  await page.waitForFunction(() => window.instance.cells.focused != null)
+  const result = await page.evaluate(async () => {
+    const { controls, cells, config, display } = window.instance
+    const advance = async (frames) => {
+      for (let i = 0; i < frames; i++) await new Promise(requestAnimationFrame)
+    }
+    await advance(30)
+    controls.attach()
+    controls.rawPosition = { x: 1215, y: 307 }
+    await advance(110)
+    controls.selectCell(cells.focusedIndex)
+    await advance(70)
+    const index = cells.focusedIndex + config.lattice.cols + 1
+    controls.requestSelection({ index }, index)
+    await advance(100)
+    let travel = 0
+    const focused = new Set()
+    for (let i = 0; i < 45; i++) {
+      await advance(1)
+      travel += controls.speed.total
+      focused.add(cells.focusedIndex)
+    }
+    const [picked] = await display.getPositionCellIndices(controls.pointer)
+    return { index, focused: [...focused], travel, picked }
+  })
+  expect(result.travel).toBeLessThan(2)
+  expect(result.focused).toEqual([result.index])
+  expect(result.picked).toBe(result.index)
+})
+
 test('dense Depth Select stops scrolling after a sweep and rapid zoom reversals', async ({
   page,
 }) => {
